@@ -40,7 +40,7 @@
 
 ## Intentional dark exceptions (search for `data-theme-exception`, or the media classes listed below)
 1. `asset-detail.tsx` video player stage: `data-theme-exception="media-player"`, `dark bg-black`. This includes the Original / Dub / Preview switch overlaid on the video.
-2. `asset-detail.tsx` NLE timeline band (`MomentsTimeline`, `PeopleTracks`, dialogue and AI-tag lanes): `data-theme-exception="nle-timeline"`, `dark` with zinc-950. The heatmap colors are tuned for a dark surface.
+2. The asset timeline follows the application theme, including its labels, track rows, timecode and playhead. Only the actual sprite-image preview retains a dark media backing; heatmap colors retain their data meaning.
 3. `bg-black` on `<video>`/`<img>` elements: letterboxing in `clip-player-dialog`, `cut-preview-dialog`, `trim-player`, `project-detail` reel preview, `person-detail` lipsync and preview, `asset-detail` exports, and the `graphics.tsx` lightbox. These are media, not themed.
 4. Thumbnail overlays (`bg-black/60..80 text-white` duration badges, hover play scrims, the people card edit and delete chips, desk and desk-lists checkbox chips): these sit on images, so they stay dark in both modes for contrast.
 5. Scrubber playhead and markers (`bg-white`, `bg-white/50..80`) inside exceptions 1 and 2.

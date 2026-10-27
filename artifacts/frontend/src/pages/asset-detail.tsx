@@ -1537,7 +1537,7 @@ export default function AssetDetail() {
       </div>
 
       {/* ── Full-width NLE timeline band — Studio tab only ── */}
-      <div data-theme-exception="nle-timeline" className={`dark text-foreground shrink-0 border-t border-zinc-800 bg-zinc-950 px-3 pt-1.5 pb-2 max-h-[44vh] overflow-y-auto ${(activeTab ?? "studio") === "studio" && (viewMode === "preview" || (asset.status === 'ready' && (asset.duration_seconds ?? 0) > 0)) ? "" : "hidden"}`}>
+      <div data-testid="asset-timeline-panel" className={`text-foreground shrink-0 border-t border-border bg-card px-3 pt-1.5 pb-2 max-h-[44vh] overflow-y-auto ${(activeTab ?? "studio") === "studio" && (viewMode === "preview" || (asset.status === 'ready' && (asset.duration_seconds ?? 0) > 0)) ? "" : "hidden"}`}>
         {/* Draft cut panel is portalled here from the Studio session — only visible in preview mode, replacing the lanes.
             The host div mounts unconditionally so the cut pane NEVER falls back into the assistant panel. */}
         <div ref={setCutHost} className={viewMode === "preview" ? "mb-2 empty:hidden" : "hidden"} />
@@ -1545,7 +1545,7 @@ export default function AssetDetail() {
           <>
           {viewMode === "preview" ? null : (
           <div className="grid grid-cols-[92px_1fr] items-start gap-x-2">
-            <div className="pt-2.5 text-[9px] font-bold tracking-widest text-zinc-600 select-none">[TIMELINE]</div>
+            <div className="pt-2.5 text-[9px] font-bold tracking-widest text-muted-foreground select-none">[TIMELINE]</div>
             <div className="min-w-0">
               <MomentsTimeline
                 duration={asset.duration_seconds!}
@@ -1560,7 +1560,7 @@ export default function AssetDetail() {
                 segments={transcript ?? []}
               />
             </div>
-            <div className="pt-2 text-[9px] font-bold tracking-widest text-zinc-600 select-none">[PEOPLE]</div>
+            <div className="pt-2 text-[9px] font-bold tracking-widest text-muted-foreground select-none">[PEOPLE]</div>
             <div className="min-w-0 max-h-72 overflow-y-auto">
               <PeopleTracks
                 mediaId={id!}
@@ -1571,8 +1571,8 @@ export default function AssetDetail() {
 
             {(transcript?.length ?? 0) > 0 && (
               <>
-                <div className="pt-1.5 text-[9px] font-bold tracking-widest text-zinc-600 select-none">[DIALOGUE]</div>
-                <div className="relative h-7 mt-1 rounded-sm bg-sky-950/40 overflow-hidden">
+                <div className="pt-1.5 text-[9px] font-bold tracking-widest text-muted-foreground select-none">[DIALOGUE]</div>
+                <div className="relative h-7 mt-1 rounded-sm bg-muted overflow-hidden">
                   {transcript!.map((s, i) => (
                     <div
                       key={i}
@@ -1591,7 +1591,7 @@ export default function AssetDetail() {
 
             {((asset.key_moments as { time: number; title: string }[] | null)?.length ?? 0) > 0 && (
               <>
-                <div className="pt-1.5 text-[9px] font-bold tracking-widest text-zinc-600 select-none">[AI TAGS]</div>
+                <div className="pt-1.5 text-[9px] font-bold tracking-widest text-muted-foreground select-none">[AI TAGS]</div>
                 <div className="relative h-6 mt-0.5">
                   {(asset.key_moments as { time: number; title: string }[]).map((m, i) => (
                     <button
@@ -1740,7 +1740,7 @@ function PeopleTracks({
             className="w-32 shrink-0 flex items-center justify-end gap-1.5 group"
             title={p.display_name}
           >
-            <span className="text-[10px] font-medium text-zinc-400 group-hover:text-zinc-200 truncate transition-colors">
+            <span className="text-[10px] font-medium text-muted-foreground group-hover:text-foreground truncate transition-colors">
               {p.display_name}
             </span>
             {p.thumbnail_url ? (
@@ -1751,7 +1751,7 @@ function PeopleTracks({
               />
             ) : null}
           </Link>
-          <div className="relative h-6 flex-1 rounded-sm bg-white/5 overflow-hidden">
+          <div className="relative h-6 flex-1 rounded-sm bg-muted overflow-hidden">
             {(p.on_camera ?? []).map((r, j) => (
               <div
                 key={`cam-${j}`}
@@ -2272,7 +2272,7 @@ function MomentsTimeline({
       )}
       {hover && (!spriteUrl || !spriteMeta) && barRef.current && (
         <div
-          className="fixed z-50 pointer-events-none rounded bg-black/85 px-1.5 py-0.5 text-[10px] font-mono text-white"
+          className="fixed z-50 pointer-events-none rounded border border-border bg-popover px-1.5 py-0.5 text-[10px] font-mono text-popover-foreground shadow"
           style={{
             left: barRef.current.getBoundingClientRect().left + Math.max(0, hover.x - 24),
             top: barRef.current.getBoundingClientRect().top - 22,
@@ -2283,7 +2283,7 @@ function MomentsTimeline({
       )}
       <div
         ref={barRef}
-        className="relative h-10 rounded bg-zinc-900 overflow-hidden cursor-pointer"
+        className="relative h-10 rounded bg-muted overflow-hidden cursor-pointer"
         title="Hover to preview · click to jump · right-click to find similar moments"
         onMouseMove={(e) => setHover(timeFromEvent(e))}
         onMouseLeave={() => setHover(null)}
@@ -2315,7 +2315,7 @@ function MomentsTimeline({
           <div
             key={m.id}
             className={`absolute top-0 h-full ${
-              m.kind === "select" ? "bg-green-500" : m.kind === "reject" ? "bg-red-500" : "bg-white/80"
+              m.kind === "select" ? "bg-green-500" : m.kind === "reject" ? "bg-red-500" : "bg-foreground/80"
             }`}
             style={m.end_time != null
               ? { left: pct(m.time), width: widthPct(m.time, m.end_time), opacity: 0.55 }
@@ -2324,32 +2324,32 @@ function MomentsTimeline({
           />
         ))}
         {hover && (
-          <div className="absolute top-0 bottom-0 w-px bg-white/70 pointer-events-none" style={{ left: hover.x }} />
+          <div className="absolute top-0 bottom-0 w-px bg-foreground/70 pointer-events-none" style={{ left: hover.x }} />
         )}
         <div
           className="absolute top-0 bottom-0 pointer-events-none"
           style={{ left: pct(playhead) }}
         >
-          <div className="absolute top-0 bottom-0 w-[2px] -ml-[1px] bg-white shadow-[0_0_4px_rgba(0,0,0,0.9)]" />
-          <div className="absolute -top-0.5 -ml-[5px] w-0 h-0 border-l-[5px] border-r-[5px] border-t-[6px] border-l-transparent border-r-transparent border-t-white" />
+          <div className="absolute top-0 bottom-0 w-[2px] -ml-[1px] bg-foreground ring-1 ring-background/80" />
+          <div className="absolute -top-0.5 -ml-[5px] w-0 h-0 border-l-[5px] border-r-[5px] border-t-[6px] border-l-transparent border-r-transparent border-t-foreground" />
         </div>
       </div>
       {gradient.hasEmotion && (
         <div
-          className="relative h-2.5 mt-0.5 rounded-sm bg-zinc-900 overflow-hidden pointer-events-none"
+          className="relative h-2.5 mt-0.5 rounded-sm bg-muted overflow-hidden pointer-events-none"
           title="Clip-strength heatmap"
         >
           <div className="absolute inset-0" style={{ background: gradient.heat }} />
-          <div className="absolute top-0 bottom-0 w-[2px] -ml-[1px] bg-white/80" style={{ left: pct(playhead) }} />
+          <div className="absolute top-0 bottom-0 w-[2px] -ml-[1px] bg-foreground ring-1 ring-background/80" style={{ left: pct(playhead) }} />
         </div>
       )}
-      <div className="flex gap-4 mt-1 text-[10px] text-zinc-500">
-        <span className="font-mono text-zinc-300">{formatTimecode(playhead)}</span>
+      <div className="flex gap-4 mt-1 text-[10px] text-muted-foreground">
+        <span className="font-mono text-foreground">{formatTimecode(playhead)}</span>
         <span className="flex items-center gap-1"><span className="inline-block w-6 h-2 rounded-sm" style={{ background: "linear-gradient(to right, #60a5fa, #ef4444, #facc15, #4ade80)" }} /> emotions</span>
         <span className="flex items-center gap-1"><span className="inline-block w-6 h-2 rounded-sm" style={{ background: "linear-gradient(to right, hsl(225,55%,16%), hsl(125,75%,35%), hsl(25,95%,54%))" }} /> clip strength</span>
         <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 bg-green-500 rounded-sm" /> Select</span>
         <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 bg-red-500 rounded-sm" /> Reject</span>
-        <span className="ml-auto text-zinc-600">right-click anywhere to find similar moments</span>
+        <span className="ml-auto text-muted-foreground">right-click anywhere to find similar moments</span>
       </div>
     </div>
   );

@@ -35,6 +35,10 @@ try {
     return result.result.value;
   };
   const click=async selector=>{
+    for(let i=0;i<40;i++){
+      if(await evaluate(`!!document.querySelector(${JSON.stringify(selector)})`))break;
+      await delay(100);
+    }
     const rect=await evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();return r?{x:r.x+r.width/2,y:r.y+r.height/2}:null})()`);
     assert(rect,`Missing ${selector}`);
     await call("Input.dispatchMouseEvent",{type:"mousePressed",...rect,button:"left",clickCount:1});
@@ -111,6 +115,12 @@ try {
     assert(state.light,`Lost light mode at ${route}`);
     assert(!["rgb(0, 0, 0)","rgb(9, 9, 11)"].includes(state.background),`Dark body at ${route}`);
     report.push(state);
+    if(route==="/library/asset-001"){
+      const timeline=await evaluate(`(()=>{const e=document.querySelector('[data-testid="asset-timeline-panel"]');return e?{bg:getComputedStyle(e).backgroundColor,dark:!!e.closest(".dark")}:null})()`);
+      assert(timeline && !timeline.dark,"Timeline must follow the light application theme");
+      assert(!["rgb(9, 9, 11)","rgb(0, 0, 0)"].includes(timeline.bg),"Timeline background is still dark");
+      await fs.writeFile("/tmp/obtv-timeline-light.png",Buffer.from((await call("Page.captureScreenshot",{format:"png"})).data,"base64"));
+    }
     if(["/desk","/library","/ratings"].includes(route))await fs.writeFile(`/tmp/obtv-${route.slice(1)}-light.png`,Buffer.from((await call("Page.captureScreenshot",{format:"png"})).data,"base64"));
   }
   for(const [route,selector,name] of [
