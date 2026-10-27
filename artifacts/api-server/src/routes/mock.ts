@@ -1012,6 +1012,22 @@ router.get("/media/reports/:reportId/download", (req, res) => {
   res.send(`\ufeff${csv}`);
 });
 
+// Preview has metadata fixtures, not production storage: never claim a successful probe.
+const previewSourceStatus = (id: string) => ({
+  media_id: id, status: "unknown", checked_at: null, last_available_at: null,
+  reason: "Source storage checks are available on the production media server.",
+});
+router.get("/media/source-availability", (req, res) => {
+  const ids = [...new Set(String(req.query.ids ?? "").split(",").filter(Boolean))];
+  if (ids.length > 200) { res.status(422).json({detail:"At most 200 source statuses per request"}); return; }
+  res.json(ids.filter(id=>assets.some(a=>a.id===id)).map(previewSourceStatus));
+});
+router.get("/media/:id/availability", (req,res) => {
+  const id=String(req.params.id);
+  if (!assets.some(a=>a.id===id)) { res.status(404).json({detail:"Media not found"}); return; }
+  res.json(previewSourceStatus(id));
+});
+
 router.get("/media/:id", (req, res) => {
   const asset = assets.find((a) => a.id === req.params.id);
   if (!asset) { res.status(404).json({ error: "Not found" }); return; }

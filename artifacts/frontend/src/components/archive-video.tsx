@@ -4,6 +4,7 @@ import {
   ARCHIVE_MAX_RETRIES, archiveHlsLoadPolicies, archiveNetworkResponse, archiveRetryDelay,
   fetchArchivePlayback, isArchiveOverload, waitForArchiveRetry,
 } from "./archive-video-retry";
+import { emitSourceError, parsePlaybackSourceError } from "@/lib/source-availability";
 
 /** Drop-in video element: preserves DOM refs, events and media time semantics.
  * Every original-media player negotiates here; rendered/dubbed URLs stay native.
@@ -15,6 +16,7 @@ export const ArchiveVideo = forwardRef<HTMLVideoElement, VideoHTMLAttributes<HTM
     const [status, setStatus] = useState("");
     const [retryGeneration, setRetryGeneration] = useState(0);
     const [image, setImage] = useState<string>();
+    const [sourceIssue, setSourceIssue] = useState<"missing" | "temporarily_unreachable" | null>(null);
     const match = src?.match(/^(\/(?:[^?#]*\/)?api\/media\/[^/?#]+)\/stream(?:#t=([\d.]+)(?:,([\d.]+))?)?$/);
     const nativeSrc = match ? undefined : src;
     const ref = useCallback((node: HTMLVideoElement | null) => {
@@ -28,6 +30,7 @@ export const ArchiveVideo = forwardRef<HTMLVideoElement, VideoHTMLAttributes<HTM
       setError("");
       setStatus("");
       setImage(undefined);
+      setSourceIssue(null);
       if (!video || !src) return;
       if (!match) {
         // Restore native src after the previous negotiated player's cleanup.
@@ -107,6 +110,7 @@ export const ArchiveVideo = forwardRef<HTMLVideoElement, VideoHTMLAttributes<HTM
             }
           }
           if (data.fatal || isArchiveOverload(code) || code === 401 || code === 403 || code === 404) {
+            if (code === 404 || code === 410) emitSourceError(decodeURIComponent(match[1].split("/").pop() ?? ""));
             fail(`Archive playback failed: ${data.details}${code ? ` (${code})` : ""}.`);
           }
         });
@@ -120,6 +124,22 @@ export const ArchiveVideo = forwardRef<HTMLVideoElement, VideoHTMLAttributes<HTM
           });
           if (disposed) return;
           setStatus("");
+          const mediaId = decodeURIComponent(match[1].split("/").pop() ?? "");
+          if (response.status === 404 || response.status === 409 || response.status === 410 || response.status === 503) {
+            // Only an explicit source-availability detail is a source error;
+            // a bare "Not Found" is a legacy backend without /playback.
+            const body = await response.clone().json().catch(() => null);
+            if (disposed) return;
+            const issue = parsePlaybackSourceError(body);
+            if (issue) {
+              setSourceIssue(issue.status === "temporarily_unreachable" ? "temporarily_unreachable" : "missing");
+              fail(issue.status === "temporarily_unreachable"
+                ? `Source temporarily unreachable: ${issue.message}`
+                : `Source missing: ${issue.message}`);
+              emitSourceError(mediaId);
+              return;
+            }
+          }
           // Old backend / development preview: preserve the native route.
           if (response.status === 404 || response.status === 501) {
             video.src = src;
@@ -156,13 +176,17 @@ export const ArchiveVideo = forwardRef<HTMLVideoElement, VideoHTMLAttributes<HTM
     }, [src, retryGeneration]); // Retry explicitly reinitializes this owned player.
 
     return <>
-      <video {...props} src={nativeSrc} ref={ref} hidden={!!image || props.hidden}
+      <video {...props} src={nativeSrc} ref={ref} hidden={!!image || !!sourceIssue || props.hidden}
         style={image ? { ...props.style, display: "none" } : props.style} />
       {image && <img src={image} alt="Archive asset" className={props.className} />}
       {status && <p role="status" data-testid="status-archive-playback" className="p-2 text-sm">{status}</p>}
-      {error && <div className="p-2 text-sm text-destructive">
-        <p role="alert" data-testid="error-archive-playback">{error}</p>
-        <button type="button" data-testid="retry-archive-playback" className="underline"
+      {error && <div data-testid="panel-archive-playback-error"
+        className="m-2 rounded-md border border-red-500/40 bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950/60 dark:text-red-200">
+        <p role="alert" data-testid="error-archive-playback" className="font-medium">{error}</p>
+        {sourceIssue && <p data-testid="text-archive-source-note" className="mt-1 text-xs opacity-80">
+          Transcript, analysis and metadata are kept. Playback and exports stay unavailable until the original returns — no other version is substituted.
+        </p>}
+        <button type="button" data-testid="retry-archive-playback" className="mt-1 underline"
           onClick={() => setRetryGeneration((generation) => generation + 1)}>Retry playback</button>
       </div>}
     </>;

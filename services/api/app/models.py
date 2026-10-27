@@ -10,6 +10,16 @@ def gen_uuid() -> str:
     return str(uuid.uuid4())
 
 
+class SourceAvailability(Base):
+    __tablename__ = "source_availability"
+    media_id: Mapped[str] = mapped_column(String, primary_key=True)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="unknown")
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_available_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    missing_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
 class MediaAsset(Base):
     __tablename__ = "media_assets"
 

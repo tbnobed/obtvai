@@ -1,3 +1,5 @@
+import { parseSourcesUnavailable } from "@/lib/source-availability";
+import { SourcesUnavailableList } from "@/components/source-availability-badge";
 import { SaveProjectButton } from "@/components/editorial/desk-buttons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "wouter";
@@ -470,11 +472,20 @@ export default function ProjectDetail() {
   const deleteReelMutation = useDeleteReel({ mutation: { onError: deleteError("reel") } });
   const deleteRenderMutation = useDeleteRender({ mutation: { onError: deleteError("render") } });
 
+  // HTTP 409 sources_unavailable → list exact clips; never a generic failure.
+  const sourceErrorToast = (fallback: string) => (err: unknown) => {
+    const u = parseSourcesUnavailable(err);
+    toast({
+      variant: "destructive",
+      title: u ? `${fallback.split(" ")[0]} blocked: sources unavailable` : fallback,
+      description: u ? <SourcesUnavailableList info={u} /> : err instanceof Error ? err.message : undefined,
+    });
+  };
   const submitRender = () => {
     if (!renderTarget) return;
     renderListMutation.mutate(
       { id: renderTarget.id, data: { preset, burn_captions: burnCaptions } },
-      { onSuccess: () => { setRenderTarget(null); invalidateAll(); } },
+      { onSuccess: () => { setRenderTarget(null); invalidateAll(); }, onError: sourceErrorToast("Render failed to start") },
     );
   };
 
@@ -484,6 +495,7 @@ export default function ProjectDetail() {
         setExportData(res.content);
         setExportFilename(res.filename ?? `export.${format}`);
       },
+      onError: sourceErrorToast("Export failed"),
     });
   };
 

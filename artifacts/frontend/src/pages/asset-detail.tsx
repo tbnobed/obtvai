@@ -48,6 +48,9 @@ import { ReelRatingButtons } from "@/components/reel-rating";
 import { FavoriteButton } from "@/components/editorial/desk-buttons";
 import { AddToCollectionMenu } from "@/components/editorial/add-to-collection";
 import { useEditorialActions } from "@/hooks/use-editorial";
+import { useMediaAvailability } from "@/hooks/use-source-availability";
+import { SourceAvailabilityBadge } from "@/components/source-availability-badge";
+import { isSourceProblem, parseSourcesUnavailable, describeSourcesUnavailable } from "@/lib/source-availability";
 
 const PLATFORM_META: Record<string, { label: string; Icon: typeof Youtube; color: string }> = {
   youtube: { label: "YouTube", Icon: Youtube, color: "text-red-500" },
@@ -139,6 +142,20 @@ export default function AssetDetail() {
       refetchInterval: (data) => data?.state?.data?.status === 'processing' ? 3000 : false
     } 
   });
+
+  const availability = useMediaAvailability(id);
+  const sourceInfo = availability.data;
+  const sourceDown = isSourceProblem(sourceInfo?.status);
+  const [playerGeneration, setPlayerGeneration] = useState(0);
+  const [sourceRetrying, setSourceRetrying] = useState(false);
+  const retrySource = async () => {
+    setSourceRetrying(true);
+    try {
+      const fresh = await availability.retry();
+      // Remount the player only once the source is confirmed back.
+      if (fresh && !isSourceProblem(fresh.status)) setPlayerGeneration((g) => g + 1);
+    } catch { /* surfaced through availability.isError */ } finally { setSourceRetrying(false); }
+  };
 
   useEffect(() => {
     if (!asset?.id || recordedRef.current === asset.id) return;
@@ -342,6 +359,8 @@ export default function AssetDetail() {
           queryClient.invalidateQueries({ queryKey: getListRendersQueryKey({ media_id: id }) });
         },
         onError: (err: any) => {
+          const unavailable = parseSourcesUnavailable(err);
+          if (unavailable) { setCutsError(describeSourcesUnavailable(unavailable)); return; }
           const detail = err?.detail || err?.error || err?.message;
           setCutsError(
             typeof detail === "string" && detail
@@ -968,8 +987,31 @@ export default function AssetDetail() {
           </div>
           <div className="flex-1 flex flex-col overflow-y-auto">
           <div data-theme-exception="media-player" className={`dark relative px-6 pt-3 pb-2 bg-black flex-1 min-h-0 flex-col z-20 shadow-lg shadow-black/50 ${(activeTab ?? "studio") === "studio" ? "flex" : "hidden"}`}>
-            {asset.status === 'ready' ? (
+            {asset.status === 'ready' && sourceDown && (
+              <div data-testid="panel-source-unavailable" className="m-auto max-w-lg rounded-lg border border-red-400/40 bg-red-950/60 p-5 text-sm text-red-100">
+                <div className="flex items-center gap-2 mb-2">
+                  <AlertTriangle className="h-4 w-4 text-red-300" />
+                  <span className="font-semibold">{sourceInfo?.status === "missing" ? "Source video missing" : "Source temporarily unreachable"}</span>
+                </div>
+                {sourceInfo?.reason && <p className="text-red-200/90 mb-2" data-testid="text-source-reason">{sourceInfo.reason}</p>}
+                <p className="text-red-200/80 text-xs leading-relaxed">
+                  Analysis is still Ready — transcript, synopsis, markers and metadata are intact. Playback, renders and exports
+                  need the source and stay unavailable until it returns. No other revision is substituted.
+                </p>
+                <p className="mt-2 text-[11px] text-red-200/60">
+                  {sourceInfo?.last_available_at ? `Last seen ${formatAirDate(sourceInfo.last_available_at)}` : "No successful source check recorded yet"}
+                  {sourceInfo?.checked_at ? ` · checked ${formatAirDate(sourceInfo.checked_at)}` : ""}
+                </p>
+                <Button size="sm" variant="outline" className="mt-3 gap-1.5 border-red-300/40 bg-transparent text-red-100 hover:bg-red-900/50"
+                  disabled={sourceRetrying} onClick={retrySource} data-testid="button-retry-source">
+                  {sourceRetrying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                  Check source again
+                </Button>
+              </div>
+            )}
+            {asset.status === 'ready' && !sourceDown ? (
               <ArchiveVideo
+                key={playerGeneration}
                 ref={videoRef}
                 src={dubOn && dubAvailable
                   ? `/api/media/${id}/dub/${transcriptLang}/video`
@@ -1064,6 +1106,10 @@ export default function AssetDetail() {
               </Button>
             </div>
             <div className={`flex gap-4 items-center text-sm text-muted-foreground ${asset.curator_id ? "mb-2" : "mb-6"} flex-wrap`}>
+              <Badge variant="outline" className="text-emerald-700 border-emerald-600/40 dark:text-emerald-300" data-testid="badge-analysis-status">
+                Analysis {asset.status === "ready" ? "Ready" : asset.status}
+              </Badge>
+              <SourceAvailabilityBadge info={sourceInfo} />
               <span>{asset.codec}</span>
               <span>{asset.width}x{asset.height}</span>
               <span>{asset.fps} fps</span>

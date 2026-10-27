@@ -1,3 +1,5 @@
+import { parseSourcesUnavailable } from "@/lib/source-availability";
+import { SourcesUnavailableList } from "@/components/source-availability-badge";
 import { useState, useEffect } from "react";
 import { Link } from "wouter";
 import {
@@ -229,7 +231,10 @@ function DeliverableCard({ deliverable, campaign, invalidate, canEdit }: { deliv
         invalidate();
         toast({ title: "Generation started", description: `${deliverable.label} is processing.` });
       },
-      onError: (err: any) => toast({ variant: "destructive", title: "Execution failed", description: err.message })
+      onError: (err: any) => {
+        const u = parseSourcesUnavailable(err);
+        toast({ variant: "destructive", title: u ? "Execution blocked: sources unavailable" : "Execution failed", description: u ? <SourcesUnavailableList info={u} /> : err.message });
+      }
     });
   };
 

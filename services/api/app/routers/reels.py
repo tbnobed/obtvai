@@ -467,7 +467,13 @@ async def render_reel(id: str, body: HighlightRenderIn | None = None,
             })
         if not curated:
             raise HTTPException(status_code=422, detail="Clip list is empty")
+        from ..source_availability import require_sources
+        await require_sources(db, [c["media_id"] for c in curated])
         r.clips = curated
+
+    else:
+        from ..source_availability import require_sources
+        await require_sources(db, [c["media_id"] for c in (r.clips or [])])
 
     r.status = "pending"
     r.progress = 0.0

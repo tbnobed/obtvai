@@ -770,6 +770,9 @@ async def execute_campaign_deliverable(
     if target_duration is None and project_target is not None:
         target_duration = min(max(float(project_target), 30.0), 14400.0)
 
+    if deliverable.kind in {"promo", "reel"}:
+        from ..source_availability import require_sources
+        await require_sources(db, selected_media_ids(clips))
     lock_id = str(uuid.uuid4())
     deliverable.execution_lock = lock_id
     deliverable.execution_started_at = datetime.utcnow()

@@ -105,6 +105,7 @@ import type {
   ListReelsParams,
   ListRendersParams,
   ListSocialChannelPostsParams,
+  ListSourceAvailabilityParams,
   ListStoriesParams,
   LoginInput,
   Marker,
@@ -185,6 +186,7 @@ import type {
   SocialSnapshot,
   SocialsInsights,
   SocialsOverview,
+  SourceAvailability,
   SpeechTranscription,
   StoryJob,
   StoryRequestIn,
@@ -1605,6 +1607,155 @@ export const useImportMediaFromLink = <TError = ErrorType<void>,
       > => {
       return useMutation(getImportMediaFromLinkMutationOptions(options));
     }
+
+export const getListSourceAvailabilityUrl = (params: ListSourceAvailabilityParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/media/source-availability?${stringifiedParams}` : `/api/media/source-availability`
+}
+
+export const listSourceAvailability = async (params: ListSourceAvailabilityParams, options?: RequestInit): Promise<SourceAvailability[]> => {
+
+  return customFetch<SourceAvailability[]>(getListSourceAvailabilityUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListSourceAvailabilityQueryKey = (params?: ListSourceAvailabilityParams,) => {
+    return [
+    `/api/media/source-availability`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListSourceAvailabilityQueryOptions = <TData = Awaited<ReturnType<typeof listSourceAvailability>>, TError = ErrorType<unknown>>(params: ListSourceAvailabilityParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listSourceAvailability>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListSourceAvailabilityQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listSourceAvailability>>> = ({ signal }) => listSourceAvailability(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSourceAvailability>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListSourceAvailabilityQueryResult = NonNullable<Awaited<ReturnType<typeof listSourceAvailability>>>
+export type ListSourceAvailabilityQueryError = ErrorType<unknown>
+
+
+
+export function useListSourceAvailability<TData = Awaited<ReturnType<typeof listSourceAvailability>>, TError = ErrorType<unknown>>(
+ params: ListSourceAvailabilityParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listSourceAvailability>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListSourceAvailabilityQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCheckMediaAvailabilityUrl = (id: string,) => {
+
+
+
+
+  return `/api/media/${id}/availability`
+}
+
+export const checkMediaAvailability = async (id: string, options?: RequestInit): Promise<SourceAvailability> => {
+
+  return customFetch<SourceAvailability>(getCheckMediaAvailabilityUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getCheckMediaAvailabilityQueryKey = (id: string,) => {
+    return [
+    `/api/media/${id}/availability`
+    ] as const;
+    }
+
+
+export const getCheckMediaAvailabilityQueryOptions = <TData = Awaited<ReturnType<typeof checkMediaAvailability>>, TError = ErrorType<unknown>>(id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof checkMediaAvailability>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getCheckMediaAvailabilityQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof checkMediaAvailability>>> = ({ signal }) => checkMediaAvailability(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof checkMediaAvailability>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type CheckMediaAvailabilityQueryResult = NonNullable<Awaited<ReturnType<typeof checkMediaAvailability>>>
+export type CheckMediaAvailabilityQueryError = ErrorType<unknown>
+
+
+
+export function useCheckMediaAvailability<TData = Awaited<ReturnType<typeof checkMediaAvailability>>, TError = ErrorType<unknown>>(
+ id: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof checkMediaAvailability>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getCheckMediaAvailabilityQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetMediaUrl = (id: string,) => {
 

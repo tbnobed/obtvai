@@ -255,6 +255,27 @@ export interface SocialScore {
   hashtags?: string[] | null;
 }
 
+export type SourceAvailabilityStatus = typeof SourceAvailabilityStatus[keyof typeof SourceAvailabilityStatus];
+
+
+export const SourceAvailabilityStatus = {
+  available: 'available',
+  temporarily_unreachable: 'temporarily_unreachable',
+  missing: 'missing',
+  unknown: 'unknown',
+} as const;
+
+export interface SourceAvailability {
+  media_id: string;
+  status: SourceAvailabilityStatus;
+  /** @nullable */
+  checked_at: string | null;
+  /** @nullable */
+  last_available_at: string | null;
+  /** @nullable */
+  reason: string | null;
+}
+
 /**
  * Sprite timing: {interval, tile_width, tile_height, cols, rows, count}
  * @nullable
@@ -3602,6 +3623,10 @@ export const ListMediaSort = {
   size_desc: 'size_desc',
   size_asc: 'size_asc',
 } as const;
+
+export type ListSourceAvailabilityParams = {
+ids: string;
+};
 
 export type GetMediaFrameParams = {
 t?: number;

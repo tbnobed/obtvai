@@ -647,6 +647,8 @@ async def export_clip_list(id: str, body: ClipExportInput, db: AsyncSession = De
 
     # Map media_id -> original hi-res path so exports relink to source media
     media_ids = {c.media_id for c in cl_out.clips}
+    from ..source_availability import require_sources
+    await require_sources(db, media_ids)
     paths: dict[str, str] = {}
     lognotes: dict[str, str] = {}
     fps_map: dict[str, float] = {}

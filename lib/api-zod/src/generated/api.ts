@@ -641,6 +641,33 @@ export const ImportMediaFromLinkResponse = zod.object({
 })
 
 
+export const ListSourceAvailabilityQueryParams = zod.object({
+  "ids": zod.coerce.string()
+})
+
+export const ListSourceAvailabilityResponseItem = zod.object({
+  "media_id": zod.string(),
+  "status": zod.enum(['available', 'temporarily_unreachable', 'missing', 'unknown']),
+  "checked_at": zod.string().nullable(),
+  "last_available_at": zod.string().nullable(),
+  "reason": zod.string().nullable()
+})
+export const ListSourceAvailabilityResponse = zod.array(ListSourceAvailabilityResponseItem)
+
+
+export const CheckMediaAvailabilityParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const CheckMediaAvailabilityResponse = zod.object({
+  "media_id": zod.string(),
+  "status": zod.enum(['available', 'temporarily_unreachable', 'missing', 'unknown']),
+  "checked_at": zod.string().nullable(),
+  "last_available_at": zod.string().nullable(),
+  "reason": zod.string().nullable()
+})
+
+
 /**
  * @summary Get media asset details
  */

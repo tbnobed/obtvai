@@ -37,6 +37,30 @@ import redis.asyncio as aioredis
 router = APIRouter(prefix="/media", tags=["media"])
 
 
+@router.get("/source-availability")
+async def source_statuses(ids: str = Query(..., max_length=12000), db: AsyncSession = Depends(get_db)):
+    from ..models import SourceAvailability
+    from ..source_availability import output
+    media_ids = list(dict.fromkeys(i for i in ids.split(",") if i))
+    if len(media_ids) > 200:
+        raise HTTPException(422, "At most 200 source statuses per request")
+    existing = set((await db.execute(select(MediaAsset.id).where(MediaAsset.id.in_(media_ids)))).scalars())
+    rows = (await db.execute(select(SourceAvailability).where(SourceAvailability.media_id.in_(existing)))).scalars()
+    by_id = {r.media_id: r for r in rows}
+    return [output(by_id.get(i), i) for i in media_ids if i in existing]
+
+
+@router.get("/{id}/availability")
+async def source_status(id: str, db: AsyncSession = Depends(get_db)):
+    from ..source_availability import check
+    asset = (await db.execute(select(MediaAsset).where(MediaAsset.id == id))).scalar_one_or_none()
+    if not asset:
+        raise HTTPException(404, "Media not found")
+    result = await check(db, asset, retry=True)
+    await db.commit()
+    return result
+
+
 def _curator_metadata_datetime(payload: dict, name: str) -> datetime | None:
     field = payload.get(name)
     if not isinstance(field, dict):
@@ -2136,6 +2160,8 @@ async def create_rough_cut(
     if not clips:
         raise HTTPException(status_code=409, detail="Creative suggestions have no usable clips")
 
+    from ..source_availability import require_sources
+    await require_sources(db, [id])
     reel = ReelJob(
         prompt=f"Rough cut — {asset.filename}",
         media_id=id,
@@ -2296,6 +2322,8 @@ async def create_social_cuts(
     from .renders import _create_render, _mark_enqueue_failed, _to_out
     from ..worker_client import enqueue_render
 
+    from ..source_availability import require_sources
+    await require_sources(db, [id])
     created = []
     for platform in platforms:
         preset, burn_captions, cut_seconds = _SOCIAL_CUT_SPECS[platform]

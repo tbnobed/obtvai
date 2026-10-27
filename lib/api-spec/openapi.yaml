@@ -339,6 +339,30 @@ paths:
         "400":
           description: Invalid or unsupported link
 
+  /media/source-availability:
+    get:
+      operationId: listSourceAvailability
+      tags: [media]
+      parameters:
+        - {name: ids, in: query, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Cached availability only; never probes storage
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/SourceAvailability"}}
+  /media/{id}/availability:
+    get:
+      operationId: checkMediaAvailability
+      tags: [media]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Current source availability, independent of analysis status
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SourceAvailability"}
   /media/{id}:
     get:
       operationId: getMedia
@@ -4951,6 +4975,15 @@ components:
           items:
             type: string
 
+    SourceAvailability:
+      type: object
+      required: [media_id, status, checked_at, last_available_at, reason]
+      properties:
+        media_id: {type: string}
+        status: {type: string, enum: [available, temporarily_unreachable, missing, unknown]}
+        checked_at: {type: [string, "null"]}
+        last_available_at: {type: [string, "null"]}
+        reason: {type: [string, "null"]}
     MediaAsset:
       type: object
       required: [id, filename, status, created_at]

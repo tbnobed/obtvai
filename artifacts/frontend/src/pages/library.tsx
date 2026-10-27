@@ -111,6 +111,8 @@ import {
 } from "@/components/ui/context-menu";
 import { Film, Upload, Plus, Search, LayoutGrid, List, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, X, Link2, Folder, FolderOpen, FolderPlus, FolderInput, Clapperboard, Pencil, Trash2, CheckSquare, Library as LibraryIcon, Inbox, Download, HardDrive, Loader2, RefreshCw, Maximize2, Sparkles, SlidersHorizontal, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useBatchSourceAvailability } from "@/hooks/use-source-availability";
+import { SourceAvailabilityBadge } from "@/components/source-availability-badge";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 
@@ -306,6 +308,8 @@ export default function Library() {
   const { data, isLoading, isFetching, isError, refetch } = useListMedia(listParams, {
     query: { queryKey: getListMediaQueryKey(listParams), retry: false, enabled: !searching && !showSources && scopeReady },
   });
+  // One batched, cache-only lookup for the visible page — never per card.
+  const sourceStatus = useBatchSourceAvailability((data?.items ?? []).map((a) => a.id));
   const total = data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const activeFilterCount = (sort !== "created_desc" && !searching ? 1 : 0) + (statusFilter ? 1 : 0) + (mediaType !== "all" ? 1 : 0);
@@ -1815,7 +1819,8 @@ export default function Library() {
                       >
                         {selected.has(asset.id) && <CheckSquare className="h-3.5 w-3.5" />}
                       </button>
-                      <div className="absolute bottom-2 right-2">
+                      <div className="absolute bottom-2 right-2 flex items-center gap-1">
+                        <SourceAvailabilityBadge info={sourceStatus.get(asset.id)} compact />
                         <Badge variant={asset.status === 'ready' ? 'default' : asset.status === 'error' ? 'destructive' : 'secondary'} className="text-xs">
                           {asset.status}
                         </Badge>

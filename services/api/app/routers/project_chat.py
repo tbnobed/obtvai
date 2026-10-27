@@ -1807,6 +1807,8 @@ async def export_cut(project_id: str, body: dict, db: AsyncSession = Depends(get
         raise HTTPException(status_code=404, detail="Project not found")
 
     media_ids = {c["media_id"] for c in clips}
+    from ..source_availability import require_sources
+    await require_sources(db, media_ids)
     rows = await db.execute(
         select(MediaAsset.id, MediaAsset.filename, MediaAsset.original_path, MediaAsset.source_path,
                MediaAsset.curator_asset_id, MediaAsset.fps, MediaAsset.curator_web_proxy_path,
@@ -1937,6 +1939,8 @@ async def render_cut(project_id: str, body: CutRenderIn, db: AsyncSession = Depe
         raise HTTPException(status_code=404, detail="Project not found")
 
     # The worker's reel contract has no "locked" field.
+    from ..source_availability import require_sources
+    await require_sources(db, [c["media_id"] for c in clips])
     reel_clips = [{k: v for k, v in c.items() if k != "locked"} for c in clips]
     r = ReelJob(
         id=str(uuid.uuid4()),

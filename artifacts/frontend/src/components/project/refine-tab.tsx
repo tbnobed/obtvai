@@ -1,3 +1,4 @@
+import { parseSourcesUnavailable, describeSourcesUnavailable } from "@/lib/source-availability";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveVideo } from "@/components/archive-video";
 import {
@@ -22,6 +23,8 @@ import { ClipPlayerDialog, type PlayerClip } from "./clip-player-dialog";
 import { useToast } from "@/hooks/use-toast";
 
 function errDetail(err: unknown, fallback: string): string {
+  const unavailable = parseSourcesUnavailable(err);
+  if (unavailable) return describeSourcesUnavailable(unavailable);
   const e = err as { response?: { status?: number; data?: { detail?: string } } };
   if (e?.response?.status === 423)
     return "This story is picture-locked — unlock it before making changes.";

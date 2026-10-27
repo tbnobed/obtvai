@@ -322,3 +322,30 @@ test("changing src cancels an overload wait, destroys ownership, and ignores sta
   assert.equal(signals[1].aborted, true);
   assert.equal(TestHls.instances[1].destroys, 1);
 });
+test("known source-missing playback 404 shows explicit error, no native fallback", async () => {
+  globalThis.fetch = (async () => new Response(JSON.stringify({ detail: { code: "source_missing", status: "missing", message: "File not on share." } }), { status: 404, headers: { "Content-Type": "application/json" } })) as typeof fetch;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => { root.render(createElement(ArchiveVideo, { src: "/api/media/m9/stream" })); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  assert.match(host.querySelector("[data-testid=error-archive-playback]")?.textContent ?? "", /missing/);
+  assert.ok(host.querySelector("[data-testid=text-archive-source-note]"));
+  assert.equal(host.querySelector("video")?.getAttribute("src"), null);
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+test("storage 503 after bounded retries shows mount detail, not generic 503", async () => {
+  let calls = 0;
+  globalThis.fetch = (async () => { calls++; return new Response(JSON.stringify({ detail: "Archive mount unavailable or unreadable" }), { status: 503, headers: { "Content-Type": "application/json", "Retry-After": "999" } }); }) as typeof fetch;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => { root.render(createElement(ArchiveVideo, { src: "/api/media/m8/stream" })); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  assert.equal(calls, 1);
+  assert.match(host.querySelector("[data-testid=error-archive-playback]")?.textContent ?? "", /Archive mount unavailable or unreadable/);
+  await act(async () => root.unmount());
+  host.remove();
+});

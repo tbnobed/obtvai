@@ -70,6 +70,36 @@ try {
   assert(!(await evaluate(`!!document.querySelector('[data-testid="input-password"]')`)),"Still at login");
   const fixture=await evaluate(`fetch("/api/media/asset-001").then(r=>r.json()).then(a=>a.filename)`);
   assert.equal(fixture,"interview_sarah_chen.mp4","Not the mock development preview");
+  if(process.env.TEST_SOURCE_AVAILABILITY==="1"){
+    let sourceStatus="missing";
+    const intercept=event=>{
+      const message=JSON.parse(event.data);
+      if(message.method!=="Fetch.requestPaused")return;
+      const body={media_id:"asset-001",status:sourceStatus,checked_at:new Date().toISOString(),
+        last_available_at:"2026-01-01T00:00:00Z",reason:sourceStatus==="available"?null:"Source file could not be found."};
+      void call("Fetch.fulfillRequest",{requestId:message.params.requestId,responseCode:200,
+        responseHeaders:[{name:"Content-Type",value:"application/json"}],body:Buffer.from(JSON.stringify(body)).toString("base64")});
+    };
+    socket.addEventListener("message",intercept);
+    await call("Fetch.enable",{patterns:[{urlPattern:"*/api/media/asset-001/availability",requestStage:"Request"}]});
+    await go("/library/asset-001");
+    for(let i=0;i<40;i++){
+      if(await evaluate(`!!document.querySelector('[data-testid="panel-source-unavailable"]')`))break;
+      await delay(100);
+    }
+    assert.equal(await evaluate(`!!document.querySelector('[data-testid="panel-source-unavailable"]')`),true);
+    assert.equal(await evaluate(`document.body.innerText.includes("Analysis Ready")`),true);
+    await fs.writeFile("/tmp/obtv-source-missing.png",Buffer.from((await call("Page.captureScreenshot",{format:"png"})).data,"base64"));
+    sourceStatus="available";
+    await click('[data-testid="button-retry-source"]');
+    for(let i=0;i<40;i++){
+      if(await evaluate(`!document.querySelector('[data-testid="panel-source-unavailable"]')`))break;
+      await delay(100);
+    }
+    assert.equal(await evaluate(`!document.querySelector('[data-testid="panel-source-unavailable"]')`),true,"Restored source must leave the unavailable state");
+    await call("Fetch.disable");socket.removeEventListener("message",intercept);
+    console.log("PASS source-missing panel, independent Analysis Ready status, manual retry and restoration (intercepted development response)");
+  }
   const routes=["/","/desk","/desk/favorites","/desk/projects","/desk/collections","/library","/library/asset-001",
     "/studio","/people","/insights","/ratings","/socials","/jobs","/ai","/search","/training","/curator","/users","/audit","/campaigns","/nonexistent-theme-check"];
   const details=await evaluate(`(async()=>{const paths=[];for(const [endpoint,prefix] of [["projects","/studio/"],["people","/people/"],["campaigns","/campaigns/"]]){const r=await fetch("/api/"+endpoint);if(!r.ok)continue;const d=await r.json();const first=(Array.isArray(d)?d:d.items??d.projects??d.people??d.campaigns??[])[0];if(first?.id)paths.push(prefix+first.id);}return paths;})()`);

@@ -1,3 +1,5 @@
+import { parseSourcesUnavailable } from "@/lib/source-availability";
+import { SourcesUnavailableList } from "@/components/source-availability-badge";
 import { Fragment, cloneElement, isValidElement, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -198,7 +200,7 @@ export function StudioTab({ project, onOpenPool, focusVersion, fill, onSeekSourc
           a.click();
           URL.revokeObjectURL(url);
         },
-        onError: () => toast({ title: "Export failed", variant: "destructive" }),
+        onError: (err) => { const u = parseSourcesUnavailable(err); toast({ title: u ? "Export blocked: sources unavailable" : "Export failed", description: u ? <SourcesUnavailableList info={u} /> : undefined, variant: "destructive" }); },
       },
     );
   const renderMutation = useRenderProjectCut();
@@ -556,7 +558,7 @@ export function StudioTab({ project, onOpenPool, focusVersion, fill, onSeekSourc
                   { id: projectId, data: { preset: "original" } },
                   {
                     onSuccess: () => toast({ title: "Render started", description: "Track progress in the Deliver tab." }),
-                    onError: () => toast({ title: "Render failed to start", variant: "destructive" }),
+                    onError: (err) => { const u = parseSourcesUnavailable(err); toast({ title: u ? "Render blocked: sources unavailable" : "Render failed to start", description: u ? <SourcesUnavailableList info={u} /> : undefined, variant: "destructive" }); },
                   },
                 )
               }

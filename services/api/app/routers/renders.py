@@ -139,6 +139,8 @@ async def list_renders(
 
 @router.post("", response_model=RenderJobOut, status_code=202)
 async def create_render(body: RenderRequestIn, db: AsyncSession = Depends(get_db)):
+    from ..source_availability import require_sources
+    await require_sources(db, [body.media_id])
     _validate(body.preset, body.start_time, body.end_time)
     filename = await _asset_filename(db, body.media_id)
     if filename is None:
@@ -269,6 +271,8 @@ async def create_renders_for_clip_list(
     if not clips:
         raise HTTPException(status_code=400, detail="Clip list has no clips")
 
+    from ..source_availability import require_sources
+    await require_sources(db, [c.media_id for c in clips])
     unreviewed = any(not c.approved for c in clips)
     created: list[RenderJob] = []
     for c in clips:

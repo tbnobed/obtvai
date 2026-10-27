@@ -1,3 +1,6 @@
+import { useBatchSourceAvailability } from "@/hooks/use-source-availability";
+import { SourceAvailabilityBadge } from "@/components/source-availability-badge";
+import type { SourceAvailabilityInfo } from "@/lib/source-availability";
 import { useState } from "react";
 import { Link } from "wouter";
 import type { SearchResponse, SearchResult } from "@workspace/api-client-react";
@@ -105,7 +108,7 @@ function MomentRow({ r, selected, onToggle, onPlay }: { r: SearchResult; selecte
   );
 }
 
-function GroupCard({ g, list, p }: { g: AssetMatchGroup; list: boolean; p: Props }) {
+function GroupCard({ g, list, p, source }: { g: AssetMatchGroup; list: boolean; p: Props; source?: SourceAvailabilityInfo }) {
   const [shown, setShown] = useState(0);
   const assetOn = p.selectedAssets.has(g.media_id);
   const best = g.moments[0];
@@ -149,6 +152,7 @@ function GroupCard({ g, list, p }: { g: AssetMatchGroup; list: boolean; p: Props
           <Link href={`/library/${g.media_id}`} className="font-medium text-sm truncate flex-1 min-w-0 hover:underline underline-offset-2" title={g.filename} data-testid="link-search-asset">
             {g.filename}
           </Link>
+          <SourceAvailabilityBadge info={source} compact />
           <Button asChild size="sm" variant="outline" className="h-7 px-2 gap-1 shrink-0 text-xs">
             <Link href={best ? `/library/${g.media_id}?t=${Math.floor(best.start_time)}` : `/library/${g.media_id}`} aria-label={`Open ${g.filename}`} data-testid="button-search-open">
               <ExternalLink className="h-3.5 w-3.5" /> Open
@@ -212,6 +216,8 @@ function GroupCard({ g, list, p }: { g: AssetMatchGroup; list: boolean; p: Props
 }
 
 export function LibrarySearchResults(p: Props) {
+  // Hook before any early return: one batched cached lookup for visible assets.
+  const sourceStatus = useBatchSourceAvailability((p.data?.results ?? []).map((r) => r.media_id));
   const grid = p.view === "grid" ? SEARCH_GRID_CLASS : "space-y-2";
   if (p.error) {
     return (
@@ -255,7 +261,7 @@ export function LibrarySearchResults(p: Props) {
         {capped && <p className="text-[11px] text-muted-foreground">Showing the top {SEARCH_LIMIT} matches. Refine to narrow.</p>}
       </div>
       <div className={grid} data-testid="search-results-grid">
-        {groups.map((g) => <GroupCard key={g.media_id} g={g} list={p.view === "list"} p={p} />)}
+        {groups.map((g) => <GroupCard key={g.media_id} g={g} list={p.view === "list"} p={p} source={sourceStatus.get(g.media_id)} />)}
       </div>
     </div>
   );
