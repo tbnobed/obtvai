@@ -5858,6 +5858,156 @@ export const CreateUserResponse = zod.object({
 
 
 /**
+ * @summary Map of user ids to recovery email addresses (admin only)
+ */
+export const ListUserEmailsResponseItem = zod.object({
+  "user_id": zod.string(),
+  "email": zod.string().nullable()
+})
+export const ListUserEmailsResponse = zod.array(ListUserEmailsResponseItem)
+
+
+/**
+ * @summary Set or clear a user's recovery email (admin only)
+ */
+export const SetUserEmailParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const SetUserEmailBody = zod.object({
+  "email": zod.string().nullable()
+})
+
+export const SetUserEmailResponse = zod.object({
+  "user_id": zod.string(),
+  "email": zod.string().nullable()
+})
+
+
+/**
+ * @summary Outbound mail configuration status (admin only)
+ */
+export const GetMailStatusResponse = zod.object({
+  "configured": zod.boolean(),
+  "sender": zod.string(),
+  "app_url": zod.string()
+})
+
+
+/**
+ * @summary List invitations (admin only)
+ */
+export const ListInvitationsResponseItem = zod.object({
+  "id": zod.string(),
+  "email": zod.string(),
+  "role": zod.enum(['admin', 'user', 'viewer']),
+  "status": zod.enum(['pending', 'active', 'used', 'revoked', 'failed', 'expired']),
+  "created_at": zod.string(),
+  "expires_at": zod.string()
+})
+export const ListInvitationsResponse = zod.array(ListInvitationsResponseItem)
+
+
+/**
+ * @summary Invite a new user by email (admin only)
+ */
+export const CreateInvitationBody = zod.object({
+  "email": zod.string(),
+  "role": zod.enum(['admin', 'user', 'viewer'])
+})
+
+export const CreateInvitationResponse = zod.object({
+  "id": zod.string(),
+  "email": zod.string(),
+  "role": zod.enum(['admin', 'user', 'viewer']),
+  "status": zod.enum(['pending', 'active', 'used', 'revoked', 'failed', 'expired']),
+  "created_at": zod.string(),
+  "expires_at": zod.string()
+})
+
+
+/**
+ * @summary Resend an invitation with a fresh link (admin only)
+ */
+export const ResendInvitationParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const ResendInvitationResponse = zod.object({
+  "id": zod.string(),
+  "email": zod.string(),
+  "role": zod.enum(['admin', 'user', 'viewer']),
+  "status": zod.enum(['pending', 'active', 'used', 'revoked', 'failed', 'expired']),
+  "created_at": zod.string(),
+  "expires_at": zod.string()
+})
+
+
+/**
+ * @summary Revoke an invitation (admin only)
+ */
+export const RevokeInvitationParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const RevokeInvitationResponse = zod.void()
+
+
+/**
+ * @summary Validate an invitation token (public)
+ */
+export const InspectInviteBody = zod.object({
+  "token": zod.string()
+})
+
+export const InspectInviteResponse = zod.object({
+  "email": zod.string(),
+  "role": zod.enum(['admin', 'user', 'viewer']),
+  "expires_at": zod.string()
+})
+
+
+/**
+ * @summary Accept an invitation and create the account (public)
+ */
+export const AcceptInviteBody = zod.object({
+  "token": zod.string(),
+  "username": zod.string(),
+  "password": zod.string(),
+  "display_name": zod.string().nullish()
+})
+
+export const AcceptInviteResponse = zod.object({
+  "message": zod.string()
+})
+
+
+/**
+ * @summary Request a password reset email; always returns a generic message (public)
+ */
+export const ForgotPasswordBody = zod.object({
+  "email": zod.string()
+})
+
+export const ForgotPasswordResponse = zod.object({
+  "message": zod.string()
+})
+
+
+/**
+ * @summary Reset password with a recovery token (public)
+ */
+export const ResetPasswordBody = zod.object({
+  "token": zod.string(),
+  "password": zod.string()
+})
+
+export const ResetPasswordResponse = zod.object({
+  "message": zod.string()
+})
+
+
+/**
  * @summary Update a user's role, display name, disabled flag, or reset their password (admin only)
  */
 export const UpdateUserParams = zod.object({

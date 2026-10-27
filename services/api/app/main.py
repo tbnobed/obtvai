@@ -34,6 +34,7 @@ from .routers.campaigns import CampaignAPIError
 from .routers import catalog
 from .routers import training
 from .routers import editorial
+from .routers import account_links
 
 
 # Columns created as `json` by earlier versions must become `jsonb` so workers
@@ -632,6 +633,7 @@ async def _lipsync_reference_size_guard(request, call_next):
     return await call_next(request)
 
 app.include_router(auth_router.router, prefix="/api")
+app.include_router(account_links.router, prefix="/api")
 app.include_router(users_router.router, prefix="/api")
 app.include_router(audit_router.router, prefix="/api")
 app.include_router(media.router, prefix="/api")

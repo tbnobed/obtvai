@@ -735,6 +735,33 @@ class User(Base):
     sessions: Mapped[list["UserSession"]] = relationship("UserSession", back_populates="user", cascade="all, delete-orphan")
 
 
+class UserEmail(Base):
+    """Additive identity data: avoids startup ALTER locks on the users table."""
+    __tablename__ = "user_emails"
+    user_id: Mapped[str] = mapped_column(String, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), unique=True, nullable=False)
+
+
+class AccountLink(Base):
+    __tablename__ = "account_links"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    purpose: Mapped[str] = mapped_column(String, nullable=False)
+    email: Mapped[str] = mapped_column(String(254), nullable=False, index=True)
+    user_id: Mapped[str | None] = mapped_column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    role: Mapped[str | None] = mapped_column(String, nullable=True)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class AccountRateLimit(Base):
+    __tablename__ = "account_rate_limits"
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    hits: Mapped[int] = mapped_column(Integer, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
+
+
 class UserSession(Base):
     __tablename__ = "user_sessions"
 

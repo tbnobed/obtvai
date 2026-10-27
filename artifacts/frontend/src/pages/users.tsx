@@ -6,7 +6,11 @@ import {
   useUpdateUser,
   useDeleteUser,
   getListUsersQueryKey,
+  useListUserEmails,
+  getListUserEmailsQueryKey,
 } from "@workspace/api-client-react";
+import { InvitationsPanel, MailStatusBanner } from "@/components/account/invitations-panel";
+import { UserEmailCell } from "@/components/account/user-email-cell";
 import type { UserOut } from "@workspace/api-client-react";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
@@ -21,7 +25,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { UserPlus, KeyRound, Trash2 } from "lucide-react";
+import { UserPlus, KeyRound, Trash2, AlertTriangle } from "lucide-react";
 
 const ROLE_LABELS: Record<string, string> = {
   admin: "Admin",
@@ -45,6 +49,8 @@ export default function UsersPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const usersQuery = useListUsers();
+  const emailsQuery = useListUserEmails({ query: { queryKey: getListUserEmailsQueryKey(), retry: false } });
+  const emailById = new Map((emailsQuery.data ?? []).map((r) => [r.user_id, r.email]));
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: getListUsersQueryKey() });
 
@@ -104,6 +110,7 @@ export default function UsersPage() {
   });
 
   const users = usersQuery.data ?? [];
+  const missingEmail = emailsQuery.isSuccess ? users.filter((u) => !emailById.get(u.id)).length : 0;
 
   return (
     <div className="flex-1 overflow-y-auto p-6 space-y-6">
@@ -119,14 +126,30 @@ export default function UsersPage() {
         </Button>
       </div>
 
+      <MailStatusBanner />
+
+      {missingEmail > 0 && (
+        <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm flex gap-3" data-testid="warning-missing-emails">
+          <AlertTriangle className="h-4 w-4 mt-0.5 text-destructive shrink-0" />
+          <span><span className="font-medium">{missingEmail} account{missingEmail === 1 ? "" : "s"} without an email.</span>{" "}
+          <span className="text-muted-foreground">Password recovery sends a link to the email on file — add one so people can reset a forgotten password themselves.</span></span>
+        </div>
+      )}
+      {emailsQuery.isError && (
+        <p className="text-sm text-destructive" data-testid="status-emails-error">
+          Couldn't load email addresses. <button className="underline" onClick={() => emailsQuery.refetch()} data-testid="button-retry-emails">Retry</button>
+        </p>
+      )}
+
       {usersQuery.isLoading ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : (
-        <div className="rounded-lg border border-border overflow-hidden">
+        <div className="rounded-lg border border-border overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-muted-foreground">
               <tr>
                 <th className="text-left px-4 py-2 font-medium">User</th>
+                <th className="text-left px-4 py-2 font-medium">Recovery email</th>
                 <th className="text-left px-4 py-2 font-medium">Role</th>
                 <th className="text-left px-4 py-2 font-medium">Last seen</th>
                 <th className="text-left px-4 py-2 font-medium">Active</th>
@@ -143,6 +166,9 @@ export default function UsersPage() {
                       <div className="text-xs text-muted-foreground">
                         {u.username}{isSelf ? " (you)" : ""}
                       </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <UserEmailCell userId={u.id} username={u.username} email={emailById.get(u.id) ?? null} loading={emailsQuery.isLoading} />
                     </td>
                     <td className="px-4 py-3">
                       <Select
@@ -200,6 +226,8 @@ export default function UsersPage() {
           </table>
         </div>
       )}
+
+      <InvitationsPanel />
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent>

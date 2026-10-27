@@ -2,6 +2,9 @@ from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
+    sendgrid_api_key: str = ""
+    mail_from: str = "alerts@obedtv.com"
+    public_app_url: str = "https://ai.obtv.io"
     database_url: str = "postgresql+asyncpg://obtv:obtv@postgres:5432/obtv"
     database_url_sync: str = "postgresql://obtv:obtv@postgres:5432/obtv"
     redis_url: str = "redis://redis:6379/0"

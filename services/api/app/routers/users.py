@@ -60,6 +60,8 @@ async def create_user(body: UserCreateIn, request: Request, db: AsyncSession = D
 @router.patch("/{user_id}", response_model=UserOut)
 async def update_user(user_id: str, body: UserUpdateIn, request: Request, db: AsyncSession = Depends(get_db)):
     me = require_admin(request)
+    from .account_links import lock_accounts, revoke_links
+    await lock_accounts(db)
     user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -80,9 +82,11 @@ async def update_user(user_id: str, body: UserUpdateIn, request: Request, db: As
         user.disabled = body.disabled
     if body.password is not None:
         user.password_hash = hash_password(body.password)
+        await revoke_links(db, user_id=user.id, purpose="reset")
         await delete_user_sessions(db, user.id)
     if user.disabled:
         await delete_user_sessions(db, user.id)
+        await revoke_links(db, user_id=user.id, purpose="reset")
     await db.commit()
     await db.refresh(user)
     seen = await _last_seen_map(db)

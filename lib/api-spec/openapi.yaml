@@ -4368,6 +4368,194 @@ paths:
         "409":
           description: Username already exists
 
+  /users/email-addresses:
+    get:
+      operationId: listUserEmails
+      tags: [users]
+      summary: Map of user ids to recovery email addresses (admin only)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UserEmail"
+  /users/{id}/email:
+    put:
+      operationId: setUserEmail
+      tags: [users]
+      summary: Set or clear a user's recovery email (admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserEmailUpdate"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserEmail"
+  /users/mail-status:
+    get:
+      operationId: getMailStatus
+      tags: [users]
+      summary: Outbound mail configuration status (admin only)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MailStatus"
+  /users/invitations:
+    get:
+      operationId: listInvitations
+      tags: [users]
+      summary: List invitations (admin only)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Invitation"
+    post:
+      operationId: createInvitation
+      tags: [users]
+      summary: Invite a new user by email (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationCreate"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invitation"
+        "503":
+          description: Mail not configured
+  /users/invitations/{id}/resend:
+    post:
+      operationId: resendInvitation
+      tags: [users]
+      summary: Resend an invitation with a fresh link (admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invitation"
+  /users/invitations/{id}:
+    delete:
+      operationId: revokeInvitation
+      tags: [users]
+      summary: Revoke an invitation (admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Revoked
+  /auth/invite/inspect:
+    post:
+      operationId: inspectInvite
+      tags: [auth]
+      summary: Validate an invitation token (public)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TokenInput"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteInfo"
+  /auth/invite/accept:
+    post:
+      operationId: acceptInvite
+      tags: [auth]
+      summary: Accept an invitation and create the account (public)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteAccept"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageOut"
+  /auth/password/forgot:
+    post:
+      operationId: forgotPassword
+      tags: [auth]
+      summary: Request a password reset email; always returns a generic message (public)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForgotPasswordInput"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageOut"
+  /auth/password/reset:
+    post:
+      operationId: resetPassword
+      tags: [auth]
+      summary: Reset password with a recovery token (public)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordResetInput"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageOut"
+
   /users/{id}:
     patch:
       operationId: updateUser
@@ -8377,6 +8565,82 @@ components:
           type: string
 
     # ── Auth & users ─────────────────────────────────────────────────────────
+    UserEmail:
+      type: object
+      required: [user_id, email]
+      properties:
+        user_id: {type: string}
+        email: {type: [string, "null"]}
+    UserEmailUpdate:
+      type: object
+      required: [email]
+      properties:
+        email: {type: [string, "null"]}
+    MailStatus:
+      type: object
+      required: [configured, sender, app_url]
+      properties:
+        configured: {type: boolean}
+        sender: {type: string}
+        app_url: {type: string}
+    InvitationStatus:
+      type: string
+      enum: [pending, active, used, revoked, failed, expired]
+    InviteRole:
+      type: string
+      enum: [admin, user, viewer]
+    Invitation:
+      type: object
+      required: [id, email, role, status, created_at, expires_at]
+      properties:
+        id: {type: string}
+        email: {type: string}
+        role: {$ref: "#/components/schemas/InviteRole"}
+        status: {$ref: "#/components/schemas/InvitationStatus"}
+        created_at: {type: string}
+        expires_at: {type: string}
+    InvitationCreate:
+      type: object
+      required: [email, role]
+      properties:
+        email: {type: string}
+        role: {$ref: "#/components/schemas/InviteRole"}
+    TokenInput:
+      type: object
+      required: [token]
+      properties:
+        token: {type: string}
+    InviteInfo:
+      type: object
+      required: [email, role, expires_at]
+      properties:
+        email: {type: string}
+        role: {$ref: "#/components/schemas/InviteRole"}
+        expires_at: {type: string}
+    InviteAccept:
+      type: object
+      required: [token, username, password]
+      properties:
+        token: {type: string}
+        username: {type: string}
+        password: {type: string}
+        display_name: {type: [string, "null"]}
+    ForgotPasswordInput:
+      type: object
+      required: [email]
+      properties:
+        email: {type: string}
+    PasswordResetInput:
+      type: object
+      required: [token, password]
+      properties:
+        token: {type: string}
+        password: {type: string}
+    MessageOut:
+      type: object
+      required: [message]
+      properties:
+        message: {type: string}
     LoginInput:
       type: object
       required: [username, password]

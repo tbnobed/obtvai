@@ -29,7 +29,10 @@ LAST_SEEN_THROTTLE = timedelta(minutes=5)
 ROLES = ("admin", "user", "viewer")
 
 # No auth at all.
-PUBLIC_PATHS = {"/api/auth/login", "/api/healthz"}
+PUBLIC_PATHS = {
+    "/api/auth/login", "/api/healthz", "/api/auth/invite/inspect",
+    "/api/auth/invite/accept", "/api/auth/password/forgot", "/api/auth/password/reset",
+}
 
 # Read-style POSTs a viewer may use (exact match unless noted).
 VIEWER_POST_ALLOWLIST = {

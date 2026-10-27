@@ -192,6 +192,10 @@ services:
               capabilities: [gpu]
     environment:
       <<: *python-env
+      # Account email credentials are API-only, never passed to media workers.
+      SENDGRID_API_KEY: "${SENDGRID_API_KEY:-}"
+      MAIL_FROM: "${MAIL_FROM:-alerts@obedtv.com}"
+      PUBLIC_APP_URL: "${PUBLIC_APP_URL:-https://ai.obtv.io}"
     # Lets containers reach the host's ComfyUI at host.docker.internal:8188.
     extra_hosts:
       - "host.docker.internal:host-gateway"

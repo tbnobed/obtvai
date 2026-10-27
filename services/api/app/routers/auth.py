@@ -68,11 +68,14 @@ async def me(request: Request):
 
 @router.post("/password", status_code=204)
 async def change_password(body: PasswordChangeIn, request: Request, db: AsyncSession = Depends(get_db)):
+    from .account_links import lock_accounts, revoke_links
+    await lock_accounts(db)
     user = current_user(request)
     db_user = (await db.execute(select(User).where(User.id == user.id))).scalar_one()
     if not verify_password(body.current_password, db_user.password_hash):
         raise HTTPException(status_code=401, detail="Current password incorrect")
     db_user.password_hash = hash_password(body.new_password)
+    await revoke_links(db, user_id=db_user.id, purpose="reset")
     # Keep this session, kill any others.
     await delete_user_sessions(db, db_user.id, keep_token=request.cookies.get(COOKIE_NAME))
     await db.commit()

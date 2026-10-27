@@ -1,4 +1,4 @@
-import { Switch, Route, Redirect, Router as WouterRouter } from "wouter";
+import { Switch, Route, Redirect, Router as WouterRouter, useLocation } from "wouter";
 import { QueryClient, QueryClientProvider, QueryCache, MutationCache } from "@tanstack/react-query";
 import { getGetCurrentUserQueryKey } from "@workspace/api-client-react";
 import { Toaster } from "@/components/ui/toaster";
@@ -31,6 +31,16 @@ import UsersPage from "@/pages/users";
 import AuditLogPage from "@/pages/audit-log";
 import CuratorPage from "@/pages/curator";
 import TrainingPage from "@/pages/training";
+import AcceptInvitePage from "@/pages/accept-invite";
+import ResetPasswordPage from "@/pages/reset-password";
+import ForgotPasswordPage from "@/pages/forgot-password";
+
+// Public account pages render outside the auth gate, so they work signed-in or out.
+const PUBLIC_ROUTES: Record<string, React.ComponentType> = {
+  "/accept-invite": AcceptInvitePage,
+  "/reset-password": ResetPasswordPage,
+  "/forgot-password": ForgotPasswordPage,
+};
 
 function is401(error: unknown): boolean {
   return (error as { status?: number })?.status === 401;
@@ -112,6 +122,9 @@ function Router() {
 
 function AuthGate() {
   const { user, isLoading } = useAuth();
+  const [location] = useLocation();
+  const Public = PUBLIC_ROUTES[location.replace(/\/+$/, "")];
+  if (Public) return <Public />;
 
   if (isLoading) {
     return (

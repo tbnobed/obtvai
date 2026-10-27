@@ -3049,6 +3049,89 @@ export interface ClipExportResult {
   filename?: string;
 }
 
+export interface UserEmail {
+  user_id: string;
+  /** @nullable */
+  email: string | null;
+}
+
+export interface UserEmailUpdate {
+  /** @nullable */
+  email: string | null;
+}
+
+export interface MailStatus {
+  configured: boolean;
+  sender: string;
+  app_url: string;
+}
+
+export type InvitationStatus = typeof InvitationStatus[keyof typeof InvitationStatus];
+
+
+export const InvitationStatus = {
+  pending: 'pending',
+  active: 'active',
+  used: 'used',
+  revoked: 'revoked',
+  failed: 'failed',
+  expired: 'expired',
+} as const;
+
+export type InviteRole = typeof InviteRole[keyof typeof InviteRole];
+
+
+export const InviteRole = {
+  admin: 'admin',
+  user: 'user',
+  viewer: 'viewer',
+} as const;
+
+export interface Invitation {
+  id: string;
+  email: string;
+  role: InviteRole;
+  status: InvitationStatus;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface InvitationCreate {
+  email: string;
+  role: InviteRole;
+}
+
+export interface TokenInput {
+  token: string;
+}
+
+export interface InviteInfo {
+  email: string;
+  role: InviteRole;
+  expires_at: string;
+}
+
+export interface InviteAccept {
+  token: string;
+  username: string;
+  password: string;
+  /** @nullable */
+  display_name?: string | null;
+}
+
+export interface ForgotPasswordInput {
+  email: string;
+}
+
+export interface PasswordResetInput {
+  token: string;
+  password: string;
+}
+
+export interface MessageOut {
+  message: string;
+}
+
 export interface LoginInput {
   username: string;
   password: string;

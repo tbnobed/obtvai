@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLogin, getGetCurrentUserQueryKey } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
@@ -83,6 +84,11 @@ export default function Login() {
             {login.isPending ? "Signing in..." : "Sign in"}
           </Button>
         </form>
+        <div className="text-center">
+          <Link href="/forgot-password" className="text-sm text-muted-foreground underline-offset-4 hover:underline hover:text-foreground" data-testid="link-forgot-password">
+            Forgot password?
+          </Link>
+        </div>
       </div>
     </div>
   );

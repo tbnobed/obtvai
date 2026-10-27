@@ -62,3 +62,4 @@
 - [Editorial library organization](editorial-library-organization.md) — Praise and Stakelbeck teams need focused organization while retaining access to the entire shared library.
 - [Application-wide appearance](application-theme.md) — light mode covers all application surfaces; verify live switching through the selector, not storage alone.
 - [Source availability](source-availability.md) — Ready analysis does not imply readable media; preserve editorial work and never silently substitute revisions.
+- [Browser test isolation](browser-test-isolation.md) — fresh browser sessions retain preview API state; own fixtures and account for transient overlays.

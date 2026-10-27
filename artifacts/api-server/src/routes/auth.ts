@@ -74,7 +74,7 @@ function userOut(u: MockUser) {
 // ── Enforcement middleware (mirrors the production FastAPI middleware) ──────
 // Paths seen here are relative to the /api mount (e.g. "/auth/login").
 
-const PUBLIC_PATHS = new Set(["/auth/login", "/healthz"]);
+const PUBLIC_PATHS = new Set(["/auth/login", "/healthz", "/auth/invite/inspect", "/auth/invite/accept", "/auth/password/forgot", "/auth/password/reset"]);
 
 const VIEWER_POST_ALLOWLIST = new Set(["/search", "/search/script-match", "/ai/ask", "/socials/insights", "/speech/transcribe", "/auth/logout", "/auth/password"]);
 
@@ -219,6 +219,49 @@ router.post("/auth/password", (req, res) => {
     if (uid === user.id && t !== token) sessions.delete(t);
   }
   res.status(204).end();
+});
+
+// ── Invitations & recovery (preview) ───────────────────────────────────────
+// The preview never sends mail and never mints usable tokens: mail is reported
+// as unconfigured, sending returns 503, and every token is rejected. UI flows
+// with valid tokens are exercised via test-harness request interception only.
+const userEmails = new Map<string, string>();
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAIL_OFF = "Email delivery is not configured in this preview — no message was sent.";
+const BAD_LINK = "This link is invalid or has expired. Ask for a new one.";
+
+router.get("/users/email-addresses", (_req, res) => {
+  res.json(users.map((u) => ({ user_id: u.id, email: userEmails.get(u.id) ?? null })));
+});
+router.put("/users/:id/email", (req, res) => {
+  const user = users.find((u) => u.id === req.params.id);
+  if (!user) { res.status(404).json({ detail: "User not found" }); return; }
+  const raw = req.body?.email;
+  if (raw === null || raw === "") { userEmails.delete(user.id); res.json({ user_id: user.id, email: null }); return; }
+  const email = String(raw ?? "").trim().toLowerCase();
+  if (!EMAIL_RE.test(email) || email.length > 254) { res.status(400).json({ detail: "Enter a valid email address" }); return; }
+  for (const [uid, e] of userEmails) if (e === email && uid !== user.id) { res.status(409).json({ detail: "Email already used by another account" }); return; }
+  userEmails.set(user.id, email);
+  res.json({ user_id: user.id, email });
+});
+router.get("/users/mail-status", (_req, res) => {
+  res.json({ configured: false, sender: "", app_url: "" });
+});
+router.get("/users/invitations", (_req, res) => { res.json([]); });
+router.post("/users/invitations", (req, res) => {
+  const { email, role } = req.body ?? {};
+  if (!EMAIL_RE.test(String(email ?? ""))) { res.status(400).json({ detail: "Enter a valid email address" }); return; }
+  if (!["admin", "user", "viewer"].includes(role)) { res.status(400).json({ detail: "Invalid role" }); return; }
+  res.status(503).json({ detail: MAIL_OFF });
+});
+router.post("/users/invitations/:id/resend", (_req, res) => { res.status(404).json({ detail: "Invitation not found" }); });
+router.delete("/users/invitations/:id", (_req, res) => { res.status(404).json({ detail: "Invitation not found" }); });
+router.post("/auth/invite/inspect", (_req, res) => { res.status(400).json({ detail: BAD_LINK }); });
+router.post("/auth/invite/accept", (_req, res) => { res.status(400).json({ detail: BAD_LINK }); });
+router.post("/auth/password/reset", (_req, res) => { res.status(400).json({ detail: BAD_LINK }); });
+router.post("/auth/password/forgot", (_req, res) => {
+  // Matches production when mail is unconfigured: explicit 503, not a fake success.
+  res.status(503).json({ detail: "Password reset email is not configured. Ask an admin to reset your password." });
 });
 
 router.get("/users", (_req, res) => {
