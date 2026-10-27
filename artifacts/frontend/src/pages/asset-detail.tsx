@@ -61,6 +61,7 @@ const PLATFORM_META: Record<string, { label: string; Icon: typeof Youtube; color
 };
 
 const TRANSLATION_LANGUAGES: { code: string; label: string }[] = [
+  { code: "en", label: "English" },
   { code: "es", label: "Spanish" },
   { code: "fr", label: "French" },
   { code: "de", label: "German" },
@@ -628,7 +629,7 @@ export default function AssetDetail() {
               <div className="px-3 pt-3 shrink-0 flex items-center gap-2">
                 <Languages className="h-4 w-4 text-muted-foreground shrink-0" />
                 <Select value={transcriptLang} onValueChange={setTranscriptLang}>
-                  <SelectTrigger className="h-8 text-xs flex-1">
+                  <SelectTrigger className="h-8 text-xs flex-1" aria-label="Transcript translation language">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -641,6 +642,9 @@ export default function AssetDetail() {
                   </SelectContent>
                 </Select>
               </div>
+              <p className="px-3 pt-1 text-[10px] text-muted-foreground">
+                Source language is detected automatically when translating. Original keeps the source transcript.
+              </p>
               <div className="px-3 pt-2 shrink-0 flex items-center gap-2">
                 <Button
                   size="sm"

@@ -63,3 +63,4 @@
 - [Application-wide appearance](application-theme.md) — light mode covers all application surfaces; verify live switching through the selector, not storage alone.
 - [Source availability](source-availability.md) — Ready analysis does not imply readable media; preserve editorial work and never silently substitute revisions.
 - [Browser test isolation](browser-test-isolation.md) — fresh browser sessions retain preview API state; own fixtures and account for transient overlays.
+- [Translation language policy](translation-language-policy.md) — Original is not English; support English targets and automatic source-language detection.

@@ -2354,7 +2354,7 @@ async def create_social_cuts(
 
 
 SUPPORTED_TRANSLATION_LANGUAGES = {
-    "es", "fr", "de", "pt", "it", "nl", "ru", "ja", "ko", "zh", "ar", "hi",
+    "en", "es", "fr", "de", "pt", "it", "nl", "ru", "ja", "ko", "zh", "ar", "hi",
 }
 
 

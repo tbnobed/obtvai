@@ -16,6 +16,7 @@ from config import TRANSLATE_MODEL
 
 # ISO code → NLLB-200 language code
 NLLB_LANG_CODES = {
+    "en": "eng_Latn",
     "es": "spa_Latn",
     "fr": "fra_Latn",
     "de": "deu_Latn",
@@ -35,6 +36,7 @@ _translator = None
 
 # Human-readable language names for LLM prompts.
 LANG_NAMES = {
+    "en": "English",
     "es": "Spanish", "fr": "French", "de": "German", "pt": "Portuguese",
     "it": "Italian", "nl": "Dutch", "ru": "Russian", "ja": "Japanese",
     "ko": "Korean", "zh": "Simplified Chinese", "ar": "Arabic", "hi": "Hindi",
@@ -206,7 +208,10 @@ def _llm_translate_lines(texts: list[str], target: str, glossary: dict, tail: li
     reply = remote_chat([
         {"role": "system", "content": (
             f"You are a professional dubbing translator. Translate each numbered line "
-            f"into {lang_name}. Rules: translate line-by-line — NEVER merge, drop, "
+            f"into {lang_name}. Detect each line's source language automatically; "
+            "do not assume it is English. Preserve lines already in the target language, "
+            "and translate mixed-language lines fully into the target language. "
+            "Rules: translate line-by-line — NEVER merge, drop, "
             f"summarize, or reorder lines; keep each translation about as long as the "
             f"source when spoken aloud (dubbing must fit the timing); preserve tone and "
             f"register; keep names untranslated unless the glossary says otherwise."

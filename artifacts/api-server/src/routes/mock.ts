@@ -1654,7 +1654,7 @@ router.post("/media/:id/social", (req, res) => {
   res.status(202).json(job);
 });
 
-const SUPPORTED_LANGS = ["es", "fr", "de", "pt", "it", "nl", "ru", "ja", "ko", "zh", "ar", "hi"];
+const SUPPORTED_LANGS = ["en", "es", "fr", "de", "pt", "it", "nl", "ru", "ja", "ko", "zh", "ar", "hi"];
 
 router.post("/media/:id/translate", (req, res) => {
   const asset = assets.find((a) => a.id === req.params.id);
