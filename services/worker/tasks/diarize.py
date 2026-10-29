@@ -18,6 +18,19 @@ def run_diarization(self, media_id: str, job_id: str):
         if not os.path.exists(audio_path):
             raise FileNotFoundError(f"Audio not found: {audio_path}")
 
+        from sqlalchemy import text
+        flags = db.execute(
+            text("SELECT qc_flags FROM media_assets WHERE id = :mid"),
+            {"mid": media_id},
+        ).scalar_one() or {}
+        expected = flags.get("diarization_expected_speakers")
+        speaker_options = {}
+        if expected is not None:
+            if type(expected) is not int or not 1 <= expected <= 20:
+                raise ValueError("Expected speaker count must be an integer from 1 to 20")
+            speaker_options["num_speakers"] = expected
+            append_log(db, job_id, f"Using asset-specific expected speaker count: {expected}")
+
         from pyannote.audio import Pipeline
         import torch
 
@@ -65,11 +78,11 @@ def run_diarization(self, media_id: str, job_id: str):
 
         append_log(db, job_id, f"Running diarization ({DIARIZATION_MODEL})...")
         try:
-            result = pipeline(audio_path, return_embeddings=True)
+            result = pipeline(audio_path, return_embeddings=True, **speaker_options)
         except TypeError:
             # pyannote 4.x pipelines don't take return_embeddings; embeddings
             # (if available) come back on the output object instead.
-            result = pipeline(audio_path)
+            result = pipeline(audio_path, **speaker_options)
         # pyannote 3.x returns (Annotation, embeddings); 4.x returns an output
         # object with .speaker_diarization / .speaker_embeddings attributes.
         if isinstance(result, tuple):
