@@ -805,7 +805,11 @@ export default function AssetDetail() {
                         Lip sync (experimental) — re-render mouths to match the dub where the speaker's face is visible
                       </label>
                       {dubMutation.isError && (
-                        <p className="text-xs text-destructive mt-1.5">Failed to start dubbing. Check Pipeline Jobs.</p>
+                        <p role="alert" className="text-xs text-destructive mt-1.5">
+                          Could not start dubbing: {dubMutation.error instanceof Error
+                            ? dubMutation.error.message
+                            : "The request failed. Please try again."}
+                        </p>
                       )}
                       {!dubBusy && !dubMutation.isError && lastDubStatus === "error" && (
                         <p className="text-xs text-destructive mt-1.5 break-words">

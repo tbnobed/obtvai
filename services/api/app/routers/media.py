@@ -2421,9 +2421,7 @@ async def create_translation(id: str, body: TranslateRequest, db: AsyncSession =
 
 
 # Multilingual dubbing supports every language offered for translation.
-SUPPORTED_DUB_LANGUAGES = {
-    "es", "fr", "de", "pt", "it", "nl", "ru", "ja", "ko", "zh", "ar", "hi",
-}
+SUPPORTED_DUB_LANGUAGES = SUPPORTED_TRANSLATION_LANGUAGES
 
 
 @router.post("/{id}/dub", response_model=ProcessingJobOut, status_code=202)
