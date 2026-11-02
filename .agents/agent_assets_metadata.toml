@@ -272,3 +272,31 @@ mtime_ms = 1792703481210
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:e12e5f72-1e7d-4b31-9ae5-d3e9086b0a72/e74f0570-d774-4ed1-af4b-751b8d038cbd/23f9b091-4210-45ae-b602-67f8700a34ef"
 storage_version_token = "1792703497133854"
 content_type = "audio/wav"
+
+[[outputs]]
+id = "aD0NKl7BeVNEqHyfoDHUa"
+uri = "file://generated-artifacts/audits/missing-2026-videos.csv"
+type = "table"
+title = "Missing 2026 videos"
+description = "11,269 Curator video records aired in 2026 through November 2 at 9:39 AM Pacific that are absent from the library. Includes original air dates and catalog statuses."
+logical_id = "ed6e809d-a975-4147-8c32-227941071108"
+content_hash = "sha256:07f5dd1bb928878d85ad4207ff4052daba2760f7db3923bf93cc8c4f144febe1"
+size = 1086594
+mtime_ms = 1793641294523
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:e12e5f72-1e7d-4b31-9ae5-d3e9086b0a72/ed6e809d-a975-4147-8c32-227941071108/df96ba94-2af0-417c-9a71-86ef5367e665"
+storage_version_token = "1793641317075472"
+content_type = "text/csv"
+
+[[outputs]]
+id = "UATv3GMl-xgdkDoGaucZJ"
+uri = "file://generated-artifacts/audits/obtv-2026-video-coverage.csv"
+type = "table"
+title = "Complete dated 2026 video audit"
+description = "Reconciliation of all 12,201 in-scope live Curator video records against the library, including 932 ready records."
+logical_id = "8f4b30b8-1655-455f-bb9f-32558240f72b"
+content_hash = "sha256:dff2294bcd0dfb4ba5736bfa94e78d96cea07aafabe3711cb5bacfc824018793"
+size = 1195359
+mtime_ms = 1793641294445
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:e12e5f72-1e7d-4b31-9ae5-d3e9086b0a72/8f4b30b8-1655-455f-bb9f-32558240f72b/8a34a8bf-01cf-4e65-a048-e2cc42893a2c"
+storage_version_token = "1793641318921043"
+content_type = "text/csv"
