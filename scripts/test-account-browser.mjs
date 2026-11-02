@@ -302,6 +302,20 @@ try {
     assert.notEqual(bgs.light, bgs.dark, "card background identical in both themes");
   });
 
+  await step("Campaigns hidden and bookmarked routes redirect", async () => {
+    await login();
+    for (const path of ["/campaigns", "/campaigns/example-campaign"]) {
+      await go(path);
+      for (let i=0;i<40;i++) {
+        if(await evaluate(`location.pathname === "/" && !!document.querySelector('a[href="/library"]')`))break;
+        await delay(100);
+      }
+      assert.equal(await evaluate(`location.pathname`),"/");
+      assert.equal(await evaluate(`document.querySelector('a[href="/campaigns"]')`),null);
+      assert(await evaluate(`!!document.querySelector('a[href="/library"]')`));
+    }
+    await shot("campaigns-hidden");
+  });
   assert.deepEqual(errors, [], "uncaught page errors: " + errors.join("\n"));
 } finally {
   socket?.close(); browser.kill(); await fs.rm(profile, { recursive: true, force: true }).catch(() => {});

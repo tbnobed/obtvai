@@ -21,6 +21,7 @@ import Insights from "@/pages/insights";
 import Projects from "@/pages/projects";
 import ProjectDetail from "@/pages/project-detail";
 import Campaigns from "@/pages/campaigns";
+import { CAMPAIGNS_ENABLED } from "@/lib/features";
 import CampaignDetail from "@/pages/campaign-detail";
 // import Graphics from "@/pages/graphics"; // hidden (GPU contention)
 import Ratings from "@/pages/ratings";
@@ -76,8 +77,8 @@ function Router() {
     <Layout>
       <Switch>
         <Route path="/" component={Dashboard} />
-        <Route path="/campaigns" component={Campaigns} />
-        <Route path="/campaigns/:id" component={CampaignDetail} />
+        <Route path="/campaigns">{CAMPAIGNS_ENABLED ? <Campaigns /> : <Redirect to="/" />}</Route>
+        <Route path="/campaigns/:id">{CAMPAIGNS_ENABLED ? <CampaignDetail /> : <Redirect to="/" />}</Route>
         <Route path="/studio" component={Projects} />
         <Route path="/studio/:id" component={ProjectDetail} />
         {/* Old /projects URLs keep working */}

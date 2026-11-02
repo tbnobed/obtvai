@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { CAMPAIGNS_ENABLED } from "@/lib/features";
 import { Link, useLocation } from "wouter";
 import {
   LayoutGrid,
@@ -154,7 +155,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     // { href: "/graphics", label: "Graphics", icon: Wand2 },
     { href: "/socials", label: "Socials", icon: Share2 },
     { href: "/ratings", label: "Ratings", icon: BarChart3 },
-    { href: "/campaigns", label: "Campaigns", icon: Megaphone },
+    ...(CAMPAIGNS_ENABLED ? [{ href: "/campaigns", label: "Campaigns", icon: Megaphone }] : []),
     { href: "/jobs", label: "Processing Pipeline", icon: Activity },
     ...(isAdmin ? [
       { href: "/curator", label: "Curator", icon: HardDrive },
