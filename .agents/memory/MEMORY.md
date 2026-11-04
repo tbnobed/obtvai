@@ -58,7 +58,7 @@
 - [Archive search cost](archive-search-cost.md) — explicit search submission avoids GPU embedding work on every draft edit; committed queries may rerun when filters change.
 - [Archive date meaning](archive-date-meaning.md) — “media created in” means original air date, not ingest time or file modification time.
 - [Conversation result ownership](conversation-result-ownership.md) — conversational replies must not replace search results; preserve null versus empty search through persistence.
-- [Benchmark library target](benchmark-library-target.md) — stop at 10,000 total ready assets; preserve the cap across model recovery and let in-flight jobs finish.
+- [Benchmark library target](benchmark-library-target.md) — 10k benchmark superseded only for bounded 2026-video catch-up on secondary, ordered by original air date.
 - [Editorial brief integrity](editorial-brief-integrity.md) — complaints retain user constraints; long story windows need transcript review before selection, not runtime padding afterward.
 - [Fish evaluation runtime](fish-evaluation-runtime.md) — PyPI Fish extras miss upstream uv dependency overrides; preserve the CUDA-compatible protobuf constraint in an isolated environment.
 - [Editorial library organization](editorial-library-organization.md) — Praise and Stakelbeck teams need focused organization while retaining access to the entire shared library.

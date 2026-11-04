@@ -1,6 +1,28 @@
 # Remote ingestion workers
 
-## Current role: secondary interactive GPU workers
+## Current role: bounded 2026 catch-up plus interactive work
+
+The user authorized continuation beyond the 10,000-ready benchmark for the
+audited missing 2026 videos only, ordered by original air date ascending.
+The secondary RTX 5090 (`gpu1`) consumes `gpu`; the RTX PRO 4500 (`gpu0`)
+retains `gpu-interactive`. The main archive GPU consumer is on
+`gpu-main-standby`; the pre-existing `gpu-secondary` consumer is unchanged.
+CPU preparation and shared inference services retain their existing roles.
+
+The authoritative catalog runner uses `obtv-catalog-2026:verified`, with an
+immutable `CURATOR_CATALOG_SCOPE_CSV` and runner-only ready-limit override.
+The runner admits one asset per minute with at most two assets in flight.
+General API ingestion retains its benchmark-limit setting. Scope selection
+fails closed for invalid manifests and never spills into general candidates.
+Existing eligibility, retry, storage and infrastructure-pause checks remain.
+Items requiring review are not silently promoted to eligible.
+
+Private configuration/backups and the source-exception report live under
+`/opt/obtv-2026-catchup` on the main server. The secondary Compose file remains
+`/etc/obtv-remote/compose.json`. Preserve source overlays and CPU affinity.
+Do not recreate unrelated services or clear a non-benchmark safety pause.
+
+## Previous role and qualification: secondary interactive GPU workers
 
 Both secondary GPU workers now consume only `gpu-interactive`, one prefork
 slot per card. They no longer consume the archive `gpu` queue. Main GPU

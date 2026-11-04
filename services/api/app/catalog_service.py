@@ -332,6 +332,8 @@ async def run_catalog(options: CatalogOptions) -> dict:
 
 
 async def _run(db, options):
+    from .catalog_scope import scoped_ids
+    scope = scoped_ids()  # Validate before any admission; never fall back on error.
     from .catalog_limit import library_limit
     if not options.dry_run:
         stop = await library_limit(db)
@@ -406,15 +408,28 @@ async def _run(db, options):
                 options.max_assets = 1
             first_type = checkpoint.cursor.get("admission_type", 0)
             priority = {ASSET_TYPES[(first_type + n) % len(ASSET_TYPES)]: n for n in range(len(ASSET_TYPES))}
-            candidates = (await db.execute(select(CatalogAsset).where(
+            candidate_query = select(CatalogAsset).where(
                 CatalogAsset.asset_type.in_([kind for kind in allowed_types if kind == "Media"] if canary else allowed_types),
                 CatalogAsset.status.in_(("eligible", "retry")),
                 CatalogAsset.attempts < options.max_attempts,
-            ).order_by(case(
+            )
+            if scope is not None:
+                from sqlalchemy import cast, String
+                from sqlalchemy.dialects.postgresql import ARRAY
+                ordered_ids = cast(list(scope), ARRAY(String))
+                candidate_query = candidate_query.where(
+                    CatalogAsset.asset_type == "Media",
+                    CatalogAsset.asset_id == func.any(ordered_ids),
+                ).order_by(func.array_position(ordered_ids, CatalogAsset.asset_id))
+            else:
+                candidate_query = candidate_query.order_by(case(
                        (CatalogAsset.metadata_snapshot["_obtv_original_air_year"].astext
                         == str(priority_air_year()), 0), else_=1),
                        case(priority, value=CatalogAsset.asset_type),
-                       CatalogAsset.updated_at, CatalogAsset.asset_id).limit(199))).scalars().all()
+                       CatalogAsset.updated_at, CatalogAsset.asset_id)
+            candidates = (await db.execute(candidate_query.limit(199))).scalars().all()
+            if scope is not None and not candidates:
+                stats["stop"] = "scope_exhausted"
             for candidate in candidates:
                 if stats["attempted"] >= options.max_assets:
                     break
