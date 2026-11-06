@@ -17,6 +17,7 @@ from ..schemas import (
     SentimentAssetOut, SentimentOverviewOut,
 )
 from ..config import settings
+from ..search_relevance import DIRECT_TYPES, MIN_RELATED_SCORE, allows_related, has_literal, related_is_useful, word_pattern
 
 router = APIRouter(prefix="/search", tags=["search"])
 logger = logging.getLogger("obtv.search")
@@ -218,12 +219,18 @@ async def semantic_search(body: SearchQuery, db: AsyncSession = Depends(get_db),
 
     # Exact transcript matches are SQL-only; embedding outages cannot suppress
     # them. They retain the same scope as vector hydration and fallback.
-    if exact_phrase and body.search_type in ("transcript", "combined"):
+    literal_segments = set()
+    if query_text.strip() and body.search_type in ("transcript", "combined"):
+        condition = (
+            TranscriptSegment.text.ilike(_literal_needle(exact_phrase), escape="\\")
+            if exact_phrase else TranscriptSegment.text.op("~*")(word_pattern(query_text))
+        )
         q = select(TranscriptSegment, MediaAsset).join(
             MediaAsset, TranscriptSegment.media_id == MediaAsset.id
-        ).where(TranscriptSegment.text.ilike(_literal_needle(exact_phrase), escape="\\"), *scope)
+        ).where(condition, *scope)
         q = q.order_by(MediaAsset.filename, TranscriptSegment.start_time).limit(limit)
         for seg, asset in (await db.execute(q)).all():
+            literal_segments.add(seg.id)
             results.append(SearchResultOut(
                 media_id=asset.id,
                 filename=asset.filename,
@@ -239,7 +246,7 @@ async def semantic_search(body: SearchQuery, db: AsyncSession = Depends(get_db),
         from ..services.embedding import get_text_embedding, get_clip_text_embedding
         from ..services.qdrant_client import search_vectors
 
-        if not exact_phrase and body.search_type in ("transcript", "combined"):
+        if not exact_phrase and allows_related(query_text) and body.search_type in ("transcript", "combined"):
             query_embedding = await get_text_embedding(query_text)
             transcript_hits = await search_vectors(
                 collection="transcripts",
@@ -250,6 +257,8 @@ async def semantic_search(body: SearchQuery, db: AsyncSession = Depends(get_db),
             )
             for hit in transcript_hits:
                 seg_id = hit.payload.get("segment_id")
+                if seg_id in literal_segments or hit.score < MIN_RELATED_SCORE:
+                    continue
                 seg_q = await db.execute(
                     select(TranscriptSegment, MediaAsset)
                     .join(MediaAsset, TranscriptSegment.media_id == MediaAsset.id)
@@ -258,14 +267,17 @@ async def semantic_search(body: SearchQuery, db: AsyncSession = Depends(get_db),
                 row = seg_q.first()
                 if row:
                     seg, asset = row
+                    if not related_is_useful(hit.score, seg.text):
+                        continue
+                    direct = has_literal(seg.text, query_text)
                     results.append(SearchResultOut(
                         media_id=asset.id,
                         filename=asset.filename,
                         thumbnail_url=asset.thumbnail_url,
                         start_time=seg.start_time,
                         end_time=seg.end_time,
-                        score=hit.score,
-                        match_type="transcript",
+                        score=1.0 if direct else min(hit.score, 0.89),
+                        match_type="transcript" if direct else "transcript_related",
                         snippet=seg.text,
                     ))
 
@@ -381,31 +393,30 @@ async def semantic_search(body: SearchQuery, db: AsyncSession = Depends(get_db),
             "Vector search failed for query %r — falling back to text search", body.query
         )
 
-    if not any(r.match_type in ("transcript", "visual") for r in results) and body.search_type in ("transcript", "combined"):
-        results.extend(await _fallback_text_search(body, db))
-
     return await _finish_search(body, db, results, t0, limit)
 
 
 async def _finish_search(body, db, results, t0, limit):
-    results.sort(key=lambda r: r.score, reverse=True)
+    results.sort(key=lambda r: (r.match_type in DIRECT_TYPES, r.score), reverse=True)
     if body.search_type == "combined":
         # Guarantee visual representation: even after rescaling, a wall of
         # transcript hits must not push every visual match past the cut.
         visual = [r for r in results if r.match_type == "visual"]
-        filename = [r for r in results if r.match_type == "filename"]
         others = [r for r in results if r.match_type not in ("visual", "filename")]
-        reserve = min(len(visual), limit, max(3, limit // 4))
-        filename_reserve = min(len(filename), max(0, limit - reserve), max(1, limit // 4))
-        kept = (others[:max(0, limit - reserve - filename_reserve)]
-                + visual[:reserve] + filename[:filename_reserve])
+        direct = [r for r in results if r.match_type in DIRECT_TYPES]
+        remaining = max(0, limit - len(direct))
+        reserve = min(len(visual), remaining, max(3, limit // 4))
+        related = [r for r in others if r.match_type not in DIRECT_TYPES]
+        kept = direct[:limit] + visual[:reserve] + related[:max(0, remaining - reserve)]
         # Anything left competes for remaining slots on score alone.
         leftover = [r for r in results if r not in kept]
         kept += leftover[: limit - len(kept)]
-        results = sorted(kept, key=lambda r: r.score, reverse=True)
+        results = sorted(kept, key=lambda r: (r.match_type in DIRECT_TYPES, r.score), reverse=True)
     else:
         results = results[: limit]
 
+    from ..search_previews import attach_moment_previews
+    await attach_moment_previews(db, results, _is_black_thumbnail)
     hist = SearchHistory(
         id=str(uuid.uuid4()),
         query=body.query,

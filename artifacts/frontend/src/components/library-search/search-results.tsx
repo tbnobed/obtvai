@@ -110,6 +110,7 @@ function MomentRow({ r, selected, onToggle, onPlay }: { r: SearchResult; selecte
 
 function GroupCard({ g, list, p, source }: { g: AssetMatchGroup; list: boolean; p: Props; source?: SourceAvailabilityInfo }) {
   const [shown, setShown] = useState(0);
+  const [failedThumbnail, setFailedThumbnail] = useState<string | null>(null);
   const assetOn = p.selectedAssets.has(g.media_id);
   const best = g.moments[0];
   const rest = g.moments.slice(1);
@@ -117,6 +118,8 @@ function GroupCard({ g, list, p, source }: { g: AssetMatchGroup; list: boolean; 
   const expanded = shown > 0;
   const bestKey = best ? momentKey(best) : "";
   const count = g.moments.length;
+  const relatedCount = g.moments.filter((m) => m.match_type === "transcript_related").length;
+  const directCount = count - relatedCount;
   return (
     <article
       data-testid="search-asset-card"
@@ -124,9 +127,9 @@ function GroupCard({ g, list, p, source }: { g: AssetMatchGroup; list: boolean; 
       className={`relative min-w-0 border bg-card rounded-lg overflow-hidden flex ${list ? "flex-col sm:flex-row sm:gap-3 sm:p-2" : "flex-col"} ${assetOn ? "border-primary ring-1 ring-primary" : "border-border"}`}
     >
       <div className={`relative bg-muted overflow-hidden shrink-0 ${list ? "w-full sm:w-48 aspect-video sm:rounded" : "w-full aspect-video"}`}>
-        {g.thumbnail_url
-          ? <img src={`/api/thumbnails/${g.thumbnail_url}`} alt="" loading="lazy" className="w-full h-full object-cover" />
-          : <div className="absolute inset-0 flex items-center justify-center"><Film className="h-7 w-7 text-muted-foreground/50" /></div>}
+        {g.thumbnail_url && failedThumbnail !== g.thumbnail_url
+          ? <img src={`/api/thumbnails/${g.thumbnail_url}`} alt="" loading="lazy" onError={() => setFailedThumbnail(g.thumbnail_url ?? null)} className="w-full h-full object-cover" />
+          : <div className="absolute inset-0 flex flex-col gap-2 items-center justify-center"><Film className="h-7 w-7 text-muted-foreground/50" /><span className="text-xs text-muted-foreground">{best ? "Moment preview unavailable" : "Preview unavailable"}</span></div>}
         {best && (
           <button type="button" onClick={() => p.onPlay(best)} aria-label={`Play ${g.filename} from ${formatTC(best.start_time, 25, false)}`}
             data-testid="button-search-play"
@@ -183,7 +186,7 @@ function GroupCard({ g, list, p, source }: { g: AssetMatchGroup; list: boolean; 
         ))}
 
         <div className="flex items-center gap-2 flex-wrap text-[11px] text-muted-foreground mt-auto pt-1">
-          {count > 0 && <span className="tabular-nums font-medium text-foreground/80" data-testid="text-moment-count">{count} matching moment{count === 1 ? "" : "s"}</span>}
+          {count > 0 && <span className="tabular-nums font-medium text-foreground/80" data-testid="text-moment-count">{directCount > 0 ? `${directCount} matching moment${directCount === 1 ? "" : "s"}` : ""}{directCount > 0 && relatedCount > 0 ? " · " : ""}{relatedCount > 0 ? `${relatedCount} related moment${relatedCount === 1 ? "" : "s"}` : ""}</span>}
           {g.matchTypes.map((t) => <span key={t} className="px-1.5 py-px rounded border border-border uppercase tracking-wider text-[10px]">{MATCH_LABEL[t] ?? t}</span>)}
           {rest.length > 0 && (
             <button type="button" className="ml-auto inline-flex items-center gap-1 text-primary hover:underline underline-offset-2"
@@ -256,10 +259,11 @@ export function LibrarySearchResults(p: Props) {
       <div className="flex items-baseline gap-x-2 gap-y-0.5 flex-wrap mb-3" data-testid="search-summary">
         <p className="text-sm font-medium tabular-nums">
           {groups.length} asset{groups.length === 1 ? "" : "s"}
-          <span className="text-muted-foreground font-normal"> · {p.data.results.length} {p.sourceMode ? "cited source" : "matching moment"}{p.data.results.length === 1 ? "" : "s"}{p.sourceMode ? "" : ", best first"}</span>
+          <span className="text-muted-foreground font-normal"> · {p.data.results.length} {p.sourceMode ? "cited source" : "result"}{p.data.results.length === 1 ? "" : "s"}{p.sourceMode ? "" : ", direct matches first"}</span>
         </p>
         {capped && <p className="text-[11px] text-muted-foreground">Showing the top {SEARCH_LIMIT} matches. Refine to narrow.</p>}
       </div>
+      {!p.sourceMode && <p className="text-xs text-muted-foreground mb-3" data-testid="search-relevance-hint">Short word/name searches use literal transcript matches. Longer searches may include related transcript results. Previews show the matching scene when available.</p>}
       <div className={grid} data-testid="search-results-grid">
         {groups.map((g) => <GroupCard key={g.media_id} g={g} list={p.view === "list"} p={p} source={sourceStatus.get(g.media_id)} />)}
       </div>

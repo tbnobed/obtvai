@@ -94,6 +94,11 @@ export function groupSearchResults(results: SearchResult[]): AssetMatchGroup[] {
     else if (r.match_type === "metadata") g.metadataMatches.push(r);
     else g.moments.push(r);
   });
+  // A filename/poster hit must not override the preview for the selected
+  // moment. Null means no trustworthy scene preview, not "reuse color bars".
+  for (const g of order) {
+    if (g.moments.length) g.thumbnail_url = g.moments[0].thumbnail_url ?? null;
+  }
   return order;
 }
 
@@ -104,6 +109,7 @@ export const MATCH_LABEL: Record<string, string> = {
   metadata: "Metadata",
   filename: "Filename",
   transcript: "Transcript",
+  transcript_related: "Related transcript",
   visual: "Visual",
   person: "Person",
 };

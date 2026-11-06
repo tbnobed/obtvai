@@ -39,4 +39,14 @@ assert.equal(legacySearchRedirect(""), "/library");
 assert.deepEqual(buildSearchBody(" q ", "person", { media_type: "all", status: "ready", folder: "root", person: "p1", topic: "" }),
   { query: "q", search_type: "person", limit: 500, status: "ready", folder: "root", person: "p1" });
 assert.equal(buildSearchBody("q", "combined", { media_type: "images" }).media_type, "images");
+const posterThenMoment = groupSearchResults([
+  { media_id: "p", filename: "Obed.mov", thumbnail_url: "poster-bars.jpg", start_time: 0, end_time: 0, score: 0.95, match_type: "filename", snippet: "Obed.mov" },
+  { media_id: "p", filename: "Obed.mov", thumbnail_url: "scene-42.jpg", start_time: 42, end_time: 45, score: 1, match_type: "transcript", snippet: "Obed" },
+]);
+assert.equal(posterThenMoment[0].thumbnail_url, "scene-42.jpg");
+posterThenMoment[0].moments[0].thumbnail_url = null;
+assert.equal(groupSearchResults([
+  { ...posterThenMoment[0].moments[0], match_type: "filename", thumbnail_url: "poster-bars.jpg" },
+  posterThenMoment[0].moments[0],
+])[0].thumbnail_url, null);
 console.log("library-search: all assertions passed");
