@@ -5,7 +5,10 @@
 The user authorized continuation beyond the 10,000-ready benchmark for the
 audited missing 2026 videos only, ordered by original air date ascending.
 The secondary RTX 5090 (`gpu1`) consumes `gpu`; the RTX PRO 4500 (`gpu0`)
-retains `gpu-interactive`. The main archive GPU consumer is on
+consumes both `gpu-interactive` and `gpu` at the user's request. Interactive
+work now shares that card with ingestion rather than having reserved capacity.
+Both retain one worker slot and their original CPU/GPU containment.
+The main archive GPU consumer is on
 `gpu-main-standby`; the pre-existing `gpu-secondary` consumer is unchanged.
 CPU preparation and shared inference services retain their existing roles.
 
