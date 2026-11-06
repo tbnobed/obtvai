@@ -664,8 +664,8 @@ _PLAN_SYSTEM = (
     '"remove": [clip numbers to drop from the current cut], '
     '"clip_seconds": desired per-clip length in seconds if the user asked '
     'for uniform or specific clip lengths (e.g. \'same length\' -> total/count). '
-    'ALSO set this when the user asks for a fast-paced / quick-cut / montage '
-    'feel without a number — fast paced means SHORT clips, use 4-8. Else null, '
+    'Do not infer a uniform 4-8 second limit from viral, engaging or fast-paced. '
+    'For spoken reels, preserve complete sentences and thoughts. Else null, '
     '"all_sources": true if the user wants every episode/source file '
     'represented in the cut, else false, '
     '"target_seconds": runtime in seconds if the user asked for a specific '
@@ -724,16 +724,21 @@ _SELECT_SYSTEM = (
     "user's request. Compose the new cut as an ordered list of those IDs. "
     "Clips marked [locked] MUST be kept. Aim for the target runtime. Prefer "
     "using the supplied segment durations to sum the runtime. If enough relevant "
-    "material exists, select slightly over the target; the application trims excess. "
+    "material exists, select enough complete passages to meet or slightly exceed the target; "
+    "spoken cuts can only shorten at supplied sentence ends, not arbitrary seconds. "
     "variety across source files and a sensible story order.\n"
-    "BE STRICT ABOUT RELEVANCE. The candidates come from a similarity search "
-    "and many are only loosely related — a snippet mentioning a keyword is "
+    "BE STRICT ABOUT RELEVANCE. These candidates have stored transcript and scene analysis. "
+    "A snippet mentioning a keyword is "
     "NOT enough. Read each snippet and include it only if the words clearly "
     "express the requested theme (for 'God's love', the snippet must actually "
     "speak about God loving, grace, mercy — not merely mention God). A cut "
     "that comes in under the target with strong clips is better than one "
     "padded to length with off-topic material. The tool will NOT widen "
     "clips into unreviewed footage to reach the runtime.\n"
+    "Scene descriptions are automated estimates. Guessed names or program titles in them "
+    "are not verified identity. Prioritize actual dialogue for meaning and use observable "
+    "promotional features to exclude ads. The resolved brief's objective is authoritative; "
+    "do not narrow a selected-source review to optional discovery search terms.\n"
     "VISUAL CANDIDATES: some candidates are marked [visual match — ...]. They "
     "come from keyframe analysis, not the transcript — footage that LOOKS like "
     "the request (a performance, a location) with no indexed dialog. For "
@@ -765,7 +770,7 @@ def _cut_lines(clips: list[dict]) -> str:
         lock = " [locked]" if c.get("locked") else ""
         lines.append(
             f"C{i}{lock} {c['filename']} {_fmt_tc(c['start_time'])}-{_fmt_tc(c['end_time'])} "
-            f"({_clip_duration(c):.0f}s) \"{snip}\"\n"
+            f"({_clip_duration(c):.2f}s) \"{snip}\"\n"
             f"Scene analysis: {c.get('_scene_context') or 'unavailable'}"
         )
     return "\n".join(lines) if lines else "(empty — no clips yet)"
@@ -778,7 +783,7 @@ def _cand_lines(cands: list[dict]) -> str:
                 else (c.get("snippet") or "")[:_SNIPPET_CHARS])
         lines.append(
             f"S{i} {c['filename']} {_fmt_tc(c['start_time'])}-{_fmt_tc(c['end_time'])} "
-            f"({_clip_duration(c):.0f}s) \"{snip}\"\n"
+            f"({_clip_duration(c):.2f}s) \"{snip}\"\n"
             f"Scene analysis: {c.get('_scene_context') or 'unavailable'}\n"
             f"Editorial reason: {c.get('_editorial_reason') or 'not specified'}"
         )
@@ -865,7 +870,7 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
                    ProjectChatMessage.role == "user")
             .order_by(ProjectChatMessage.created_at)
         )).scalars().all()
-        brief = await resolve_brief(list(user_rows) + [user_text], generate_response)
+        brief = await resolve_brief(list(user_rows) + [user_text], generate_response, scoped=bool(media_ids))
         constrained = bool(brief.get("air_year") or brief.get("excluded_people") or brief.get("excluded_sources"))
         if brief.get("target_seconds") is not None:
             target = float(brief["target_seconds"])
@@ -956,7 +961,7 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
             f"Latest follow-up, not a search query: {user_text}"
         )
         plan_raw = await generate_response(
-            plan_prompt, history=history, system=_PLAN_SYSTEM, max_new_tokens=500,
+            plan_prompt, history=None if media_ids else history, system=_PLAN_SYSTEM, max_new_tokens=500,
         )
         plan = _extract_json(plan_raw) or {}
         mode = plan.get("mode") or "edit"
@@ -964,10 +969,10 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
             mode = "edit"
             # The planner has eligible-source synopses; the brief resolver does
             # not. Prefer its grounded searches, not guessed worldwide news topics.
-            plan["searches"] = [
+            plan["searches"] = (brief["searches"] if media_ids else [
                 q for q in (plan.get("searches") or []) if isinstance(q, str) and q.strip()
                 and not re.search(r"\b(?:those parameters|cut question|verify.*air)\b", q, re.I)
-            ] or brief["searches"]
+            ] or brief["searches"])
             brief["searches"] = plan["searches"]
             plan["notes"] = brief["objective"]
             plan["target_seconds"] = brief.get("target_seconds")
@@ -1420,14 +1425,30 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
 
         # ---- SELECT
         from ..services.editorial_review import enrich_clips, verify_cut
+        from ..services.editorial_spoken import fit_spoken_cut, runtime_tolerance, require_distinct
         await review_progress("Selecting the story sequence from reviewed moments. Existing draft is unchanged.")
         # Current clips and supporting visuals get real dialogue and scene
         # descriptions too, instead of an old search phrase or stale snippet.
         try:
-            await enrich_clips(db, kept + vis_cands)
+            await enrich_clips(db, kept + candidates, snap_spoken=not explicit_visual_brief)
         except ValueError as error:
             await _finish(db, assistant_id, f"{error}. The previous draft is unchanged.", None)
             return
+        candidates = [c for c in candidates if not c.get("_promo_overlap")
+                      and not c.get("_invalid_spoken_boundary")]
+        kept = [c for c in kept if c.get("locked") or (
+            not c.get("_promo_overlap") and not c.get("_invalid_spoken_boundary"))]
+        if not explicit_visual_brief:
+            # Verify complete passages BEFORE the model budgets the story.
+            # Otherwise rejected passages consume runtime until the final check,
+            # leaving an arbitrarily short remainder.
+            await review_progress("Verifying complete candidate passages before budgeting the story.")
+            try:
+                candidates = await verify_cut(candidates, brief, generate_response)
+            except ValueError as error:
+                await _finish(db, assistant_id,
+                    f"{error}. The previous draft is unchanged; candidate verification did not complete.", None)
+                return
         target_line = (
             f"Target runtime: {_fmt_tc(target)} ({target:.0f}s)."
             if target is not None else
@@ -1447,54 +1468,66 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
                 "The reviewed source context is too large for one final selection. Narrow the media pool; "
                 "I kept the previous draft rather than dropping source material.", None)
             return
-        sel_raw = await generate_response(
-            select_prompt, system=_SELECT_SYSTEM,
-            max_new_tokens=6000 if target is not None and target >= 900 else 2400,
-        )
-        sel = _extract_json(sel_raw)
-        if not isinstance(sel, dict) or not isinstance(sel.get("cut"), list):
-            await _finish(db, assistant_id,
-                "The selection model did not return a usable clip list. I left the current cut unchanged "
-                "rather than substitute unreviewed footage. This is a selection failure, not evidence that no footage matches.",
-                None)
-            return
-
-        new_cut = _apply_selection(sel.get("cut"), kept, candidates)
-        if not new_cut:
-            await _finish(
-                db, assistant_id,
-                "The selection pass did not approve any matching moments. I left the current draft unchanged; "
-                "this does not establish that the library has no suitable footage.", None,
-            )
-            return
-
-        # Fast pace may shorten approved footage, never add unapproved filler.
-        if clip_seconds is not None:
-            for c in new_cut:
-                if not c.get("locked") and _clip_duration(c) > clip_seconds:
-                    c["end_time"] = c["start_time"] + clip_seconds
-
-        # Trimming is allowed; widening or appending unused moments is not.
-        if target is not None:
-            _trim_to_target(new_cut, target)
-        if ranges:
-            new_cut = [c for c in new_cut if _clamp_to_range(c, ranges)]
-        # Refresh evidence after all trims; verify the actual saved boundaries.
-        try:
-            await review_progress("Checking selected dialogue, scene analysis and clip boundaries before saving.")
-            await enrich_clips(db, new_cut, snap_spoken=not explicit_visual_brief)
-            new_cut = await verify_cut(new_cut, brief, generate_response)
-        except ValueError as error:
-            await _finish(db, assistant_id, f"{error}. The previous draft is unchanged.", None)
-            return
-        if not new_cut:
-            await _finish(
-                db, assistant_id,
-                "That change would have left the cut empty, so I kept the "
-                "current version — try telling me what to replace the clips "
-                "with.", None,
-            )
-            return
+        # One corrective selection pass; never save a 14-second "one-minute" reel.
+        # Each attempt starts from fresh copies of the same reviewed evidence.
+        correction = ""
+        for selection_attempt in range(2):
+            try:
+                sel_raw = await generate_response(
+                    select_prompt + correction, system=_SELECT_SYSTEM,
+                    max_new_tokens=6000 if target is not None and target >= 900 else 2400,
+                )
+                sel = _extract_json(sel_raw)
+                if not isinstance(sel, dict) or not isinstance(sel.get("cut"), list):
+                    raise ValueError("The selection model did not return a usable clip list")
+                selected = _apply_selection(sel["cut"], kept, candidates)
+                new_cut = [dict(c) for c in selected]
+                if not new_cut:
+                    raise ValueError("Selection did not approve any matching moments")
+                require_distinct(new_cut)
+                if explicit_visual_brief:
+                    if clip_seconds is not None:
+                        for c in new_cut:
+                            if not c.get("locked") and _clip_duration(c) > clip_seconds:
+                                c["end_time"] = c["start_time"] + clip_seconds
+                    if target is not None:
+                        _trim_to_target(new_cut, target)
+                elif target is not None:
+                    new_cut = fit_spoken_cut(new_cut, target)
+                    if not new_cut:
+                        raise ValueError("Selected complete sentences cannot fit the requested runtime")
+                if ranges:
+                    new_cut = [c for c in new_cut if _clamp_to_range(c, ranges)]
+                await review_progress("Checking selected dialogue, scene analysis and complete-sentence boundaries before saving.")
+                await enrich_clips(db, new_cut, snap_spoken=not explicit_visual_brief)
+                before_verification = [
+                    (c["media_id"], c["start_time"], c["end_time"]) for c in new_cut]
+                new_cut = await verify_cut(new_cut, brief, generate_response)
+                rejected = [boundary for boundary in before_verification if boundary not in [
+                    (c["media_id"], c["start_time"], c["end_time"]) for c in new_cut]]
+                logger.info("editorial_final_check project=%s attempt=%d approved=%d rejected=%s seconds=%.2f",
+                            project_id, selection_attempt + 1, len(new_cut), rejected,
+                            sum(_clip_duration(c) for c in new_cut))
+                if not new_cut:
+                    raise ValueError("Final verification rejected every selected passage")
+                actual = sum(_clip_duration(c) for c in new_cut)
+                if target is not None and not explicit_visual_brief:
+                    if not target - runtime_tolerance(target) <= actual <= target + .01:
+                        raise ValueError(
+                            f"Only {actual:.1f}s of complete verified dialogue survived for the {target:.0f}s target")
+                break
+            except ValueError as error:
+                if selection_attempt:
+                    await _finish(db, assistant_id,
+                        f"{error}. The previous draft is unchanged; I did not save an incomplete reel "
+                        "or add unreviewed filler.", None)
+                    return
+                correction = (
+                    f"\nCORRECT THE PREVIOUS SELECTION: {error}. "
+                    "Select enough distinct, coherent, complete passages from the SAME supplied candidates "
+                    "to meet the target after sentence-boundary trimming. Do not invent IDs, "
+                    "repeat overlapping dialogue or use advertisements. Preserve a hook, development and payoff."
+                )
 
         # Coverage is enforced HERE, not trusted to the model — it has claimed
         # "all episodes included" while the cut said otherwise.

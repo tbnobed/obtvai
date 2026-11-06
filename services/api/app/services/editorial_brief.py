@@ -20,7 +20,7 @@ def reviewed_window(rows, anchor: float, maximum: float = 240.0, budget: int = 2
     return kept[0][0], kept[-1][1], " ".join(r[2] for r in kept)
 
 
-def parse_brief(raw: str, source: str) -> dict:
+def parse_brief(raw: str, source: str, scoped=False) -> dict:
     raw = raw.strip()
     if raw.startswith("```"):
         raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw)
@@ -55,7 +55,7 @@ def parse_brief(raw: str, source: str) -> dict:
             if not isinstance(term, str) or len(normalized(term)) < 3 or normalized(term) not in normalized(source):
                 raise ValueError("Unsubstantiated editorial exclusion")
     searches = brief.get("searches")
-    if not isinstance(searches, list) or not searches or any(not isinstance(q, str) or not q.strip() for q in searches):
+    if not isinstance(searches, list) or (not searches and not scoped) or any(not isinstance(q, str) or not q.strip() for q in searches):
         raise ValueError("No content search could be resolved from the brief")
     seconds = brief.get("target_seconds")
     if seconds is not None and (type(seconds) not in (int, float) or not 0 < seconds <= 86400):
@@ -82,7 +82,7 @@ def parse_brief(raw: str, source: str) -> dict:
     return brief
 
 
-async def resolve_brief(messages: list[str], generate) -> dict:
+async def resolve_brief(messages: list[str], generate, scoped=False) -> dict:
     source = "\n".join(messages)
     if len(source) > 64000:
         raise ValueError("This editorial conversation needs a shorter consolidated brief before editing")
@@ -103,7 +103,9 @@ async def resolve_brief(messages: list[str], generate) -> dict:
             "A request to produce the previously requested cut, or correct ignored requirements, is "
             "edit_requested=true and rebuild=true. Rebuild=false for ordinary incremental additions. "
             "For general questions, edit_requested=false. Do not invent constraints or exclusions."
+            + (" Sources are already explicitly selected. searches:[] is valid; review those sources "
+               "directly rather than inventing content topics." if scoped else "")
         ),
         max_new_tokens=700,
     )
-    return parse_brief(raw, source)
+    return parse_brief(raw, source, scoped=scoped)

@@ -64,3 +64,16 @@ spoken passages.
 trimming, sentence-boundary snapping and final verification. Diagnose shortfalls
 before calling the reel complete; never repair them by adding unreviewed footage.
 Use real-model acceptance checks as well as deterministic validation tests.
+
+Treat personal testimonials inside promotional breaks as promotional footage,
+not automatically as the emotional hook the editor requested.
+
+**Why:** A heartfelt “I found my people” passage was embedded in the program's
+church/donation advertisement; its opening picture showed a phone number and
+website rather than the intended sermon. Sentence-level appeal filtering missed it.
+
+**How to apply:** Check surrounding promotional evidence and overlapping pictures,
+not only the selected words. Retain observable ad signals from scene analysis,
+but do not treat guessed people/program names in automated captions as verified
+identity. Respect the current resolved brief instead of letting old planner
+history narrow it back to a rejected topic.

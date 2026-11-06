@@ -83,7 +83,7 @@ class Model:
         if system.startswith("You are a friendly"):
             return json.dumps(dict(mode="edit", searches=["hope"], notes="Find a personal spoken moment"))
         if system.startswith("You are a video editor assembling"):
-            return '{"cut":["S1"]}'
+            return json.dumps({"cut": [f"S{i}" for i in range(1, 7)]})
         data = json.loads(prompt)
         if "Consolidate ALL" in system:
             return '{"overview":"The full program develops a message of hope, ending in a personal payoff."}'
@@ -91,10 +91,11 @@ class Model:
             return json.dumps({"keep": [c["id"] for c in data["candidates"]][-4:]})
         if "Verify each proposed clip" in system:
             return json.dumps({"approved": [c["id"] for c in data["clips"]]})
-        cue = data["cues"][-1]
+        chosen = data["cues"][-3:]
         moments = [] if self.mode == "empty" else [
             dict(first="invented" if self.mode == "invalid" else cue["id"],
-                 last=cue["id"], reason="A complete personal statement with a payoff.")]
+                 last=cue["id"], reason="A complete personal statement with a payoff.")
+            for cue in chosen]
         return json.dumps(dict(outline="The section develops a substantive thought.", moments=moments))
 
 
@@ -250,7 +251,7 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
             await studio._run_turn_inner("project", "assistant", "Make an inspiring one minute spoken reel.", model)
         saved.assert_awaited_once()
         saved_clips = saved.await_args.args[2]
-        self.assertEqual(len(saved_clips), 1)
+        self.assertEqual(len(saved_clips), 6)
         self.assertTrue(all(not key.startswith("_") for key in saved_clips[0]))
         reply = finished.await_args.args[2]
         self.assertIn("Reviewed", reply)
@@ -263,12 +264,20 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_studio_recovers_bad_reference_without_overwriting_previous_draft_on_failure(self):
         from app.routers import project_chat as studio
-        for recover in (True, False):
-            with self.subTest(recover=recover):
+        for recover, short in ((True, False), (False, False), (True, True)):
+            with self.subTest(recover=recover, short=short):
                 db, model = Database(), Model()
                 review_calls = 0
                 async def generate(prompt, system="", **kwargs):
                     nonlocal review_calls
+                    if "Resolve the user's current editorial brief" in system or system.startswith("You are a friendly"):
+                        answer = json.loads(await model(prompt, system=system, **kwargs))
+                        answer["searches"] = []
+                        # A model-inferred pace cap must not destroy spoken passages.
+                        answer["clip_seconds"] = 4
+                        return json.dumps(answer)
+                    if short and system.startswith("You are a video editor assembling"):
+                        return '{"cut":["S1"]}'
                     if "Review this entire section" in system:
                         review_calls += 1
                         if not recover or review_calls == 1:
@@ -286,13 +295,18 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
                         patch.object(studio, "_finish", finished):
                     await studio._run_turn_inner("project", "assistant",
                                                 "Make an inspiring one minute spoken reel.", generate)
-                if recover:
+                if recover and not short:
                     saved.assert_awaited_once()
                     self.assertGreater(review_calls, 2)
+                    self.assertEqual(sum(c["end_time"] - c["start_time"]
+                                         for c in saved.await_args.args[2]), 60)
                 else:
                     saved.assert_not_awaited()
-                    self.assertEqual(review_calls, 2)
+                    if not recover:
+                        self.assertEqual(review_calls, 2)
                     self.assertIn("previous draft is unchanged", finished.await_args.args[2])
+                    if short:
+                        self.assertIn("60s target", finished.await_args.args[2])
 
     def test_oversized_cue_fails_explicitly_instead_of_losing_tail(self):
         with self.assertRaises(ValueError):

@@ -80,6 +80,18 @@ class BriefTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 module.parse_brief(json.dumps({**self.brief, key: value}), self.source)
 
+    def test_scoped_rebuild_needs_no_invented_discovery_search(self):
+        result = module.parse_brief(json.dumps({**self.brief, "searches": []}),
+                                    self.source, scoped=True)
+        self.assertEqual(result["searches"], [])
+        self.assertEqual(result["air_year"], 2025)
+        self.assertEqual(result["excluded_people"], ["Dr. Phil"])
+        self.assertEqual(result["target_seconds"], 3300)
+        for invalid in (None, [""]):
+            with self.assertRaises(ValueError):
+                module.parse_brief(json.dumps({**self.brief, "searches": invalid}),
+                                   self.source, scoped=True)
+
     async def test_complaint_keeps_original_user_context(self):
         llm = AsyncMock(return_value=json.dumps(self.brief))
         result = await module.resolve_brief([self.source, "Why aren't you giving me a cut with those parameters?"], llm)
