@@ -1,12 +1,13 @@
 import asyncio
 import json
+import re
 import unittest
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from app.services.editorial_review import (
-    enrich_clips, reduce_candidates, review_sources, sections, verify_cut, visual_requested,
+    enrich_clips, reduce_candidates, review_section, review_sources, sections, verify_cut, visual_requested,
 )
 
 
@@ -103,8 +104,9 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         candidates, coverage, outlines = await review_sources(
             db, ["source"], {"objective": "A personal spoken reel"}, 60, model)
         inputs = [json.loads(p) for p, _ in model.prompts if '"cues":' in p]
-        seen = [cue["id"] for part in inputs for cue in part["cues"]]
-        self.assertEqual(seen, [c["id"] for c in db.cues])
+        seen = [cue["start_time"] for part in inputs for cue in part["cues"]]
+        self.assertEqual(seen, [c["start_time"] for c in db.cues])
+        self.assertTrue(all(re.fullmatch(r"C\d+", c["id"]) for part in inputs for c in part["cues"]))
         self.assertGreater(len(inputs), 1)
         self.assertGreater(coverage[0]["last"], 3600)
         self.assertTrue(any(c["start_time"] > 3600 for c in candidates))
@@ -128,6 +130,43 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
     async def test_invented_cue_ids_fail_instead_of_creating_unreviewed_footage(self):
         with self.assertRaisesRegex(ValueError, "outside the reviewed section"):
             await review_sources(Database(), ["source"], {}, 60, Model("invalid"))
+
+    async def test_bad_reference_retries_same_section_and_resolves_snapshot_ids(self):
+        payload = dict(section=1, cues=[dict(id="real-a", text="A"), dict(id="real-b", text="B")],
+                       previous_context_cues=[dict(id="previous", text="Before")],
+                       following_context_cues=[dict(id="following", text="After")])
+        calls = []
+        async def generate(prompt, **kwargs):
+            data = json.loads(prompt)
+            calls.append(data)
+            return json.dumps(dict(outline="A complete thought.", moments=[
+                dict(first="invented" if len(calls) == 1 else "C2", last="C4", reason="Payoff")]))
+        result = await review_section(payload, generate)
+        self.assertEqual(result["moments"][0]["first"], "real-a")
+        self.assertEqual(result["moments"][0]["last"], "following")
+        self.assertEqual(calls[0]["cues"], calls[1]["cues"])
+        self.assertEqual(calls[1]["selection_correction"]["allowed_first"], ["C2", "C3"])
+        self.assertEqual(payload["cues"][0]["id"], "real-a")
+
+    async def test_invalid_shapes_and_boundaries_have_bounded_retry(self):
+        payload = dict(section=1, cues=[dict(id="a"), dict(id="b")],
+                       previous_context_cues=[dict(id="before")], following_context_cues=[])
+        for invalid in ("not json", {"outline": "x", "moments": [
+                {"first": "C1", "last": "C3"}]},  # previous context cannot be selected
+                {"outline": "x", "moments": [{"first": "C3", "last": "C2"}]},
+                {"outline": "x", "moments": [{"first": [], "last": "C2"}]}):
+            with self.subTest(invalid=invalid):
+                model = AsyncMock(return_value=invalid if isinstance(invalid, str) else json.dumps(invalid))
+                with self.assertRaises(ValueError):
+                    await review_section(payload, model)
+                self.assertEqual(model.await_count, 2)
+
+    async def test_valid_empty_selection_does_not_retry_or_resurrect_content(self):
+        model = AsyncMock(return_value='{"outline":"Nothing qualifies.","moments":[]}')
+        result = await review_section(dict(section=1, cues=[dict(id="a")],
+                                          previous_context_cues=[], following_context_cues=[]), model)
+        self.assertEqual(result["moments"], [])
+        model.assert_awaited_once()
 
     async def test_media_pool_ranges_are_enforced_before_review(self):
         model = Model()
@@ -221,6 +260,39 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Scene analysis:", final_prompt)
         self.assertIn("FULL-SOURCE REVIEW OUTLINES", final_prompt)
         self.assertTrue(any("UPDATE project_chat_messages" in sql for sql in db.statements))
+
+    async def test_studio_recovers_bad_reference_without_overwriting_previous_draft_on_failure(self):
+        from app.routers import project_chat as studio
+        for recover in (True, False):
+            with self.subTest(recover=recover):
+                db, model = Database(), Model()
+                review_calls = 0
+                async def generate(prompt, system="", **kwargs):
+                    nonlocal review_calls
+                    if "Review this entire section" in system:
+                        review_calls += 1
+                        if not recover or review_calls == 1:
+                            return '{"outline":"A passage.","moments":[{"first":"missing","last":"missing"}]}'
+                    return await model(prompt, system=system, **kwargs)
+                @asynccontextmanager
+                async def session():
+                    yield db
+                saved, finished = AsyncMock(return_value=SimpleNamespace(version=3)), AsyncMock()
+                with patch.object(studio, "AsyncSessionLocal", session), \
+                        patch.object(studio, "_latest_revision", AsyncMock(return_value=None)), \
+                        patch.object(studio, "_feedback_context", AsyncMock(return_value=({}, []))), \
+                        patch.object(studio, "_lock_project_writes", AsyncMock()), \
+                        patch.object(studio, "_save_revision", saved), \
+                        patch.object(studio, "_finish", finished):
+                    await studio._run_turn_inner("project", "assistant",
+                                                "Make an inspiring one minute spoken reel.", generate)
+                if recover:
+                    saved.assert_awaited_once()
+                    self.assertGreater(review_calls, 2)
+                else:
+                    saved.assert_not_awaited()
+                    self.assertEqual(review_calls, 2)
+                    self.assertIn("previous draft is unchanged", finished.await_args.args[2])
 
     def test_oversized_cue_fails_explicitly_instead_of_losing_tail(self):
         with self.assertRaises(ValueError):
