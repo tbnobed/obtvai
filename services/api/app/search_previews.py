@@ -4,8 +4,60 @@ Never extract video frames during search or fall back to an unrelated poster.
 """
 import json
 import os
+import asyncio
+import logging
+import threading
+import time
+from collections import OrderedDict
+from fastapi import HTTPException
 from sqlalchemy import text
 from .config import settings
+from .search_runtime import thumbnail_executor
+
+_cache = OrderedDict()
+_cache_lock = threading.Lock()
+
+
+async def unusable_previews(thumbnails, is_unusable):
+    """Bound SMB reads per request and retain capacity after thread timeouts.
+
+    Unchecked or unreadable files are unavailable, never unrelated posters.
+    """
+    names = list(dict.fromkeys(name for name in thumbnails if name))[:256]
+    started = time.monotonic()
+
+    def check():
+        checked = {}
+        for name in names:
+            if time.monotonic() - started > 1.5:
+                break
+            key = (settings.thumbnails_dir, name)
+            with _cache_lock:
+                cached = _cache.get(key)
+            if cached and time.monotonic() - cached[0] < 300:
+                checked[name] = cached[1]
+                continue
+            path = os.path.join(settings.thumbnails_dir, os.path.basename(name))
+            bad = not os.path.isfile(path) or is_unusable(name) or is_test_pattern(name)
+            checked[name] = bad
+            with _cache_lock:
+                _cache[key] = (time.monotonic(), bad)
+                _cache.move_to_end(key)
+                while len(_cache) > 2048:
+                    _cache.popitem(last=False)
+        return checked
+
+    try:
+        checked = await thumbnail_executor.run(check, timeout=2)
+    except (asyncio.TimeoutError, HTTPException, OSError):
+        logging.getLogger("obtv.search").warning(
+            "search_preview_checks unavailable candidates=%d elapsed_ms=%.1f",
+            len(names), (time.monotonic() - started) * 1000)
+        checked = {}
+    logging.getLogger("obtv.search").info(
+        "search_preview_checks candidates=%d checked=%d elapsed_ms=%.1f",
+        len(names), len(checked), (time.monotonic() - started) * 1000)
+    return {name for name in thumbnails if not name or checked.get(name, True)}
 
 
 def is_test_pattern(thumbnail):
@@ -49,6 +101,7 @@ async def attach_moment_previews(db, results, is_unusable):
         ) s ON true
         ORDER BY m.idx
     """).bindparams(moments=json.dumps(moments)))).all()
+    bad = await unusable_previews([thumbnail for _, thumbnail in rows], is_unusable)
     for index, thumbnail in rows:
-        if results[index].thumbnail_url is None and not is_unusable(thumbnail) and not is_test_pattern(thumbnail):
+        if results[index].thumbnail_url is None and thumbnail not in bad:
             results[index].thumbnail_url = thumbnail

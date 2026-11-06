@@ -64,7 +64,8 @@ class RelevanceTests(unittest.IsolatedAsyncioTestCase):
                                   end_time=45, score=1, match_type="transcript",
                                   thumbnail_url="bars.jpg")]
         db = SimpleNamespace(execute=AsyncMock(return_value=SimpleNamespace(all=lambda: [(0, "black.jpg"), (0, "scene42.jpg")])))
-        with patch("app.search_previews.is_test_pattern", return_value=False):
+        with patch("app.search_previews.is_test_pattern", return_value=False), \
+                patch("app.search_previews.os.path.isfile", return_value=True):
             await attach_moment_previews(db, results, lambda name: name == "black.jpg")
         self.assertEqual(results[0].thumbnail_url, "scene42.jpg")
         sql = str(db.execute.call_args.args[0])

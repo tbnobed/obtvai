@@ -4,6 +4,7 @@ import os
 import threading
 import time
 from ..config import settings
+from ..search_runtime import embedding_executor
 
 _model = None
 _model_lock = threading.Lock()
@@ -132,22 +133,18 @@ def get_clip_vector_size() -> int:
 
 
 async def get_text_embedding(text: str) -> list[float]:
-    loop = asyncio.get_event_loop()
-
     def _run():
         model = _load_model()
         vec = model.encode(text, normalize_embeddings=True)
         return vec.tolist()
 
-    return await loop.run_in_executor(None, _run)
+    return await embedding_executor.run(_run, timeout=45)
 
 
 async def get_clip_text_embedding(text: str) -> list[float]:
     """Embed a text query into CLIP space for visual (scene) search."""
-    import torch
-    loop = asyncio.get_event_loop()
-
     def _run():
+        import torch
         model, _, tokenizer = _load_clip()
         device = next(model.parameters()).device
         if _is_siglip():
@@ -165,15 +162,13 @@ async def get_clip_text_embedding(text: str) -> list[float]:
         vec = vec / (vec ** 2).sum() ** 0.5
         return vec.tolist()
 
-    return await loop.run_in_executor(None, _run)
+    return await embedding_executor.run(_run, timeout=45)
 
 
 async def get_image_embedding(image_path: str) -> list[float]:
-    import torch
-    from PIL import Image
-    loop = asyncio.get_event_loop()
-
     def _run():
+        import torch
+        from PIL import Image
         model, processor, _ = _load_clip()
         device = next(model.parameters()).device
         image = Image.open(image_path).convert("RGB")
@@ -184,4 +179,4 @@ async def get_image_embedding(image_path: str) -> list[float]:
         vec = vec / (vec ** 2).sum() ** 0.5
         return vec.tolist()
 
-    return await loop.run_in_executor(None, _run)
+    return await embedding_executor.run(_run, timeout=45)

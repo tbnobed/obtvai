@@ -3,7 +3,7 @@ import re
 import time
 import uuid
 from datetime import datetime
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc, func as sa_func, text, literal, or_
 from ..database import get_db
@@ -18,6 +18,8 @@ from ..schemas import (
 )
 from ..config import settings
 from ..search_relevance import DIRECT_TYPES, MIN_RELATED_SCORE, allows_related, has_literal, related_is_useful, word_pattern
+from ..search_runtime import bounded_search
+from ..search_previews import unusable_previews
 
 router = APIRouter(prefix="/search", tags=["search"])
 logger = logging.getLogger("obtv.search")
@@ -115,6 +117,7 @@ def _literal_needle(value: str) -> str:
 
 
 @router.post("", response_model=SearchResponse)
+@bounded_search
 async def semantic_search(body: SearchQuery, db: AsyncSession = Depends(get_db), request: Request = None):
     t0 = time.time()
     if body.workspace_id or body.collection_id:
@@ -179,7 +182,9 @@ async def semantic_search(body: SearchQuery, db: AsyncSession = Depends(get_db),
                 )
                 scene = scene_q.scalar_one_or_none()
                 thumb = None
-                if scene and not _is_black_thumbnail(scene.thumbnail_url):
+                if scene and scene.thumbnail_url and scene.thumbnail_url not in await unusable_previews(
+                    [scene.thumbnail_url], _is_black_thumbnail
+                ):
                     thumb = scene.thumbnail_url
                 mins = int((appearance.speaking_seconds or 0) // 60)
                 snippet = f"{person.display_name} identified in this asset"
@@ -315,7 +320,7 @@ async def semantic_search(body: SearchQuery, db: AsyncSession = Depends(get_db),
                     prev = best_hits.get(sid)
                     if prev is None or hit.score > prev.score:
                         best_hits[sid] = hit
-            visual_hits = sorted(best_hits.values(), key=lambda h: h.score, reverse=True)
+            visual_hits = sorted(best_hits.values(), key=lambda h: h.score, reverse=True)[:500]
             # Bulk-load every candidate scene in ONE query. The previous
             # per-hit SELECT ran sequentially for every hit (up to 4 prompts
             # x 1000 hits after dense frame sampling) and dominated search
@@ -329,6 +334,11 @@ async def semantic_search(body: SearchQuery, db: AsyncSession = Depends(get_db),
                     .where(Scene.id.in_(scene_ids), *scope)
                 )).all()
                 scenes_by_id = {sc.id: (sc, ma) for sc, ma in rows_bulk}
+            bad_previews = await unusable_previews(
+                [scenes_by_id[h.payload.get("scene_id")][0].thumbnail_url
+                 for h in visual_hits if h.payload.get("scene_id") in scenes_by_id],
+                _is_black_thumbnail,
+            )
             visual_candidates: list[tuple[float, SearchResultOut]] = []
             for hit in visual_hits:
                 scene_id = hit.payload.get("scene_id")
@@ -343,7 +353,7 @@ async def semantic_search(body: SearchQuery, db: AsyncSession = Depends(get_db),
                     floor = 0.02 if body.media_id else _MIN_VISUAL_SCORE_RELAXED
                     if rescaled < floor:
                         continue
-                    if _is_black_thumbnail(scene.thumbnail_url):
+                    if scene.thumbnail_url and scene.thumbnail_url in bad_previews:
                         continue
                     # Densely-sampled frame vectors carry the exact frame time —
                     # point the result at that moment instead of the whole scene.
@@ -387,6 +397,10 @@ async def semantic_search(body: SearchQuery, db: AsyncSession = Depends(get_db),
                 visual_candidates.sort(key=lambda t: t[0], reverse=True)
                 results.extend(r for _, r in visual_candidates[:min(limit, _RELAXED_VISUAL_LIMIT)])
 
+    except HTTPException:
+        raise
+    except TimeoutError:
+        raise
     except Exception:
         import logging
         logging.getLogger("obtv.search").exception(
@@ -538,6 +552,7 @@ def _split_script(script: str) -> list[str]:
 
 
 @router.post("/script-match", response_model=ScriptMatchResponse)
+@bounded_search
 async def script_match(body: ScriptMatchRequest, db: AsyncSession = Depends(get_db)):
     t0 = time.time()
     lines = _split_script(body.script)
@@ -814,6 +829,7 @@ async def backfill_sentiment(db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/similar-moment", response_model=SearchResponse)
+@bounded_search
 async def similar_moment(body: SimilarMomentQuery, db: AsyncSession = Depends(get_db)):
     """Given a moment (media + playback time), find visually and verbally
     similar moments across the rest of the library. Visual: the stored SigLIP
