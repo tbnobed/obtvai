@@ -51,3 +51,16 @@ lack of reviewed content.
 **How to apply:** Stop a candidate window before the transcript review budget
 is exhausted; persist the measured cut duration and report shortfalls honestly.
 Preserve prior revisions when rebuilding so editorial choices remain recoverable.
+
+For spoken reels, pacing must not override complete thoughts or the requested
+runtime. Successful cue validation is not evidence of a successful reel.
+
+**Why:** Real-model retries passed cue-reference validation but still produced
+an unusably short reel or lost every selection during final verification.
+Treating "viral" as a uniform short-clip requirement conflicts with complete
+spoken passages.
+
+**How to apply:** Check the measured duration and retained dialogue after all
+trimming, sentence-boundary snapping and final verification. Diagnose shortfalls
+before calling the reel complete; never repair them by adding unreviewed footage.
+Use real-model acceptance checks as well as deterministic validation tests.
