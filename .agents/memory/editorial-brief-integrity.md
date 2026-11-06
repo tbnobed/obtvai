@@ -3,6 +3,12 @@ name: Editorial brief integrity
 description: Why follow-up complaints must retain user constraints and long cuts must review their full chosen windows.
 ---
 
+Source media is long form, typically 1 hour or longer.
+
+**Why:** The user explicitly asked to remember: “we are working with long form media, typically 1hr+”.
+
+**How to apply:** Evaluate model and hardware recommendations against full-program review and cross-program context, not just short-clip inference. Shortlisted clips must come from adequate coverage of the source, not substitute for reviewing the program.
+
 Treat prior user instructions as the editorial brief; assistant acknowledgments
 and similarity matches are not evidence of compliance.
 
