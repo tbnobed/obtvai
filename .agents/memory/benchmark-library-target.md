@@ -17,3 +17,4 @@ retain eligibility and infrastructure guards, and queue chronologically.
 Parallel jobs may finish out of order. The user subsequently requested both
 secondary GPUs participate in ingestion. Retain interactive queue access on
 the 4500, but it now shares capacity with ingestion rather than being reserved.
+The user also explicitly requested the primary server participate in ingestion.

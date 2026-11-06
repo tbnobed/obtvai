@@ -8,9 +8,16 @@ The secondary RTX 5090 (`gpu1`) consumes `gpu`; the RTX PRO 4500 (`gpu0`)
 consumes both `gpu-interactive` and `gpu` at the user's request. Interactive
 work now shares that card with ingestion rather than having reserved capacity.
 Both retain one worker slot and their original CPU/GPU containment.
-The main archive GPU consumer is on
-`gpu-main-standby`; the pre-existing `gpu-secondary` consumer is unchanged.
+Both primary GPUs also consume `gpu`; the primary second worker additionally
+retains `gpu-secondary`. All four GPU workers can process the scoped backlog.
 CPU preparation and shared inference services retain their existing roles.
+
+BAGEL and image/video generation are retired from the active servers at the
+user's request. Main host ComfyUI systemd units are stopped and masked; BAGEL
+and graphics-worker containers are stopped with restart disabled. Production
+Compose gives them the disabled-generation profile and scale zero.
+Model files and historical output are preserved. Do not restore these services
+as part of an ingestion recovery or deployment.
 
 The authoritative catalog runner uses `obtv-catalog-2026:verified`, with an
 immutable `CURATOR_CATALOG_SCOPE_CSV` and runner-only ready-limit override.

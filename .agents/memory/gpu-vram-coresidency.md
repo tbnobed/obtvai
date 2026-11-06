@@ -3,7 +3,10 @@ name: GPU VRAM co-residency
 description: Rules for sharing GPUs between the app's model caches and ComfyUI on the prod box
 ---
 
-The prod GPUs are shared between api/worker containers and host-run ComfyUI.
+Historically, prod GPUs were shared between api/worker containers and host-run
+ComfyUI. ComfyUI and BAGEL have since been retired at the user's request; do not
+restore them. The following memory-management lessons still apply to other
+co-resident models.
 Idle model caches (Qwen3-8B ~17 GB alone) starve the other side → CUDA OOM
 with "GPU has X GiB but only MiB free" even for tiny allocations.
 

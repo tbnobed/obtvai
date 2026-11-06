@@ -319,9 +319,11 @@ services:
   # ComfyUI owns the GPUs; this container just submits workflows and collects
   # output files. Concurrency 2 lets one job render while another waits in queue.
   worker-graphics:
+    profiles: ["disabled-generation"]
+    scale: 0
     build:
       context: ./services/worker
-    restart: unless-stopped
+    restart: "no"
     environment:
       <<: *python-env
     extra_hosts:
@@ -344,9 +346,11 @@ services:
   # First startup downloads weights (~30 GB) from HuggingFace into the
   # bagel_model volume; subsequent starts are instant.
   worker-bagel:
+    profiles: ["disabled-generation"]
+    scale: 0
     build:
       context: ./services/worker-bagel
-    restart: on-failure:5
+    restart: "no"
     stop_grace_period: 120s
     ipc: host
     ulimits:
