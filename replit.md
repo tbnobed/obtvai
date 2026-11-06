@@ -41,7 +41,7 @@ A fully local AI-powered media intelligence and semantic video search platform. 
 - Replit hosts the UI/development environment; production runs entirely via Docker Compose on a local GPU server
 - The Node.js API server in Replit serves mock data so the UI can be previewed without GPU hardware
 - Source media is mounted read-only; no source files are ever modified or deleted
-- All AI inference is local — no cloud APIs, no data leaves the network after initial model downloads
+- Self-hosting is a requirement for everything used by this application. All AI inference is local — no cloud APIs, no data leaves the network after initial model downloads. Recommend only self-hostable models and services.
 - Processing jobs are tracked individually with status/progress/logs/retry support
 
 ## Product
