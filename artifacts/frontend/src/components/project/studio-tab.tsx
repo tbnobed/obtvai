@@ -418,6 +418,7 @@ export function StudioTab({ project, onOpenPool, focusVersion, fill, onSeekSourc
                   <span className="inline-flex items-center gap-2 text-muted-foreground">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     {(() => {
+                      if (m.content) return m.content;
                       const allMsgs = messages ?? [];
                       const myIdx = allMsgs.findIndex((x) => x.id === m.id);
                       const prevUser = allMsgs.slice(0, myIdx).reverse().find((x) => x.role === "user");

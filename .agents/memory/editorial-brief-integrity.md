@@ -9,6 +9,12 @@ Source media is long form, typically 1 hour or longer.
 
 **How to apply:** Evaluate model and hardware recommendations against full-program review and cross-program context, not just short-clip inference. Shortlisted clips must come from adequate coverage of the source, not substitute for reviewing the program.
 
+Use the existing full-video analysis when creating Studio cuts before treating poor selections as a model or hardware limitation.
+
+**Why:** The user expects full-video analysis to drive Studio. Earlier bad reels were selected from short retrieval snippets and visual-query labels while useful stored transcript, speaker, emotion and scene context was omitted.
+
+**How to apply:** Trace what the selection model actually receives. Distinguish missing analysis from discarded context, and keep source-review coverage independent of requested output duration. Do not claim analysis-data review is a new viewing/listening pass.
+
 Treat prior user instructions as the editorial brief; assistant acknowledgments
 and similarity matches are not evidence of compliance.
 

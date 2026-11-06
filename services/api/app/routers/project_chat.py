@@ -760,11 +760,13 @@ _SELECT_SYSTEM = (
 def _cut_lines(clips: list[dict]) -> str:
     lines = []
     for i, c in enumerate(clips[:_MAX_CUT_LINES], 1):
-        snip = c.get("_review_text") or (c.get("snippet") or "")[:_SNIPPET_CHARS]
+        snip = (c["_review_text"] if "_review_text" in c
+                else (c.get("snippet") or "")[:_SNIPPET_CHARS])
         lock = " [locked]" if c.get("locked") else ""
         lines.append(
             f"C{i}{lock} {c['filename']} {_fmt_tc(c['start_time'])}-{_fmt_tc(c['end_time'])} "
-            f"({_clip_duration(c):.0f}s) \"{snip}\""
+            f"({_clip_duration(c):.0f}s) \"{snip}\"\n"
+            f"Scene analysis: {c.get('_scene_context') or 'unavailable'}"
         )
     return "\n".join(lines) if lines else "(empty — no clips yet)"
 
@@ -772,10 +774,13 @@ def _cut_lines(clips: list[dict]) -> str:
 def _cand_lines(cands: list[dict]) -> str:
     lines = []
     for i, c in enumerate(cands, 1):
-        snip = c.get("_review_text") or (c.get("snippet") or "")[:_SNIPPET_CHARS]
+        snip = (c["_review_text"] if "_review_text" in c
+                else (c.get("snippet") or "")[:_SNIPPET_CHARS])
         lines.append(
             f"S{i} {c['filename']} {_fmt_tc(c['start_time'])}-{_fmt_tc(c['end_time'])} "
-            f"({_clip_duration(c):.0f}s) \"{snip}\""
+            f"({_clip_duration(c):.0f}s) \"{snip}\"\n"
+            f"Scene analysis: {c.get('_scene_context') or 'unavailable'}\n"
+            f"Editorial reason: {c.get('_editorial_reason') or 'not specified'}"
         )
     return "\n".join(lines) if lines else "(none found)"
 
@@ -1225,7 +1230,8 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
                             resized.append(piece)
                     new_cut = resized
             if target is not None:
-                _fill_to_target(new_cut, target)
+                # An adjustment must not expand into dialogue not reviewed in
+                # the existing cut. New content goes through source review.
                 _trim_to_target(new_cut, target)
             if ranges:
                 new_cut = [c for c in new_cut if _clamp_to_range(c, ranges)]
@@ -1329,52 +1335,33 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
                 if not _overlaps_existing(c, kept) and not _overlaps_existing(c, candidates):
                     candidates.append(c)
 
-        if media_ids and len(media_ids) <= 12:
-            # Small pool: search each asset separately — a global similarity
-            # search lets one or two chatty files crowd out all the others.
-            for q in searches:
-                for mid in media_ids:
-                    _admit(await _select_clips(q.strip(), 6, db, media_id=mid))
-        else:
+        # Review bounded source pools in full, even for a one-minute output.
+        # Library-wide requests use retrieval only to discover source files.
+        from ..services.editorial_review import review_sources, visual_requested
+        review_ids = list(media_ids or [])
+        if not review_ids:
             for q in searches:
                 _admit(await _select_clips(q.strip(), 30, db, media_ids=media_ids))
-                if len(candidates) >= _MAX_CANDIDATES:
-                    break
+            review_ids = list(dict.fromkeys(c["media_id"] for c in candidates))
 
-        # Long-form cuts need story segments, not a montage of search snippets.
-        # Extend BEFORE selection, providing every included cue to the model.
-        # Never extend beyond text that fits the review budget.
-        long_form = target is not None and target >= 900 and clip_seconds is None
-        explicit_visual_brief = bool(re.search(
-            r"\b(?:performances?|performing|concerts?|singing|instrumental|b[\s-]?roll|visual montage)\b",
-            "\n".join(user_rows) + "\n" + user_text, re.I,
-        ))
-        if long_form:
-            from ..services.editorial_brief import reviewed_window
-            expanded = []
-            buckets = {}
-            for c in candidates:
-                buckets.setdefault(c["media_id"], []).append(c)
-            balanced = []
-            while any(buckets.values()) and len(balanced) < _MAX_CANDIDATES:
-                for bucket in buckets.values():
-                    if bucket and len(balanced) < _MAX_CANDIDATES:
-                        balanced.append(bucket.pop(0))
-            for c in balanced:
-                rows = (await db.execute(sql_text("""
-                    SELECT start_time, end_time, text FROM transcript_segments
-                    WHERE media_id=:mid AND end_time>:start AND start_time<:stop
-                    ORDER BY start_time
-                """), {"mid": c["media_id"], "start": c["start_time"],
-                       "stop": c["start_time"] + 240})).all()
-                window = reviewed_window(rows, c["start_time"])
-                candidate = dict(c)
-                if window and window[1] > c["end_time"]:
-                    candidate.update(start_time=window[0], end_time=window[1],
-                                     _review_text=window[2])
-                if _clamp_to_range(candidate, ranges) and not _overlaps_existing(candidate, kept + expanded):
-                    expanded.append(candidate)
-            candidates = expanded
+        async def review_progress(content):
+            await db.execute(sql_text("""
+                UPDATE project_chat_messages SET content=:content
+                WHERE id=:id AND status='running'
+            """), {"id": assistant_id, "content": content})
+            await db.commit()
+
+        try:
+            reviewed, review_coverage, source_outlines = await review_sources(
+                db, review_ids, brief, target, generate_response,
+                ranges=ranges, progress=review_progress,
+            )
+        except ValueError as error:
+            await _finish(db, assistant_id, f"{error}. The previous draft is unchanged.", None)
+            return
+        candidates = []
+        _admit(reviewed)
+        explicit_visual_brief = visual_requested(brief)
 
         # Visual candidates: transcript search only finds moments people TALK
         # about — performances, b-roll and locations that are merely SHOWN
@@ -1400,7 +1387,7 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
         if fb_spans:
             candidates = [c for c in candidates if not _in_downvoted_span(c, fb_spans)]
         try:
-            for c in ([] if long_form and not explicit_visual_brief else await _visual_candidates(
+            for c in ([] if not explicit_visual_brief else await _visual_candidates(
                 searches, media_ids, db, avoid=avoid, neg_vectors=fb_vectors or None,
             )):
                 if _in_downvoted_span(c, fb_spans):
@@ -1432,6 +1419,15 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
         candidates.extend(vis_cands[: _MAX_CANDIDATES - len(candidates)])
 
         # ---- SELECT
+        from ..services.editorial_review import enrich_clips, verify_cut
+        await review_progress("Selecting the story sequence from reviewed moments. Existing draft is unchanged.")
+        # Current clips and supporting visuals get real dialogue and scene
+        # descriptions too, instead of an old search phrase or stale snippet.
+        try:
+            await enrich_clips(db, kept + vis_cands)
+        except ValueError as error:
+            await _finish(db, assistant_id, f"{error}. The previous draft is unchanged.", None)
+            return
         target_line = (
             f"Target runtime: {_fmt_tc(target)} ({target:.0f}s)."
             if target is not None else
@@ -1441,10 +1437,16 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
             f"{target_line}\n"
             f"User brief: {json.dumps(brief)}\n"
             f"Editing intent: {plan.get('notes') or 'follow the user request'}\n\n"
+            f"FULL-SOURCE REVIEW OUTLINES:\n{json.dumps(source_outlines, ensure_ascii=False)}\n\n"
             f"CURRENT CUT ({_fmt_tc(sum(_clip_duration(c) for c in kept))} total):\n"
             f"{_cut_lines(kept)}\n\n"
             f"CANDIDATES:\n{_cand_lines(candidates)}"
         )
+        if len(select_prompt) > 90000:
+            await _finish(db, assistant_id,
+                "The reviewed source context is too large for one final selection. Narrow the media pool; "
+                "I kept the previous draft rather than dropping source material.", None)
+            return
         sel_raw = await generate_response(
             select_prompt, system=_SELECT_SYSTEM,
             max_new_tokens=6000 if target is not None and target >= 900 else 2400,
@@ -1466,72 +1468,25 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
             )
             return
 
-        # Fast pace: enforce the per-clip length on the freshly selected cut —
-        # shorten long picks, and split them into consecutive chunks when
-        # shortening alone would fall far under the runtime target.
+        # Fast pace may shorten approved footage, never add unapproved filler.
         if clip_seconds is not None:
-            orig_durs = {id(c): _clip_duration(c) for c in new_cut}
             for c in new_cut:
                 if not c.get("locked") and _clip_duration(c) > clip_seconds:
                     c["end_time"] = c["start_time"] + clip_seconds
-            short_total = sum(_clip_duration(c) for c in new_cut)
-            if target is not None and short_total < target * 0.75:
-                resized: list[dict] = []
-                for c in new_cut:
-                    dur = orig_durs.get(id(c), _clip_duration(c))
-                    if c.get("locked") or dur <= clip_seconds * 1.5:
-                        resized.append(c)
-                        continue
-                    n = max(1, round(dur / clip_seconds))
-                    chunk = dur / n
-                    for k in range(n):
-                        piece = dict(c)
-                        piece["start_time"] = c["start_time"] + k * chunk
-                        piece["end_time"] = c["start_time"] + (k + 1) * chunk
-                        if k > 0:
-                            piece["snippet"] = None
-                        resized.append(piece)
-                new_cut = resized
 
-        # Meet the runtime target the same way reels do, then re-clamp —
-        # widening must not push clips past their Media Pool trim ranges.
-        # When a per-clip length is set (fast pace), the stock widener is
-        # OFF-LIMITS: it would happily stretch four 7s picks into 75s slabs
-        # to hit the runtime. Instead, close the gap with MORE short clips
-        # from unused candidates, then cap any widening at the clip length.
+        # Trimming is allowed; widening or appending unused moments is not.
         if target is not None:
-            if clip_seconds is not None:
-                deficit = target - sum(_clip_duration(c) for c in new_cut)
-                if deficit > clip_seconds:
-                    used_keys = {
-                        (c["media_id"], round(c["start_time"], 1)) for c in new_cut
-                    }
-                    for cand in candidates + vis_cands:
-                        if deficit <= clip_seconds:
-                            break
-                        a, b = float(cand["start_time"]), float(cand["end_time"])
-                        # Chop the candidate span into clip_seconds pieces.
-                        t = a
-                        while t + 3.0 <= b and deficit > clip_seconds * 0.5:
-                            piece = dict(cand)
-                            piece["locked"] = False
-                            piece["start_time"] = round(t, 2)
-                            piece["end_time"] = round(min(t + clip_seconds, b), 2)
-                            if t > a:
-                                piece["snippet"] = None
-                            key = (piece["media_id"], round(piece["start_time"], 1))
-                            t += clip_seconds
-                            if key in used_keys or _overlaps_existing(piece, new_cut):
-                                continue
-                            used_keys.add(key)
-                            new_cut.append(piece)
-                            deficit -= _clip_duration(piece)
-                _trim_to_target(new_cut, target)
-            else:
-                # Do not expand approved moments into unreviewed surrounding footage.
-                _trim_to_target(new_cut, target)
+            _trim_to_target(new_cut, target)
         if ranges:
             new_cut = [c for c in new_cut if _clamp_to_range(c, ranges)]
+        # Refresh evidence after all trims; verify the actual saved boundaries.
+        try:
+            await review_progress("Checking selected dialogue, scene analysis and clip boundaries before saving.")
+            await enrich_clips(db, new_cut, snap_spoken=not explicit_visual_brief)
+            new_cut = await verify_cut(new_cut, brief, generate_response)
+        except ValueError as error:
+            await _finish(db, assistant_id, f"{error}. The previous draft is unchanged.", None)
+            return
         if not new_cut:
             await _finish(
                 db, assistant_id,
@@ -1547,22 +1502,9 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
         uncovered: list[str] = []
         if require_all and media_ids:
             present = {c["media_id"] for c in new_cut}
-            used = {(c["media_id"], c["start_time"]) for c in new_cut}
             for mid in media_ids:
-                if mid in present:
-                    continue
-                best = next(
-                    (c for c in candidates
-                     if c["media_id"] == mid and (c["media_id"], c["start_time"]) not in used),
-                    None,
-                )
-                if best is None:
+                if mid not in present:
                     uncovered.append(mid)
-                    continue
-                b = dict(best)
-                if b["end_time"] - b["start_time"] > 10.0:
-                    b["end_time"] = b["start_time"] + 10.0
-                new_cut.append(b)
         coverage_added = require_all and bool(media_ids) and (
             len(new_cut) > 0 and target is not None
             and sum(_clip_duration(c) for c in new_cut) > target * 1.1
@@ -1572,9 +1514,9 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
                 select(MediaAsset.filename).where(MediaAsset.id.in_(uncovered))
             )).scalars().all()
             missing_note = (
-                " I couldn't find any usable transcript moments in: "
+                " The approved selection does not include: "
                 + ", ".join(names or uncovered)
-                + " — those files may not be transcribed/indexed yet."
+                + ". I did not append unapproved footage to fill source coverage."
             )
         else:
             missing_note = ""
@@ -1596,6 +1538,13 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
         )
         actual = sum(_clip_duration(c) for c in new_cut)
         reply = f"Saved a draft cut — {stats}."
+        reply += (
+            f" Reviewed {sum(c['sections'] for c in review_coverage)} transcript sections "
+            f"across {len(review_coverage)} sources using existing speaker, emotion and scene analysis."
+            " This was analysis-data review, not a new audiovisual inspection."
+        )
+        if not media_ids:
+            reply += " Source discovery was search-based, not an exhaustive review of the entire library."
         if target is not None and actual < target - 1:
             reply += f" This is short of your {_fmt_tc(target)} target. I did not pad it with unreviewed footage."
         elif target is not None and actual > target + 1:
@@ -1607,8 +1556,14 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
         if missing_note:
             reply += missing_note
         await _lock_project_writes(db, project_id)
+        newest = await _latest_revision(db, project_id)
+        if (newest.version if newest else 0) != (latest.version if latest else 0):
+            await _finish(db, assistant_id,
+                "The draft changed while I was reviewing the sources. I kept the newer edit; "
+                "please retry against that version.", None)
+            return
         rev = await _save_revision(db, project_id, [
-            {k: v for k, v in c.items() if k not in ("_dur", "_review_text")} for c in new_cut
+            {k: v for k, v in c.items() if not k.startswith("_")} for c in new_cut
         ], reply, "assistant")
         await db.flush()
         await _finish(db, assistant_id, reply, rev.version)
