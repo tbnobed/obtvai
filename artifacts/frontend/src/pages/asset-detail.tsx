@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveVideo } from "@/components/archive-video";
+import { SourceLanguageControl } from "@/components/source-language-control";
 import { useParams, useSearch, useLocation, Link } from "wouter";
 import { 
   useGetMedia, getGetMediaQueryKey,
@@ -642,9 +643,7 @@ export default function AssetDetail() {
                   </SelectContent>
                 </Select>
               </div>
-              <p className="px-3 pt-1 text-[10px] text-muted-foreground">
-                Source language is detected automatically when translating. Original keeps the source transcript.
-              </p>
+              {asset && <SourceLanguageControl asset={asset} jobs={jobs} />}
               <div className="px-3 pt-2 shrink-0 flex items-center gap-2">
                 <Button
                   size="sm"

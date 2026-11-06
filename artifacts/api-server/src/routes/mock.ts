@@ -1034,6 +1034,16 @@ router.get("/media/:id", (req, res) => {
   res.json({ ...asset, folder_id: assetFolder[asset.id] ?? null });
 });
 
+router.put("/media/:id/source-language", (req, res) => {
+  if ((req as typeof req & { user?: { role: string } }).user?.role === "viewer") {
+    res.status(403).json({ detail: "Viewer accounts cannot change source speech settings" }); return;
+  }
+  const asset = assets.find((a) => a.id === req.params.id);
+  if (!asset) { res.status(404).json({ detail: "Media not found" }); return; }
+  // Production performs local GPU transcription; never pretend preview did.
+  res.status(503).json({ detail: "Source-language repair requires the production transcription workers. No setting or transcript was changed in preview." });
+});
+
 router.get("/media/:id/download", (req, res) => {
   const asset = assets.find((a) => a.id === req.params.id);
   if (!asset) { res.status(404).json({ error: "Not found" }); return; }

@@ -195,6 +195,7 @@ import type {
   SocialsInsights,
   SocialsOverview,
   SourceAvailability,
+  SourceLanguageInput,
   SpeechTranscription,
   StoryJob,
   StoryRequestIn,
@@ -3755,6 +3756,78 @@ export const useResumeStalledMedia = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getResumeStalledMediaMutationOptions(options));
+    }
+
+export const getSetSourceLanguageUrl = (id: string,) => {
+
+
+
+
+  return `/api/media/${id}/source-language`
+}
+
+/**
+ * @summary Set source speech language and optionally regenerate the transcript
+ */
+export const setSourceLanguage = async (id: string,
+    sourceLanguageInput: SourceLanguageInput, options?: RequestInit): Promise<MediaAsset> => {
+
+  return customFetch<MediaAsset>(getSetSourceLanguageUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(sourceLanguageInput)
+  }
+);}
+
+
+
+
+
+export const getSetSourceLanguageMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setSourceLanguage>>, TError,{id: string;data: BodyType<SourceLanguageInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setSourceLanguage>>, TError,{id: string;data: BodyType<SourceLanguageInput>}, TContext> => {
+
+const mutationKey = ['setSourceLanguage'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setSourceLanguage>>, {id: string;data: BodyType<SourceLanguageInput>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  setSourceLanguage(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetSourceLanguageMutationResult = NonNullable<Awaited<ReturnType<typeof setSourceLanguage>>>
+    export type SetSourceLanguageMutationBody = BodyType<SourceLanguageInput>
+    export type SetSourceLanguageMutationError = ErrorType<void>
+
+    /**
+ * @summary Set source speech language and optionally regenerate the transcript
+ */
+export const useSetSourceLanguage = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setSourceLanguage>>, TError,{id: string;data: BodyType<SourceLanguageInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof setSourceLanguage>>,
+        TError,
+        {id: string;data: BodyType<SourceLanguageInput>},
+        TContext
+      > => {
+      return useMutation(getSetSourceLanguageMutationOptions(options));
     }
 
 export const getRunStageUrl = (id: string,) => {

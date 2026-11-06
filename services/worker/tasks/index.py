@@ -28,7 +28,7 @@ def build_index(self, media_id: str, job_id: str):
 
         from sentence_transformers import SentenceTransformer
         from qdrant_client import QdrantClient
-        from qdrant_client.models import Distance, VectorParams, PointStruct
+        from qdrant_client.models import Distance, VectorParams, PointStruct, Filter, FieldCondition, MatchValue
 
         append_log(db, job_id, f"Loading embedding model: {EMBEDDINGS_MODEL}")
         model = SentenceTransformer(EMBEDDINGS_MODEL)
@@ -50,9 +50,14 @@ def build_index(self, media_id: str, job_id: str):
                 payload={"segment_id": seg_id, "media_id": media_id, "text": seg_text[:500]},
             ))
 
+        # A replacement transcript may use different IDs; remove stale source
+        # points before publishing its freshly computed embeddings.
+        qdrant_retry(qdrant.delete, collection_name="transcripts",
+                     points_selector=Filter(must=[FieldCondition(key="media_id", match=MatchValue(value=media_id))]),
+                     wait=True)
         batch_size = 100
         for i in range(0, len(points), batch_size):
-            qdrant_retry(qdrant.upsert, collection_name="transcripts", points=points[i:i + batch_size])
+            qdrant_retry(qdrant.upsert, collection_name="transcripts", points=points[i:i + batch_size], wait=True)
 
         db.execute(
             text("UPDATE transcript_segments SET embedding_id = id WHERE media_id = :mid"),

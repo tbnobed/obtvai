@@ -990,6 +990,41 @@ paths:
               schema:
                 $ref: "#/components/schemas/ResumeStalledResult"
 
+  /media/{id}/source-language:
+    put:
+      operationId: setSourceLanguage
+      tags: [media]
+      summary: Set source speech language and optionally regenerate the transcript
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SourceLanguageInput"
+      responses:
+        "200":
+          description: Source language setting saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MediaAsset"
+        "403":
+          description: Viewer accounts cannot change source language
+        "404":
+          description: Media not found
+        "409":
+          description: Transcription is already pending or running
+        "422":
+          description: Unsupported source speech language
+        "502":
+          description: Setting saved but transcription could not be queued
+
   /media/{id}/run-stage:
     post:
       operationId: runStage
@@ -5249,6 +5284,13 @@ components:
           items:
             type: string
           description: ISO codes of languages the transcript has been translated into
+        source_language_override:
+          type: ["string", "null"]
+        detected_language:
+          type: ["string", "null"]
+        language_detection:
+          type: ["object", "null"]
+          additionalProperties: true
         dubbed_languages:
           type: ["array", "null"]
           items:
@@ -5451,6 +5493,16 @@ components:
         parent_id:
           type: ["string", "null"]
           description: New parent folder id; null moves the folder to the top level
+
+    SourceLanguageInput:
+      type: object
+      properties:
+        language:
+          type: ["string", "null"]
+          description: Supported Whisper language code; null restores automatic detection
+        reprocess:
+          type: boolean
+          default: false
 
     RunStageInput:
       type: object

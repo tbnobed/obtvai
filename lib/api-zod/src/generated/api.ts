@@ -339,6 +339,9 @@ export const ListMediaResponse = zod.object({
   "speaker_count": zod.number().nullish(),
   "highlight_url": zod.string().nullish().describe('Set when a generated highlight reel is available'),
   "translated_languages": zod.array(zod.string()).nullish().describe('ISO codes of languages the transcript has been translated into'),
+  "source_language_override": zod.string().nullish(),
+  "detected_language": zod.string().nullish(),
+  "language_detection": zod.record(zod.string(), zod.unknown()).nullish(),
   "dubbed_languages": zod.array(zod.string()).nullish().describe('ISO codes of languages with a generated dubbed audio track'),
   "social_scores": zod.array(zod.object({
   "platform": zod.string().describe('youtube | instagram | x | facebook | tiktok'),
@@ -425,6 +428,9 @@ export const IngestMediaResponse = zod.object({
   "speaker_count": zod.number().nullish(),
   "highlight_url": zod.string().nullish().describe('Set when a generated highlight reel is available'),
   "translated_languages": zod.array(zod.string()).nullish().describe('ISO codes of languages the transcript has been translated into'),
+  "source_language_override": zod.string().nullish(),
+  "detected_language": zod.string().nullish(),
+  "language_detection": zod.record(zod.string(), zod.unknown()).nullish(),
   "dubbed_languages": zod.array(zod.string()).nullish().describe('ISO codes of languages with a generated dubbed audio track'),
   "social_scores": zod.array(zod.object({
   "platform": zod.string().describe('youtube | instagram | x | facebook | tiktok'),
@@ -509,6 +515,9 @@ export const UploadMediaResponse = zod.object({
   "speaker_count": zod.number().nullish(),
   "highlight_url": zod.string().nullish().describe('Set when a generated highlight reel is available'),
   "translated_languages": zod.array(zod.string()).nullish().describe('ISO codes of languages the transcript has been translated into'),
+  "source_language_override": zod.string().nullish(),
+  "detected_language": zod.string().nullish(),
+  "language_detection": zod.record(zod.string(), zod.unknown()).nullish(),
   "dubbed_languages": zod.array(zod.string()).nullish().describe('ISO codes of languages with a generated dubbed audio track'),
   "social_scores": zod.array(zod.object({
   "platform": zod.string().describe('youtube | instagram | x | facebook | tiktok'),
@@ -593,6 +602,9 @@ export const ImportMediaFromLinkResponse = zod.object({
   "speaker_count": zod.number().nullish(),
   "highlight_url": zod.string().nullish().describe('Set when a generated highlight reel is available'),
   "translated_languages": zod.array(zod.string()).nullish().describe('ISO codes of languages the transcript has been translated into'),
+  "source_language_override": zod.string().nullish(),
+  "detected_language": zod.string().nullish(),
+  "language_detection": zod.record(zod.string(), zod.unknown()).nullish(),
   "dubbed_languages": zod.array(zod.string()).nullish().describe('ISO codes of languages with a generated dubbed audio track'),
   "social_scores": zod.array(zod.object({
   "platform": zod.string().describe('youtube | instagram | x | facebook | tiktok'),
@@ -703,6 +715,9 @@ export const GetMediaResponse = zod.object({
   "speaker_count": zod.number().nullish(),
   "highlight_url": zod.string().nullish().describe('Set when a generated highlight reel is available'),
   "translated_languages": zod.array(zod.string()).nullish().describe('ISO codes of languages the transcript has been translated into'),
+  "source_language_override": zod.string().nullish(),
+  "detected_language": zod.string().nullish(),
+  "language_detection": zod.record(zod.string(), zod.unknown()).nullish(),
   "dubbed_languages": zod.array(zod.string()).nullish().describe('ISO codes of languages with a generated dubbed audio track'),
   "social_scores": zod.array(zod.object({
   "platform": zod.string().describe('youtube | instagram | x | facebook | tiktok'),
@@ -1347,6 +1362,99 @@ export const ResumeStalledMediaResponse = zod.object({
 
 
 /**
+ * @summary Set source speech language and optionally regenerate the transcript
+ */
+export const SetSourceLanguageParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const setSourceLanguageBodyReprocessDefault = false;
+
+export const SetSourceLanguageBody = zod.object({
+  "language": zod.string().nullish().describe('Supported Whisper language code; null restores automatic detection'),
+  "reprocess": zod.boolean().default(setSourceLanguageBodyReprocessDefault)
+})
+
+export const SetSourceLanguageResponse = zod.object({
+  "id": zod.string(),
+  "filename": zod.string(),
+  "original_path": zod.string().nullish(),
+  "source_path": zod.string().nullish().describe('Hi-res original path (e.g. from Curator sidecar metadata); NLE exports prefer this over original_path'),
+  "curator_id": zod.string().nullish().describe('IPV Curator clip id (proxy folder name) for Curator-ingested assets'),
+  "curator_asset_id": zod.string().nullish().describe('Curator asset UUID linked from a dropped asset XML sidecar'),
+  "curator_folder_path": zod.string().nullish().describe('Curator library folder path (e.g. Library\\TBN-Fast) from the linked asset XML'),
+  "curator_original_air_date": zod.coerce.date().nullish().describe('Original air date\/time currently stored in Curator'),
+  "curator_last_air_date": zod.coerce.date().nullish().describe('Most recent air date\/time currently stored in Curator'),
+  "proxy_path": zod.string().nullish(),
+  "thumbnail_url": zod.string().nullish(),
+  "sprite_url": zod.string().nullish().describe('Scrub sprite sheet filename (served from \/api\/thumbnails)'),
+  "sprite_meta": zod.record(zod.string(), zod.unknown()).nullish().describe('Sprite timing: {interval, tile_width, tile_height, cols, rows, count}'),
+  "duration_seconds": zod.number().nullish(),
+  "width": zod.number().nullish(),
+  "height": zod.number().nullish(),
+  "fps": zod.number().nullish(),
+  "codec": zod.string().nullish(),
+  "file_size_bytes": zod.number().nullish(),
+  "folder_id": zod.string().nullish().describe('Folder this asset is filed under; null = library root'),
+  "status": zod.string().describe('pending | processing | ready | error'),
+  "processing_stage": zod.string().nullish().describe('Current processing stage name'),
+  "processing_progress": zod.number().nullish().describe('0-100 percent'),
+  "scene_count": zod.number().nullish(),
+  "speaker_count": zod.number().nullish(),
+  "highlight_url": zod.string().nullish().describe('Set when a generated highlight reel is available'),
+  "translated_languages": zod.array(zod.string()).nullish().describe('ISO codes of languages the transcript has been translated into'),
+  "source_language_override": zod.string().nullish(),
+  "detected_language": zod.string().nullish(),
+  "language_detection": zod.record(zod.string(), zod.unknown()).nullish(),
+  "dubbed_languages": zod.array(zod.string()).nullish().describe('ISO codes of languages with a generated dubbed audio track'),
+  "social_scores": zod.array(zod.object({
+  "platform": zod.string().describe('youtube | instagram | x | facebook | tiktok'),
+  "score": zod.number().describe('Predicted performance score, 0-100'),
+  "verdict": zod.string().nullish().describe('One-line performance verdict'),
+  "strengths": zod.array(zod.string()).nullish(),
+  "weaknesses": zod.array(zod.string()).nullish(),
+  "best_format": zod.string().nullish().describe('Recommended format\/cut for this platform'),
+  "suggested_caption": zod.string().nullish(),
+  "hashtags": zod.array(zod.string()).nullish()
+})).nullish().describe('Per-platform social media performance predictions'),
+  "synopsis": zod.string().nullish().describe('AI-generated synopsis of the content'),
+  "creative": zod.union([zod.object({
+  "logline": zod.string().nullish().describe('One-sentence editorial pitch for the piece'),
+  "story_beats": zod.array(zod.object({
+  "time": zod.number().describe('Timecode in seconds'),
+  "beat": zod.string().describe('hook | setup | development | turn | climax | resolution'),
+  "title": zod.string(),
+  "description": zod.string().nullish(),
+  "emotion": zod.string().nullish().describe('Dominant emotional register of the beat')
+})),
+  "clip_suggestions": zod.array(zod.object({
+  "start": zod.number().describe('In point in seconds'),
+  "end": zod.number().describe('Out point in seconds'),
+  "title": zod.string(),
+  "quote": zod.string().nullish().describe('The strongest line spoken in the clip'),
+  "reason": zod.string().describe('Why an editor would pull this clip'),
+  "strength": zod.number().nullish().describe('Editorial strength score 1-100'),
+  "platforms": zod.array(zod.string()).nullish().describe('Platforms this clip suits best')
+})),
+  "editorial_notes": zod.array(zod.object({
+  "category": zod.string().describe('pacing | structure | cuts | broll | delivery | best_take'),
+  "note": zod.string()
+})),
+  "generated_at": zod.string().nullish()
+}),zod.null()]).optional().describe('Creative editor pass — story beats, clip suggestions, editorial notes'),
+  "qc_flags": zod.record(zod.string(), zod.unknown()).nullish().describe('Technical QC results (audio clipping, silence, black frames)'),
+  "key_moments": zod.array(zod.object({
+  "time": zod.number().describe('Timecode in seconds'),
+  "title": zod.string(),
+  "description": zod.string().nullish()
+})).nullish().describe('AI-detected key moments with timecodes'),
+  "topics": zod.array(zod.string()).nullish().describe('AI-extracted topic tags'),
+  "created_at": zod.string(),
+  "updated_at": zod.string().nullish()
+})
+
+
+/**
  * @summary Run a pipeline stage for this asset, creating a fresh job (works even when no prior job rows exist)
  */
 export const RunStageParams = zod.object({
@@ -1521,6 +1629,9 @@ export const GetLibraryStatsResponse = zod.object({
   "speaker_count": zod.number().nullish(),
   "highlight_url": zod.string().nullish().describe('Set when a generated highlight reel is available'),
   "translated_languages": zod.array(zod.string()).nullish().describe('ISO codes of languages the transcript has been translated into'),
+  "source_language_override": zod.string().nullish(),
+  "detected_language": zod.string().nullish(),
+  "language_detection": zod.record(zod.string(), zod.unknown()).nullish(),
   "dubbed_languages": zod.array(zod.string()).nullish().describe('ISO codes of languages with a generated dubbed audio track'),
   "social_scores": zod.array(zod.object({
   "platform": zod.string().describe('youtube | instagram | x | facebook | tiktok'),
@@ -2628,6 +2739,9 @@ export const AddGraphicsToLibraryResponse = zod.object({
   "speaker_count": zod.number().nullish(),
   "highlight_url": zod.string().nullish().describe('Set when a generated highlight reel is available'),
   "translated_languages": zod.array(zod.string()).nullish().describe('ISO codes of languages the transcript has been translated into'),
+  "source_language_override": zod.string().nullish(),
+  "detected_language": zod.string().nullish(),
+  "language_detection": zod.record(zod.string(), zod.unknown()).nullish(),
   "dubbed_languages": zod.array(zod.string()).nullish().describe('ISO codes of languages with a generated dubbed audio track'),
   "social_scores": zod.array(zod.object({
   "platform": zod.string().describe('youtube | instagram | x | facebook | tiktok'),

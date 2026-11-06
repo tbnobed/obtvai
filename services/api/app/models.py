@@ -63,6 +63,9 @@ class MediaAsset(Base):
     social_scores: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     translated_languages: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     dubbed_languages: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    source_language_override: Mapped[str | None] = mapped_column(String, nullable=True)
+    detected_language: Mapped[str | None] = mapped_column(String, nullable=True)
+    language_detection: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     speaker_embeddings: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     qc_flags: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     synopsis: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -173,6 +176,14 @@ class Scene(Base):
     embedding_id: Mapped[str | None] = mapped_column(String, nullable=True)
 
     asset: Mapped["MediaAsset"] = relationship("MediaAsset", back_populates="scenes")
+
+
+class TranscriptRevision(Base):
+    __tablename__ = "transcript_revisions"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    media_id: Mapped[str] = mapped_column(String, ForeignKey("media_assets.id"), nullable=False, index=True)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
 class TranscriptSegment(Base):

@@ -7,6 +7,7 @@
  */
 import type { CreativeAnalysis } from './creativeAnalysis';
 import type { KeyMoment } from './keyMoment';
+import type { MediaAssetLanguageDetection } from './mediaAssetLanguageDetection';
 import type { MediaAssetQcFlags } from './mediaAssetQcFlags';
 import type { MediaAssetSpriteMeta } from './mediaAssetSpriteMeta';
 import type { SocialScore } from './socialScore';
@@ -103,6 +104,12 @@ export interface MediaAsset {
      * @nullable
      */
   translated_languages?: string[] | null;
+  /** @nullable */
+  source_language_override?: string | null;
+  /** @nullable */
+  detected_language?: string | null;
+  /** @nullable */
+  language_detection?: MediaAssetLanguageDetection;
   /**
      * ISO codes of languages with a generated dubbed audio track
      * @nullable

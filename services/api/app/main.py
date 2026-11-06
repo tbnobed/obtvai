@@ -35,6 +35,7 @@ from .routers import catalog
 from .routers import training
 from .routers import editorial
 from .routers import account_links
+from .routers import source_language
 
 
 # Columns created as `json` by earlier versions must become `jsonb` so workers
@@ -63,6 +64,9 @@ _COLUMN_MIGRATIONS = [
     ("media_assets", "social_scores", "JSONB"),
     ("media_assets", "translated_languages", "JSONB"),
     ("media_assets", "dubbed_languages", "JSONB"),
+    ("media_assets", "source_language_override", "VARCHAR"),
+    ("media_assets", "detected_language", "VARCHAR"),
+    ("media_assets", "language_detection", "JSONB"),
     ("transcript_segments", "translations", "JSONB"),
     ("transcript_segments", "sentiment", "DOUBLE PRECISION"),
     ("transcript_segments", "emotion", "TEXT"),
@@ -637,6 +641,7 @@ app.include_router(account_links.router, prefix="/api")
 app.include_router(users_router.router, prefix="/api")
 app.include_router(audit_router.router, prefix="/api")
 app.include_router(media.router, prefix="/api")
+app.include_router(source_language.router, prefix="/api")
 app.include_router(editorial.router, prefix="/api")
 app.include_router(folders.router, prefix="/api")
 app.include_router(curator.router, prefix="/api")

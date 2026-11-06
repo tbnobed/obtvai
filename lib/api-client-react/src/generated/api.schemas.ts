@@ -283,6 +283,11 @@ export interface SourceAvailability {
 export type MediaAssetSpriteMeta = { [key: string]: unknown } | null;
 
 /**
+ * @nullable
+ */
+export type MediaAssetLanguageDetection = { [key: string]: unknown } | null;
+
+/**
  * Technical QC results (audio clipping, silence, black frames)
  * @nullable
  */
@@ -447,6 +452,12 @@ export interface MediaAsset {
      * @nullable
      */
   translated_languages?: string[] | null;
+  /** @nullable */
+  source_language_override?: string | null;
+  /** @nullable */
+  detected_language?: string | null;
+  /** @nullable */
+  language_detection?: MediaAssetLanguageDetection;
   /**
      * ISO codes of languages with a generated dubbed audio track
      * @nullable
@@ -567,6 +578,15 @@ export interface MediaFolderUpdate {
      * @nullable
      */
   parent_id?: string | null;
+}
+
+export interface SourceLanguageInput {
+  /**
+     * Supported Whisper language code; null restores automatic detection
+     * @nullable
+     */
+  language?: string | null;
+  reprocess?: boolean;
 }
 
 /**

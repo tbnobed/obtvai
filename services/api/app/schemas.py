@@ -49,6 +49,9 @@ class MediaAssetOut(BaseModel):
     social_scores: Optional[List[Any]] = None
     translated_languages: Optional[List[str]] = None
     dubbed_languages: Optional[List[str]] = None
+    source_language_override: Optional[str] = None
+    detected_language: Optional[str] = None
+    language_detection: Optional[dict] = None
     synopsis: Optional[str] = None
     creative: Optional[Any] = None
     key_moments: Optional[List[Any]] = None

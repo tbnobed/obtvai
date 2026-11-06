@@ -27,6 +27,7 @@ try {
     socket.send(JSON.stringify({ id: key, method, params }));
   });
   const progress = "Reviewing hour-program.mov — section 8 of 14 (source 1 of 1). Existing draft is unchanged.";
+  let languageAsset, languageWrite;
   socket.addEventListener("message", async event => {
     const message = JSON.parse(event.data);
     if (message.id) {
@@ -38,7 +39,15 @@ try {
       const { requestId, request } = message.params;
       const pathname = new URL(request.url).pathname;
       let data;
-      if (pathname.endsWith("/chat")) data = [
+      if (languageAsset && pathname === "/api/jobs" && new URL(request.url).searchParams.get("media_id") === languageAsset.id) data = [];
+      else if (languageAsset && pathname === `/api/media/${languageAsset.id}`) data = languageAsset;
+      else if (languageAsset && pathname === `/api/media/${languageAsset.id}/source-language`) {
+        languageWrite = JSON.parse(request.postData);
+        languageAsset = { ...languageAsset, source_language_override: languageWrite.language,
+          detected_language: "en", language_detection: { status: "override" } };
+        data = languageAsset;
+      }
+      else if (pathname.endsWith("/chat")) data = [
         { id: "review-user", role: "user", content: "Make a one-minute spoken reel.", status: "ready", created_at: new Date().toISOString() },
         { id: "review-assistant", role: "assistant", content: progress, status: "running", created_at: new Date().toISOString() },
       ];
@@ -63,6 +72,40 @@ try {
   await call("Page.navigate", { url: base }); await delay(1200);
   assert.equal(await evaluate(`fetch("/api/auth/login",{method:"POST",credentials:"include",
     headers:{"Content-Type":"application/json"},body:JSON.stringify({username:"admin",password:"obtv"})}).then(r=>r.status)`), 200);
+  if (process.env.TEST_SOURCE_LANGUAGE) {
+    const media = await evaluate(`fetch("/api/media",{credentials:"include"}).then(r=>r.json())`);
+    languageAsset = (Array.isArray(media) ? media : media.items)[0];
+    assert(languageAsset?.id);
+    await call("Fetch.enable", { patterns: [{ urlPattern: `*api/media/${languageAsset.id}*` }, { urlPattern: "*api/jobs*" }] });
+    await call("Page.navigate", { url: base + "/library/" + languageAsset.id });
+    for (let i = 0; i < 100; i++) {
+      if (await evaluate(`!!document.querySelector('[aria-label="Source speech language"]')`)) break;
+      await evaluate(`Array.from(document.querySelectorAll("button")).find(b=>b.textContent.trim()==="Transcript")?.click()`);
+      await delay(100);
+    }
+    await evaluate(`document.querySelector('[aria-label="Source speech language"]').click()`);
+    await delay(200);
+    await evaluate(`Array.from(document.querySelectorAll('[role="option"]')).find(o=>o.textContent.trim()==="English").click()`);
+    await evaluate(`Array.from(document.querySelectorAll("button")).find(b=>b.textContent.trim()==="Apply and re-transcribe").click()`);
+    for (let i = 0; i < 50 && !languageWrite; i++) await delay(100);
+    assert.deepEqual(languageWrite, { language: "en", reprocess: true });
+    await call("Page.reload");
+    for (let i = 0; i < 100; i++) {
+      if (await evaluate(`!!document.querySelector('[aria-label="Source speech language"]')`)) break;
+      await delay(100);
+    }
+    assert((await evaluate(`document.querySelector('[aria-label="Source speech language"]')?.textContent`)).includes("English"));
+    await evaluate(`document.querySelector('[aria-label="Source speech language"]').click()`);
+    await delay(150);
+    await evaluate(`Array.from(document.querySelectorAll('[role="option"]')).find(o=>o.textContent.trim()==="Detect automatically").click()`);
+    languageWrite = undefined;
+    await evaluate(`Array.from(document.querySelectorAll("button")).find(b=>b.textContent.trim()==="Apply and re-transcribe").click()`);
+    for (let i = 0; i < 50 && !languageWrite; i++) await delay(100);
+    assert.deepEqual(languageWrite, { language: null, reprocess: true });
+    assert.deepEqual(errors, []);
+    console.log("PASS: source-language control sends English, survives reload, and explicitly clears to automatic detection.");
+    process.exitCode = 0;
+  } else {
   await call("Fetch.enable", { patterns: [{ urlPattern: "*api/projects/review-fixture*" }] });
   await call("Page.navigate", { url: base + "/studio/review-fixture?tab=studio" });
   let text = "";
@@ -77,6 +120,7 @@ try {
   const shot = await call("Page.captureScreenshot", { format: "jpeg", quality: 75 });
   await fs.writeFile("generated-artifacts/editorial-tests/progress.jpg", Buffer.from(shot.data, "base64"));
   console.log("PASS: signed-in Studio displays full-source review progress without browser exceptions.");
+  }
 } finally {
   socket?.close(); browser.kill(); await delay(200);
   await fs.rm(profile, { recursive: true, force: true });
