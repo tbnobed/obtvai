@@ -32,9 +32,9 @@ description: IPV Curator WebProxy layout (video-only fMP4 + audio sidecars) and 
     Gateway.
   - **How to apply:** retain this exact three-field projection for workbook
     preflights, and do not expand it without a new isolated read-only check.
-- Production uses split-horizon DNS for `curator.tbn.tv`; its private answer is unreachable from the OBTV host while the verified public endpoint is reachable.
-  - **Why:** both host and API container timed out against the private address, while a hostname-preserving public-IP override authenticated and fetched asset metadata successfully.
-  - **How to apply:** keep the Curator hostname for TLS, but scope the verified public-IP DNS override to the API container; revalidate the public address before changing it.
+- The user selected `https://tust-ipv-web2.trinity.local/CuratorGateway/api/v1/` for Curator API access. Trust the user-supplied TRINITY-TUSWS-TRINITY1-CA root rather than disabling TLS verification.
+  - **Why:** the user explicitly replaced the old Curator address; the new server uses the organization's private CA. Historical public-IP overrides and split-DNS observations are not a permanent connectivity contract.
+  - **How to apply:** preserve the CA trust and system CA bundle when rebuilding application/catalog images. Existing clients expect a Gateway base ending in `/CuratorGateway/` and append `connect/token` or `api/v1/assets` themselves; do not append `api/v1` twice. Keep NLE proxy-streaming URLs separate from API configuration.
 
 ## Catalog capacity estimates
 - “All assets” includes Clipmark, Bookmark, Folder and other non-media records. Use verified `assetTypes` filters and collection `size` for media/audio counts rather than budgeting one video job per record.
