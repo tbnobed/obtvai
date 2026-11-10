@@ -3,6 +3,12 @@ name: Production multihomed routing
 description: Preserve internal Curator connectivity when repairing external access.
 ---
 
+The user's network labels are: 10.10 is internal; 192.168.200 is external-facing. Never infer internal/external roles merely from private IP address ranges.
+
+**Why:** The user explicitly corrected reversed network labels.
+
+**How to apply:** Describe the primary server's 10.10 interface as internal and its 192.168.200 interface as external. Distinguish successful default-route API tests from tests explicitly bound to the external interface.
+
 Keep the internal-network default route and DNS behavior intact when changing external access. Use source-based return routing on the external-facing LAN, preserving specific internal and directly connected destinations rather than exempting all private destinations.
 
 **Why:** External SSH requests reached the production server, but its replies left through the internal-network interface. Curator HTTPS also depends on an internal address reached through that preferred default route, so swapping default gateways would risk breaking it.
