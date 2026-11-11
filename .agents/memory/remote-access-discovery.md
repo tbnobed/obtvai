@@ -26,3 +26,9 @@ Nested SSH probes in a shell script supplied through stdin must use `ssh -n` (or
 **Why:** A successful probe consumed the remaining provisioning commands as its stdin, so the outer script exited successfully without starting the recorder.
 
 **How to apply:** Detach probe stdin and verify the final service state and actual output records, not merely the provisioning command's exit status.
+
+Inventory InfiniBand controllers as well as Ethernet controllers before declaring a high-speed NIC absent.
+
+**Why:** The replacement Dell's ConnectX-5 Ex VPI adapter was invisible to an Ethernet-only inventory while configured in InfiniBand mode.
+
+**How to apply:** Inspect all PCI network classes and the adapter's supported link modes before recommending replacement hardware.
