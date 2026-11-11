@@ -5,6 +5,12 @@ description: Recover existing production connection tooling before requesting co
 
 Check ignored operational tooling as well as tracked files before asking for production connection details after context compaction.
 
+The replacement Dell is reached through the existing public SSH address on port 224; the new GPU server uses port 226 with the same existing credentials. Port 226 no longer identifies the retired secondary ingestion host.
+
+**Why:** The user supplied these replacement access assignments for the migration.
+
+**How to apply:** Verify the destination hostname before running operational commands. Do not reuse old port-226 worker assumptions or start the retired secondary configuration on the new host.
+
 **Why:** The existing SSH helper was in an ignored workspace directory, so ordinary repository searches missed it and led to unnecessary requests for information the user had already supplied.
 
 **How to apply:** Include ignored operational directories in a targeted filename search. Reuse existing credential-redacting tooling rather than displaying credentials or requesting them again. Temporary known-host files may not survive workspace recreation; distinguish a missing trust file from an actual changed host key.
