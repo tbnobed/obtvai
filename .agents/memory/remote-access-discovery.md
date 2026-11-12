@@ -38,3 +38,9 @@ Preserve Secure Boot when changing replacement-host network-card modes.
 **Why:** On the GPU host, kernel integrity lockdown explicitly blocks mstconfig direct PCI access, even as root. Retrying with sudo is not a solution.
 
 **How to apply:** Check kernel lockdown messages after an EPERM. Prefer firmware-console port configuration where supported; obtain approval before temporarily disabling Secure Boot. Do not claim a mode change succeeded without verification.
+
+Match replacement-host network roles by permanent MAC address rather than PCI-derived interface names.
+
+**Why:** Moving Dell cards to different slots changed names and silently detached its DAC and routing settings. Datacenter cabling also swapped which port carried the external network.
+
+**How to apply:** Discover current leases, gateways and cable roles before changes; preserve external SSH routing and use rollback protection. Do not rerun older name-based provisioning scripts after hardware moves.

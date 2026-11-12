@@ -18,3 +18,9 @@ The user chose mirrored database drives (RAID 1) for the Dell after discussing t
 **Why:** The user explicitly stated this intended hardware role.
 
 **How to apply:** Treat it as a planned migration, not an already completed cutover. Confirm storage capacity, hardware health, and migration readiness before moving production.
+
+The user installed a Tesla T4 in the Dell for possible text-to-speech use later.
+
+**Why:** The user explicitly reserved this GPU for later use; installation does not authorize moving current speech workloads.
+
+**How to apply:** Keep the T4 unassigned until speech-service setup is requested.
