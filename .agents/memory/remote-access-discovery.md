@@ -32,3 +32,9 @@ Inventory InfiniBand controllers as well as Ethernet controllers before declarin
 **Why:** The replacement Dell's ConnectX-5 Ex VPI adapter was invisible to an Ethernet-only inventory while configured in InfiniBand mode.
 
 **How to apply:** Inspect all PCI network classes and the adapter's supported link modes before recommending replacement hardware.
+
+Preserve Secure Boot when changing replacement-host network-card modes.
+
+**Why:** On the GPU host, kernel integrity lockdown explicitly blocks mstconfig direct PCI access, even as root. Retrying with sudo is not a solution.
+
+**How to apply:** Check kernel lockdown messages after an EPERM. Prefer firmware-console port configuration where supported; obtain approval before temporarily disabling Secure Boot. Do not claim a mode change succeeded without verification.
