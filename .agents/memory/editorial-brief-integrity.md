@@ -65,6 +65,20 @@ trimming, sentence-boundary snapping and final verification. Diagnose shortfalls
 before calling the reel complete; never repair them by adding unreviewed footage.
 Use real-model acceptance checks as well as deterministic validation tests.
 
+Use constrained structured generation for Studio planning and section review,
+while retaining independent editorial validation.
+
+**Why:** The self-hosted model returned multiple JSON values despite a
+"JSON only" prompt. Object-mode generation fixed syntax but still selected
+overlong passages. Restricting section answers to admissible cue-label pairs
+prevents these known contract errors without relaxing the editorial checks.
+
+**How to apply:** Keep ordinary prose calls unconstrained. Derive review-label
+choices from the exact supplied cue snapshot, respecting sentence boundaries,
+chronology, maximum duration and excluded promotional ranges. Fail explicitly
+on truncated output or unsupported constrained generation; do not salvage a
+partial response, silently downgrade, or save a changed cut after validation fails.
+
 Treat personal testimonials inside promotional breaks as promotional footage,
 not automatically as the emotional hook the editor requested.
 

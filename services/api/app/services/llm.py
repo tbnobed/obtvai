@@ -109,13 +109,15 @@ def _generate(
     max_new_tokens: int = 512,
     history: list[dict] | None = None,
     system: str | None = None,
+    response_format: dict | None = None,
 ) -> str:
     global _active, _last_used
     with _llm_lock:
         _active += 1
     try:
         return _generate_inner(
-            prompt, max_new_tokens=max_new_tokens, history=history, system=system
+            prompt, max_new_tokens=max_new_tokens, history=history, system=system,
+            response_format=response_format,
         )
     finally:
         with _llm_lock:
@@ -128,6 +130,7 @@ def _generate_inner(
     max_new_tokens: int = 512,
     history: list[dict] | None = None,
     system: str | None = None,
+    response_format: dict | None = None,
 ) -> str:
     messages = [{"role": "system", "content": system or _DEFAULT_SYSTEM}]
     for m in history or []:
@@ -138,7 +141,9 @@ def _generate_inner(
     if remote_enabled():
         # Remote inference (LLM_BASE_URL, e.g. vLLM on the DGX Spark): the
         # local model is never loaded, keeping the media GPUs free.
-        return remote_chat(messages, max_new_tokens=max_new_tokens)
+        return remote_chat(messages, max_new_tokens=max_new_tokens, response_format=response_format)
+    if response_format is not None:
+        raise RuntimeError("Structured Studio generation requires a configured JSON-capable LLM endpoint")
     import torch
     tokenizer, model = _load_pipeline()
     # enable_thinking=False: Qwen3 hybrid-reasoning models default to emitting
@@ -167,8 +172,10 @@ async def generate_response(
     history: list[dict] | None = None,
     system: str | None = None,
     max_new_tokens: int = 512,
+    response_format: dict | None = None,
 ) -> str:
     loop = asyncio.get_event_loop()
     return await loop.run_in_executor(
-        None, lambda: _generate(prompt, max_new_tokens=max_new_tokens, history=history, system=system)
+        None, lambda: _generate(prompt, max_new_tokens=max_new_tokens, history=history, system=system,
+                               response_format=response_format)
     )

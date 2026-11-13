@@ -816,10 +816,15 @@ def _overlaps_existing(c: dict, existing: list[dict]) -> bool:
 
 async def _run_turn(project_id: str, assistant_id: str, user_text: str) -> None:
     from ..services.llm import generate_response
+    async def generate_structured(*args, **kwargs):
+        # Every Studio planning/review/selection call consumes one JSON object.
+        # Keep this scoped to Studio; normal assistant prose remains unconstrained.
+        kwargs.setdefault("response_format", {"type": "json_object"})
+        return await generate_response(*args, **kwargs)
     lock = _turn_locks.setdefault(project_id, asyncio.Lock())
     async with lock:
         try:
-            await _run_turn_inner(project_id, assistant_id, user_text, generate_response)
+            await _run_turn_inner(project_id, assistant_id, user_text, generate_structured)
         except Exception:
             logger.exception("Chat turn failed for project %s", project_id)
             async with AsyncSessionLocal() as db:
@@ -1424,7 +1429,7 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
         candidates.extend(vis_cands[: _MAX_CANDIDATES - len(candidates)])
 
         # ---- SELECT
-        from ..services.editorial_review import enrich_clips, verify_cut
+        from ..services.editorial_review import enrich_clips, verify_cut, object_response_format
         from ..services.editorial_spoken import fit_spoken_cut, runtime_tolerance, require_distinct
         await review_progress("Selecting the story sequence from reviewed moments. Existing draft is unchanged.")
         # Current clips and supporting visuals get real dialogue and scene
@@ -1476,6 +1481,13 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
                 sel_raw = await generate_response(
                     select_prompt + correction, system=_SELECT_SYSTEM,
                     max_new_tokens=6000 if target is not None and target >= 900 else 2400,
+                    response_format=object_response_format("editorial_cut", {"cut": {
+                        "type": "array", "maxItems": len(kept) + len(candidates),
+                        "items": {"type": "string", "enum": (
+                            [f"C{i}" for i in range(1, min(len(kept), _MAX_CUT_LINES) + 1)] +
+                            [f"S{i}" for i in range(1, len(candidates) + 1)]
+                        )} if kept or candidates else {"type": "string"},
+                    }}),
                 )
                 sel = _extract_json(sel_raw)
                 if not isinstance(sel, dict) or not isinstance(sel.get("cut"), list):

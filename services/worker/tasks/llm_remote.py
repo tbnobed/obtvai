@@ -13,6 +13,7 @@ This file is intentionally duplicated in services/api/app/services/ and
 services/worker/tasks/ (separate Docker build contexts) — keep both identical.
 """
 import os
+import json
 import re
 import threading
 
@@ -47,7 +48,8 @@ def _resolve_model(client) -> str:
         return _model_cache
 
 
-def remote_chat(messages: list[dict], max_new_tokens: int = 512) -> str:
+def remote_chat(messages: list[dict], max_new_tokens: int = 512,
+                response_format: dict | None = None) -> str:
     """Send a chat completion to the remote server; returns the text answer."""
     import httpx
 
@@ -62,6 +64,8 @@ def remote_chat(messages: list[dict], max_new_tokens: int = 512) -> str:
                 "max_tokens": max_new_tokens,
                 "temperature": 0,
             }
+            if response_format is not None:
+                payload["response_format"] = response_format
             lname = model.lower()
             if "qwen" in lname:
                 # vLLM extension: Qwen3 hybrid-reasoning models default to
@@ -81,4 +85,14 @@ def remote_chat(messages: list[dict], max_new_tokens: int = 512) -> str:
     content = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
     # Belt and braces: strip reasoning blocks if the server emitted them anyway.
     content = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL)
+    if response_format is not None:
+        choice = (data.get("choices") or [{}])[0]
+        if choice.get("finish_reason") == "length":
+            raise RuntimeError("Structured LLM output was truncated; existing draft must be preserved")
+        try:
+            parsed = json.loads(content)
+        except (TypeError, ValueError) as error:
+            raise RuntimeError("LLM did not return the requested JSON object") from error
+        if not isinstance(parsed, dict):
+            raise RuntimeError("LLM did not return the requested JSON object")
     return content.strip()
