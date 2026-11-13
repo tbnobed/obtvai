@@ -485,7 +485,11 @@ def _speaker_genders(db, media_id: str, workdir: str) -> dict:
 
 def _synthesize_stock(tts, text_value: str, language: str, speaker_name: str, workdir: str):
     out = os.path.join(workdir, "xtts_stock_seg.wav")
-    tts.tts_to_file(text=text_value, language=language, speaker=speaker_name, file_path=out)
+    # Rows have already been bounded and grouped into spoken phrases. The TTS
+    # wrapper otherwise synthesizes each sentence separately and inserts 10,000
+    # zero samples after EACH sentence, creating artificial timing pressure.
+    tts.tts_to_file(text=text_value, language=language, speaker=speaker_name,
+                    file_path=out, split_sentences=False)
     return _read_wav(out)
 
 
@@ -686,13 +690,14 @@ def _fit_or_regenerate(clip, fit, regenerate, reject, save):
     return result
 
 
-def _duration_adapt_text(source, translated, language, seconds, feedback=None):
+def _duration_adapt_text(source, translated, language, seconds, feedback=None, word_budget=None):
     """Request a concise, meaning-preserving dub line; never truncate words."""
     from tasks.llm_remote import remote_chat
     from tasks.translate import _parse_llm_json
     request = {
         "source": source, "translation": translated, "language": language,
         "available_seconds": round(seconds, 2),
+        "maximum_spoken_words": max(1, int(word_budget if word_budget is not None else seconds * 2.3)),
         "previous_review_to_correct": feedback,
     }
     raw = remote_chat([
@@ -700,6 +705,7 @@ def _duration_adapt_text(source, translated, language, seconds, feedback=None):
             "You adapt translations for naturally paced dubbing. Return JSON "
             '{"text":"...", "meaning_preserved":true}. Use concise idiomatic wording '
             "that can be spoken naturally within the time budget. Preserve every "
+            "Stay within maximum_spoken_words; do not merely paraphrase to the same length. "
             "fact, name, number, negation, qualification and intent of the SOURCE. "
             "Use spoken-language equivalents, not literal translations. Discourse "
             "fillers, redundant greetings, and rhetorical padding may be compressed "
@@ -708,7 +714,7 @@ def _duration_adapt_text(source, translated, language, seconds, feedback=None):
             '{"text":null,"meaning_preserved":false}. No commentary.'
         )},
         {"role": "user", "content": json.dumps(request, ensure_ascii=False)},
-    ], max_new_tokens=4096)
+    ], max_new_tokens=4096, response_format={"type": "json_object"})
     try:
         data = _parse_llm_json(raw)
     except (ValueError, TypeError) as error:
@@ -728,14 +734,17 @@ def _duration_adapt_text(source, translated, language, seconds, feedback=None):
         )},
         {"role": "user", "content": json.dumps(
             {"source": source, "proposed": adapted, "language": language}, ensure_ascii=False)},
-    ], max_new_tokens=4096)
+    ], max_new_tokens=4096, response_format={"type": "json_object"})
     try:
         verdict = _parse_llm_json(verdict_raw)
     except (ValueError, TypeError) as error:
         raise RuntimeError("Duration adaptation meaning check returned no valid result; retrying") from error
     if not isinstance(verdict, dict) or verdict.get("equivalent") is not True:
         issues = verdict.get("issues", "preserve all source facts") if isinstance(verdict, dict) else "invalid review"
-        raise RuntimeError(f"Needs timing review: concise translation failed meaning check: {str(issues)[:1500]}")
+        raise RuntimeError(
+            f"Needs timing review: concise translation failed meaning check: {str(issues)[:1500]}. "
+            f"Rejected wording: {json.dumps(adapted, ensure_ascii=False)}"
+        )
     return adapted.strip()
 
 
@@ -917,7 +926,7 @@ def generate_dub(self, media_id: str, job_id: str, target_language: str, use_clo
 
                 def _seg_cache_path(tag: str) -> str:
                     key = hashlib.md5(
-                        f"natural-pacing|{seg_text}|{tag}|{speaker}|{target}|{sample_rate}|{voice_fp}".encode()
+                        f"natural-phrase-v2|{seg_text}|{tag}|{speaker}|{target}|{sample_rate}|{voice_fp}".encode()
                     ).hexdigest()[:16]
                     return os.path.join(cache_dir, f"{i}_{key}.npy")
 
@@ -1097,16 +1106,33 @@ def generate_dub(self, media_id: str, job_id: str, target_language: str, use_clo
                     )
                     original_text = seg_text
                     adaptation_feedback = None
+                    measured_original = _trim_dub_silence(clip, sample_rate).size / sample_rate
+                    # The selected voice's measured rate is a better initial
+                    # estimate than an arbitrarily restrictive words/second
+                    # constant. Actual synthesis still has to pass fitting.
+                    measured_rate = len(original_text.split()) / max(.1, measured_original)
+                    word_budget = max(1, int(budget * min(3.0, measured_rate) * .95))
                     for adaptation_attempt in range(3):
                         try:
                             seg_text = _duration_adapt_text(
-                                source, original_text, target, max(.1, budget), adaptation_feedback
+                                source, original_text, target, max(.1, budget), adaptation_feedback,
+                                word_budget=word_budget,
                             )
                             fresh = regenerate()
+                            # Calibrate the next attempt to the actual voice,
+                            # not a generic reading-rate assumption.
+                            measured_seconds = _trim_dub_silence(fresh, sample_rate).size / sample_rate
+                            if measured_seconds > budget:
+                                word_budget = max(1, min(word_budget, int(
+                                    len(seg_text.split()) * budget / measured_seconds * .95
+                                )))
                             clip, offset, refitted = fit(fresh)
                             break
                         except RuntimeError as error:
-                            adaptation_feedback = str(error)
+                            adaptation_feedback = {
+                                "rejected_wording": seg_text,
+                                "issue": str(error),
+                            }
                             seg_text = original_text
                             if adaptation_attempt == 2:
                                 raise RuntimeError(

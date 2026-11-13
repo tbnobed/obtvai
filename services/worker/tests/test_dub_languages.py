@@ -66,6 +66,11 @@ def _source_set(path: Path, name: str) -> set[str]:
                    for target in node.targets):
             continue
         value_node = node.value
+        # The API deliberately aliases dubbing to the translation menu.
+        if isinstance(value_node, ast.Name):
+            if value_node.id == name:
+                raise AssertionError(f"Self-referencing language set: {name}")
+            return _source_set(path, value_node.id)
         # chatterbox_v3 wraps its literal in frozenset(...).
         if (
             isinstance(value_node, ast.Call)

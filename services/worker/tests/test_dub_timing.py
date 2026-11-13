@@ -23,7 +23,7 @@ def load_timing():
     path = Path(__file__).resolve().parents[1] / "tasks" / "dub.py"
     tree = ast.parse(path.read_text())
     nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef)
-             and n.name in {"_fit_dub_clip", "_atempo", "_spoken_dub_rows", "_fit_or_regenerate", "_duration_adapt_text", "_group_dub_rows", "_plan_dub_room"}]
+             and n.name in {"_fit_dub_clip", "_atempo", "_spoken_dub_rows", "_fit_or_regenerate", "_duration_adapt_text", "_group_dub_rows", "_plan_dub_room", "_synthesize_stock"}]
     module = types.ModuleType("timing")
     constants = [n for n in tree.body if isinstance(n, ast.Assign)
                  and any(isinstance(t, ast.Name) and t.id in
@@ -76,6 +76,13 @@ class DubTimingTests(unittest.TestCase):
         self.assertEqual((clip.size, offset, forced), (1000, 0, False))
         self.mod._atempo.assert_not_called()
 
+    def test_stock_phrase_does_not_add_wrapper_sentence_pauses(self):
+        tts = Mock()
+        self.mod._read_wav = Mock(return_value=(Clip(100), 24000))
+        self.mod._synthesize_stock(tts, "First sentence. Second sentence.", "es", "voice", "/tmp")
+        self.assertFalse(tts.tts_to_file.call_args.kwargs["split_sentences"])
+        self.assertEqual(tts.tts_to_file.call_args.kwargs["text"], "First sentence. Second sentence.")
+
     def adapt(self, responses):
         remote = types.ModuleType("tasks.llm_remote")
         remote.remote_chat = Mock(side_effect=responses)
@@ -92,6 +99,32 @@ class DubTimingTests(unittest.TestCase):
         ]), "Hola a todos")
         with self.assertRaisesRegex(RuntimeError, "meaning check"):
             self.adapt(['{"text":"Hola","meaning_preserved":true}', '{"equivalent":false}'])
+
+    def test_adaptation_gets_concrete_budget_and_rejected_wording(self):
+        remote = types.ModuleType("tasks.llm_remote")
+        remote.remote_chat = Mock(side_effect=[
+            '{"text":"Hola a todos","meaning_preserved":true}', '{"equivalent":true}',
+        ])
+        translate = types.ModuleType("tasks.translate")
+        translate._parse_llm_json = json.loads
+        feedback = {"rejected_wording": "Hola a todos ustedes", "issue": "Too long"}
+        with unittest.mock.patch.dict(sys.modules, {
+            "tasks.llm_remote": remote, "tasks.translate": translate,
+        }):
+            self.mod._duration_adapt_text(
+                "Hello everyone", "Hola a todos ustedes", "es", 2, feedback, word_budget=3)
+        request = json.loads(remote.remote_chat.call_args_list[0].args[0][-1]["content"])
+        self.assertEqual(request["maximum_spoken_words"], 3)
+        self.assertEqual(request["previous_review_to_correct"], feedback)
+        for call in remote.remote_chat.call_args_list:
+            self.assertEqual(call.kwargs["response_format"], {"type": "json_object"})
+
+    def test_failed_meaning_review_reports_the_actual_rejected_draft(self):
+        with self.assertRaisesRegex(RuntimeError, 'Rejected wording: "Hola"'):
+            self.adapt([
+                '{"text":"Hola","meaning_preserved":true}',
+                '{"equivalent":false,"issues":"Missing everyone"}',
+            ])
 
     def test_impossible_or_malformed_adaptation_is_rejected(self):
         for reply in ('null', '[]', '{"text":null,"meaning_preserved":false}'):
