@@ -1,23 +1,33 @@
 ---
-name: Planned Dell main host
-description: User's intended replacement application host.
+name: Dell and GPU server topology
+description: User's deployment topology and reserved hardware roles.
 ---
 
 The user is setting up a Dell server with 72 cores to be the main host of this application.
 
 The user initially proposed two WD Red 4-TB drives, then clarified that they have two WD Blue 4-TB drives. Exact drive models and chassis compatibility are not yet confirmed.
 
-The user now plans to migrate the entire application to the Dell for the UI and users, with one custom GPU server containing one H100 and two RTX PRO 4500 Blackwell GPUs. The two servers will connect through a 100-Gb DAC. The DGX and other existing servers will not be used in the new deployment. This supersedes the earlier proposal for three RTX PRO 4500 GPUs; completed cutover is not confirmed.
+The deployment topology is the Dell for the UI and users, with one custom GPU server containing one H100 and two RTX PRO 4500 Blackwell GPUs, connected through a 100-Gb DAC. The DGX remains retired. This supersedes the earlier proposal for three RTX PRO 4500 GPUs.
 
-**Why:** The user explicitly specified this replacement topology and retirement of the other servers.
+**Why:** The user explicitly specified this replacement topology, retirement of the other servers, and completing the migration.
+
+**How to apply:** Keep application/data ownership on the Dell and interactive GPU workloads on the custom GPU host. The old primary has the explicit ingestion-only exception below; do not restore other retired compute dependencies as a fallback.
+
+The user said: "Old server should just ingest media".
+
+**Why:** The user explicitly reassigned the old primary to ingestion after moving application and data ownership to Dell.
+
+**How to apply:** The old primary may run dedicated ingestion CPU/GPU workers against Dell's authoritative services and shared media. Do not restart its former application, database, broker, index, scheduler or interactive workers. Removing the temporary public relay after the NPM handoff does not authorize shutting down this ingestion server.
+
+The public reverse proxy is an NPM server managed by the user.
+
+**Why:** The user identified NPM and said they can update it.
+
+**How to apply:** Distinguish moving application/data ownership from changing the public proxy upstream; do not assume access to the user's NPM configuration.
 
 The user chose mirrored database drives (RAID 1) for the Dell after discussing two 3.84-TB Samsung PM1643a SAS SSDs. This is a storage decision, not confirmation that the drives were purchased or the array created.
 
 **Why:** The user explicitly accepted mirroring after discussing capacity, drive-failure downtime, and the separate need for backups.
-
-**Why:** The user explicitly stated this intended hardware role.
-
-**How to apply:** Treat it as a planned migration, not an already completed cutover. Confirm storage capacity, hardware health, and migration readiness before moving production.
 
 The user installed a Tesla T4 in the Dell for possible text-to-speech use later.
 

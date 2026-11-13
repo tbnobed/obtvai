@@ -68,6 +68,6 @@
 - [Source availability](source-availability.md) — Ready analysis does not imply readable media; preserve editorial work and never silently substitute revisions.
 - [Browser test isolation](browser-test-isolation.md) — fresh browser sessions retain preview API state; own fixtures and account for transient overlays.
 - [Translation language policy](translation-language-policy.md) — Original is not English; support English targets and automatic source-language detection.
-- [Planned Dell main host](main-host-hardware.md) — user is preparing a 72-core Dell as the application's main host; cutover is not yet confirmed.
+- [Dell and GPU topology](main-host-hardware.md) — Dell owns UI/users; H100/RTX host handles interactive compute; old primary is ingestion-only; public NPM is user-managed.
 - [Replacement GPU assignment](replacement-gpu-assignment.md) — bind services by GPU UUID; host and container numeric device ordering can differ.
 - [Isolated restore rehearsals](isolated-restore-rehearsals.md) — isolate copied jobs/mail, use internal-network helpers, and preserve Qdrant open-file limits.
