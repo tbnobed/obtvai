@@ -32,3 +32,9 @@ Carry over safe production media-mode flags before certifying playback, not just
 **Why:** With the archive-mode flag omitted, the restored application selected ordinary file playback even for archive proxies. Those successful file tests did not exercise production HLS or split audio handling.
 
 **How to apply:** Explicitly whitelist the source playback mode/root settings, then verify the negotiated mode and audio/video streams in generated segments. Keep API startup gated on verified read-only mounts so a reboot cannot bind empty mountpoint directories.
+
+Treat worker success as insufficient evidence that a rendered video has sound.
+
+**Why:** An hour-long Curator render completed successfully but contained only video because its audio was stored in separate sidecars. Playback's split-audio support did not extend automatically to standalone rendering.
+
+**How to apply:** Qualify actual standalone outputs with audio/video stream checks, duration comparison and full decoding. Test a real split-audio archive source, exact sidecar identity and synchronized seeking; keep missing audio an explicit failure.

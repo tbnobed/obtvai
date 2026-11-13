@@ -7,6 +7,7 @@ from datetime import datetime
 from app import celery_app
 from db import get_session
 from tasks.proxy import _run_ffmpeg_with_progress, _ENCODERS
+from tasks.render_source import render_source_args
 from config import RENDERS_DIR
 
 
@@ -120,10 +121,11 @@ def render_clip(self, render_id: str):
             _update_render(db, render_id, progress=float(pct))
 
         rc, tail = -1, ""
+        source_args, stream_args = render_source_args(src, start)
         for label, codec_args in _ENCODERS:
             cmd = [
                 "ffmpeg", "-y",
-                "-ss", f"{start:.3f}", "-i", src, "-t", f"{clip_dur:.3f}",
+                *source_args, "-t", f"{clip_dur:.3f}", *stream_args,
                 *codec_args,
                 "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
                 "-vf", ",".join(filters),
