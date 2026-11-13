@@ -26,3 +26,9 @@ A failed Qdrant snapshot recovery can leave a collection definition without its 
 **Why:** The open-file-limit failure left a partial test collection; fixing the limit and restarting alone then failed with "No shard found."
 
 **How to apply:** Preserve the failed rehearsal storage for diagnosis and restore verified snapshots into a fresh isolated directory. Never apply this replacement approach to authoritative production storage without a separate recovery plan.
+
+Carry over safe production media-mode flags before certifying playback, not just media paths and mounts.
+
+**Why:** With the archive-mode flag omitted, the restored application selected ordinary file playback even for archive proxies. Those successful file tests did not exercise production HLS or split audio handling.
+
+**How to apply:** Explicitly whitelist the source playback mode/root settings, then verify the negotiated mode and audio/video streams in generated segments. Keep API startup gated on verified read-only mounts so a reboot cannot bind empty mountpoint directories.
