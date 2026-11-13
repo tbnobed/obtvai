@@ -9,14 +9,15 @@ is unchanged: `https://ai.obtv.io`.
   inference dispatcher, catalog runner, watcher and archive-memory consumer.
 - **GPU server:** self-hosted H100 inference and two RTX PRO 4500 Blackwell
   processing workers, connected to Dell over the dedicated DAC.
-- **Old primary:** dedicated ingestion CPU and two GPU workers, plus temporary
-  HTTP forwarding. Its former application, database, broker, index and general
+- **Old primary:** dedicated ingestion CPU and two GPU workers only.
+  Its former application, database, broker, index and general
   processing containers remain stopped. Ingestion uses Dell's authoritative
   services, dedicated queues and shared media over DAC. Original data and
   backups are retained; they are no longer authoritative.
-- **Public Nginx Proxy Manager:** user-managed; its upstream has not yet been
-  changed. Keep the temporary forwarding service until the direct route is
-  verified. The old primary remains in service for ingestion afterward.
+- **Public Nginx Proxy Manager:** user-managed and now points directly to Dell.
+  A uniquely tagged public request appeared in Dell's access log and not the
+  old relay's log. The old relay was stopped with automatic restart disabled;
+  public API health remained good. The old primary stays on for ingestion.
 
 ## Final Nginx Proxy Manager change
 
@@ -66,6 +67,25 @@ Old ingestion host:
 - No embedded beat, catalog runner, watcher, local database, broker or index.
 - The Dell CPU consumer uses only `cpu`; interactive GPU consumers remain on
   the new GPU host's `gpu,gpu-interactive` queues.
+- The catalog runner uses `obtv-catalog:production-2026`, which preserves the
+  original role-specific scope code and audited CSV. Merely setting the scope
+  environment variable on the generic API image does not enforce the scope.
+
+## Post-NPM ingestion verification
+
+The previous remote-model failure pause was acknowledged after successful real
+generation probes. The migrated catalog image was corrected to preserve its
+2026-only scope, then production services were restarted once. Intake resumed
+with the existing oldest-first scope and two-asset in-flight limit.
+
+Two real assets, `HD-MNTG2606` and `HD-PMC0657R`, entered processing. Proxy/audio
+preparation succeeded, and the old host was observed executing transcription
+and scene detection. The catalog heartbeat was fresh, its pause was cleared,
+and the latest admission had no errors. Both assets were still processing at
+verification; this is not a claim that their complete analysis had finished.
+
+The only running containers on the old host are its three ingestion workers.
+Public API health passed after the old relay was stopped.
 
 Runtime configuration files contain credentials and must remain root-only.
 Do not paste or publish their contents.

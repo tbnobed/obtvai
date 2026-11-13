@@ -71,3 +71,4 @@
 - [Dell and GPU topology](main-host-hardware.md) — Dell owns UI/users; H100/RTX host handles interactive compute; old primary is ingestion-only; public NPM is user-managed.
 - [Replacement GPU assignment](replacement-gpu-assignment.md) — bind services by GPU UUID; host and container numeric device ordering can differ.
 - [Isolated restore rehearsals](isolated-restore-rehearsals.md) — isolate copied jobs/mail, use internal-network helpers, and preserve Qdrant open-file limits.
+- [Migration runtime overlays](migration-runtime-overlays.md) — preserve role-specific code and scope manifests; copied environment settings alone can silently lose intake restrictions.
