@@ -54,11 +54,23 @@ class StructuredTransportTests(unittest.TestCase):
                 llm._generate_inner("test", response_format={"type": "json_object"})
 
     def test_studio_requests_json_for_its_injected_generator(self):
+        from contextlib import asynccontextmanager
+        from app.services import studio_lifecycle
+        from types import SimpleNamespace
+        @asynccontextmanager
+        async def owned(_):
+            yield True
+        @asynccontextmanager
+        async def session():
+            yield SimpleNamespace(execute=AsyncMock(return_value=SimpleNamespace(
+                scalar_one_or_none=lambda: "running")))
         generate = AsyncMock(return_value="{}")
         async def turn(project, assistant, text, structured):
             await structured("evidence", system="Review", max_new_tokens=1200)
         with patch.object(llm, "generate_response", generate), \
              patch.object(project_chat, "_run_turn_inner", turn), \
+             patch.object(studio_lifecycle, "own_turn", owned), \
+             patch.object(project_chat, "AsyncSessionLocal", session), \
              patch.object(project_chat, "_turn_locks", {}):
             asyncio.run(project_chat._run_turn("project", "assistant", "make a cut"))
         self.assertEqual(generate.call_args.kwargs["response_format"], {"type": "json_object"})

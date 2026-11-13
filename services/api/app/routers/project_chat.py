@@ -472,8 +472,16 @@ async def _latest_revision(db: AsyncSession, project_id: str) -> ProjectCutRevis
 
 async def _save_revision(
     db: AsyncSession, project_id: str, clips: list[dict],
-    summary: str | None, source: str,
+    summary: str | None, source: str, *, assistant_id: str | None = None,
 ) -> ProjectCutRevision:
+    if assistant_id:
+        state = (await db.execute(
+            select(ProjectChatMessage.status)
+            .where(ProjectChatMessage.id == assistant_id)
+            .with_for_update()
+        )).scalar_one_or_none()
+        if state != "running":
+            raise ValueError("This Studio review is no longer active; no draft was saved")
     latest = await _latest_revision(db, project_id)
     rev = ProjectCutRevision(
         id=str(uuid.uuid4()),
@@ -816,26 +824,42 @@ def _overlaps_existing(c: dict, existing: list[dict]) -> bool:
 
 async def _run_turn(project_id: str, assistant_id: str, user_text: str) -> None:
     from ..services.llm import generate_response
+    from ..services.studio_lifecycle import (
+        own_turn, fail_turn, TURN_TIMEOUT_SECONDS, TIMED_OUT, INTERRUPTED,
+    )
     async def generate_structured(*args, **kwargs):
         # Every Studio planning/review/selection call consumes one JSON object.
         # Keep this scoped to Studio; normal assistant prose remains unconstrained.
         kwargs.setdefault("response_format", {"type": "json_object"})
         return await generate_response(*args, **kwargs)
-    lock = _turn_locks.setdefault(project_id, asyncio.Lock())
-    async with lock:
-        try:
+    async def work():
+        async with _turn_locks.setdefault(project_id, asyncio.Lock()):
             await _run_turn_inner(project_id, assistant_id, user_text, generate_structured)
-        except Exception:
-            logger.exception("Chat turn failed for project %s", project_id)
+    try:
+        async with own_turn(assistant_id) as acquired:
+            if not acquired:
+                return
             async with AsyncSessionLocal() as db:
-                msg = (await db.execute(
-                    select(ProjectChatMessage).where(ProjectChatMessage.id == assistant_id)
+                state = (await db.execute(
+                    select(ProjectChatMessage.status).where(ProjectChatMessage.id == assistant_id)
                 )).scalar_one_or_none()
-                if msg is not None:
-                    msg.status = "error"
-                    msg.content = "Something went wrong while working on that — try again."
-                    db.add(msg)
-                    await db.commit()
+                if state != "running":
+                    return
+            try:
+                await asyncio.wait_for(work(), timeout=TURN_TIMEOUT_SECONDS)
+            except asyncio.TimeoutError:
+                await fail_turn(assistant_id, TIMED_OUT)
+            except asyncio.CancelledError:
+                await asyncio.shield(fail_turn(assistant_id, INTERRUPTED))
+                raise
+            except Exception:
+                logger.exception("Chat turn failed for project %s", project_id)
+                await fail_turn(assistant_id, "Something went wrong while working on that — try again.")
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception("Studio ownership failed for project %s", project_id)
+        await fail_turn(assistant_id, INTERRUPTED)
 
 
 async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, generate_response) -> None:
@@ -1291,7 +1315,7 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
                 await _lock_project_writes(db, project_id)
                 rev = await _save_revision(db, project_id, [
                     {k: v for k, v in c.items() if k != "_dur"} for c in new_cut
-                ], reply, "assistant")
+                ], reply, "assistant", assistant_id=assistant_id)
                 await db.flush()
                 await _finish(db, assistant_id, reply, rev.version)
                 return
@@ -1330,7 +1354,8 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
                     f"skipped.\n\n({len(new_cut)} clips · {_fmt_tc(total_s)})"
                 )
                 await _lock_project_writes(db, project_id)
-                rev = await _save_revision(db, project_id, _sanitize_clips(new_cut), reply, "assistant")
+                rev = await _save_revision(db, project_id, _sanitize_clips(new_cut), reply, "assistant",
+                                           assistant_id=assistant_id)
                 await db.flush()
                 await _finish(db, assistant_id, reply, rev.version)
                 return
@@ -1609,7 +1634,7 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
             return
         rev = await _save_revision(db, project_id, [
             {k: v for k, v in c.items() if not k.startswith("_")} for c in new_cut
-        ], reply, "assistant")
+        ], reply, "assistant", assistant_id=assistant_id)
         await db.flush()
         await _finish(db, assistant_id, reply, rev.version)
 
@@ -1653,9 +1678,10 @@ def _apply_selection(order: list | None, kept: list[dict], candidates: list[dict
 async def _finish(db: AsyncSession, assistant_id: str, content: str, cut_version: int | None) -> None:
     msg = (await db.execute(
         select(ProjectChatMessage).where(ProjectChatMessage.id == assistant_id)
+        .with_for_update()
     )).scalar_one_or_none()
-    if msg is None:
-        return
+    if msg is None or msg.status != "running":
+        raise ValueError("This Studio review is no longer active; no draft was saved")
     msg.content = content
     msg.status = "ready"
     msg.cut_version = cut_version
@@ -1667,6 +1693,8 @@ async def _finish(db: AsyncSession, assistant_id: str, content: str, cut_version
 
 @router.get("", response_model=list[ProjectChatMessageOut])
 async def list_messages(project_id: str, db: AsyncSession = Depends(get_db)):
+    from ..services.studio_lifecycle import recover_orphaned_turns
+    await recover_orphaned_turns(db, project_id)
     rows = (await db.execute(
         select(ProjectChatMessage)
         .where(ProjectChatMessage.project_id == project_id)
@@ -1679,6 +1707,8 @@ async def list_messages(project_id: str, db: AsyncSession = Depends(get_db)):
 @router.post("/messages", response_model=list[ProjectChatMessageOut], status_code=202)
 async def post_message(project_id: str, body: ProjectChatMessageIn, db: AsyncSession = Depends(get_db)):
     await _require_project(db, project_id)
+    from ..services.studio_lifecycle import recover_orphaned_turns
+    await recover_orphaned_turns(db, project_id)
     # Lock before the running-check so two concurrent posts can't both pass
     # it and start duplicate assistant turns.
     await _lock_project_writes(db, project_id)
