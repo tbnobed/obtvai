@@ -44,3 +44,9 @@ Match replacement-host network roles by permanent MAC address rather than PCI-de
 **Why:** Moving Dell cards to different slots changed names and silently detached its DAC and routing settings. Datacenter cabling also swapped which port carried the external network.
 
 **How to apply:** Discover current leases, gateways and cable roles before changes; preserve external SSH routing and use rollback protection. Do not rerun older name-based provisioning scripts after hardware moves.
+
+Check real CIFS mount readiness before restarting production containers after a host reboot.
+
+**Why:** Docker attempted to start API/workers before archive bind-mount paths existed; restart policies did not bring those failed starts back automatically once storage mounted.
+
+**How to apply:** Verify the path resolves to the intended CIFS mount, not a local directory. Restore affected containers after storage is ready; treat persistent boot ordering as separate work rather than claiming a manual restart fixes it.
