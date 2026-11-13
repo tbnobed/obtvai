@@ -54,7 +54,11 @@ import type {
   DeleteSavedSearch200,
   DeskPage,
   DownloadTrainingDataset200,
+  DubPassageUpdate,
   DubRequest,
+  DubResumeInput,
+  DubReview,
+  DubReviewAction,
   EditorialMe,
   EditorialMeUpdate,
   EditorialRecentInput,
@@ -69,6 +73,7 @@ import type {
   GetCaptionsParams,
   GetCoAppearancesParams,
   GetCoMomentsParams,
+  GetDubReviewParams,
   GetEditorialScopeParams,
   GetEditorialStateParams,
   GetHighlightPreviewParams,
@@ -2991,6 +2996,359 @@ export const useCreateDub = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getCreateDubMutationOptions(options));
+    }
+
+export const getGetDubReviewUrl = (id: string,
+    params: GetDubReviewParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/media/${id}/dub/review?${stringifiedParams}` : `/api/media/${id}/dub/review`
+}
+
+export const getDubReview = async (id: string,
+    params: GetDubReviewParams, options?: RequestInit): Promise<DubReview> => {
+
+  return customFetch<DubReview>(getGetDubReviewUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetDubReviewQueryKey = (id: string,
+    params?: GetDubReviewParams,) => {
+    return [
+    `/api/media/${id}/dub/review`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetDubReviewQueryOptions = <TData = Awaited<ReturnType<typeof getDubReview>>, TError = ErrorType<unknown>>(id: string,
+    params: GetDubReviewParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDubReview>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetDubReviewQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDubReview>>> = ({ signal }) => getDubReview(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDubReview>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetDubReviewQueryResult = NonNullable<Awaited<ReturnType<typeof getDubReview>>>
+export type GetDubReviewQueryError = ErrorType<unknown>
+
+
+
+export function useGetDubReview<TData = Awaited<ReturnType<typeof getDubReview>>, TError = ErrorType<unknown>>(
+ id: string,
+    params: GetDubReviewParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDubReview>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetDubReviewQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateDubPassageUrl = (id: string,
+    key: string,) => {
+
+
+
+
+  return `/api/media/${id}/dub/review/${key}`
+}
+
+export const updateDubPassage = async (id: string,
+    key: string,
+    dubPassageUpdate: DubPassageUpdate, options?: RequestInit): Promise<DubReview> => {
+
+  return customFetch<DubReview>(getUpdateDubPassageUrl(id,key),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(dubPassageUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateDubPassageMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDubPassage>>, TError,{id: string;key: string;data: BodyType<DubPassageUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateDubPassage>>, TError,{id: string;key: string;data: BodyType<DubPassageUpdate>}, TContext> => {
+
+const mutationKey = ['updateDubPassage'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateDubPassage>>, {id: string;key: string;data: BodyType<DubPassageUpdate>}> = (props) => {
+          const {id,key,data} = props ?? {};
+
+          return  updateDubPassage(id,key,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateDubPassageMutationResult = NonNullable<Awaited<ReturnType<typeof updateDubPassage>>>
+    export type UpdateDubPassageMutationBody = BodyType<DubPassageUpdate>
+    export type UpdateDubPassageMutationError = ErrorType<unknown>
+
+    export const useUpdateDubPassage = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDubPassage>>, TError,{id: string;key: string;data: BodyType<DubPassageUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateDubPassage>>,
+        TError,
+        {id: string;key: string;data: BodyType<DubPassageUpdate>},
+        TContext
+      > => {
+      return useMutation(getUpdateDubPassageMutationOptions(options));
+    }
+
+export const getPreviewDubPassageUrl = (id: string,
+    key: string,) => {
+
+
+
+
+  return `/api/media/${id}/dub/review/${key}/preview`
+}
+
+export const previewDubPassage = async (id: string,
+    key: string,
+    dubReviewAction: DubReviewAction, options?: RequestInit): Promise<DubReview> => {
+
+  return customFetch<DubReview>(getPreviewDubPassageUrl(id,key),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(dubReviewAction)
+  }
+);}
+
+
+
+
+
+export const getPreviewDubPassageMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewDubPassage>>, TError,{id: string;key: string;data: BodyType<DubReviewAction>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewDubPassage>>, TError,{id: string;key: string;data: BodyType<DubReviewAction>}, TContext> => {
+
+const mutationKey = ['previewDubPassage'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewDubPassage>>, {id: string;key: string;data: BodyType<DubReviewAction>}> = (props) => {
+          const {id,key,data} = props ?? {};
+
+          return  previewDubPassage(id,key,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreviewDubPassageMutationResult = NonNullable<Awaited<ReturnType<typeof previewDubPassage>>>
+    export type PreviewDubPassageMutationBody = BodyType<DubReviewAction>
+    export type PreviewDubPassageMutationError = ErrorType<unknown>
+
+    export const usePreviewDubPassage = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewDubPassage>>, TError,{id: string;key: string;data: BodyType<DubReviewAction>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof previewDubPassage>>,
+        TError,
+        {id: string;key: string;data: BodyType<DubReviewAction>},
+        TContext
+      > => {
+      return useMutation(getPreviewDubPassageMutationOptions(options));
+    }
+
+export const getApproveDubPassageUrl = (id: string,
+    key: string,) => {
+
+
+
+
+  return `/api/media/${id}/dub/review/${key}/approve`
+}
+
+export const approveDubPassage = async (id: string,
+    key: string,
+    dubReviewAction: DubReviewAction, options?: RequestInit): Promise<DubReview> => {
+
+  return customFetch<DubReview>(getApproveDubPassageUrl(id,key),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(dubReviewAction)
+  }
+);}
+
+
+
+
+
+export const getApproveDubPassageMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approveDubPassage>>, TError,{id: string;key: string;data: BodyType<DubReviewAction>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof approveDubPassage>>, TError,{id: string;key: string;data: BodyType<DubReviewAction>}, TContext> => {
+
+const mutationKey = ['approveDubPassage'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof approveDubPassage>>, {id: string;key: string;data: BodyType<DubReviewAction>}> = (props) => {
+          const {id,key,data} = props ?? {};
+
+          return  approveDubPassage(id,key,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApproveDubPassageMutationResult = NonNullable<Awaited<ReturnType<typeof approveDubPassage>>>
+    export type ApproveDubPassageMutationBody = BodyType<DubReviewAction>
+    export type ApproveDubPassageMutationError = ErrorType<unknown>
+
+    export const useApproveDubPassage = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approveDubPassage>>, TError,{id: string;key: string;data: BodyType<DubReviewAction>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof approveDubPassage>>,
+        TError,
+        {id: string;key: string;data: BodyType<DubReviewAction>},
+        TContext
+      > => {
+      return useMutation(getApproveDubPassageMutationOptions(options));
+    }
+
+export const getResumeDubReviewUrl = (id: string,) => {
+
+
+
+
+  return `/api/media/${id}/dub/review/resume`
+}
+
+export const resumeDubReview = async (id: string,
+    dubResumeInput: DubResumeInput, options?: RequestInit): Promise<DubReview> => {
+
+  return customFetch<DubReview>(getResumeDubReviewUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(dubResumeInput)
+  }
+);}
+
+
+
+
+
+export const getResumeDubReviewMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resumeDubReview>>, TError,{id: string;data: BodyType<DubResumeInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof resumeDubReview>>, TError,{id: string;data: BodyType<DubResumeInput>}, TContext> => {
+
+const mutationKey = ['resumeDubReview'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resumeDubReview>>, {id: string;data: BodyType<DubResumeInput>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  resumeDubReview(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResumeDubReviewMutationResult = NonNullable<Awaited<ReturnType<typeof resumeDubReview>>>
+    export type ResumeDubReviewMutationBody = BodyType<DubResumeInput>
+    export type ResumeDubReviewMutationError = ErrorType<unknown>
+
+    export const useResumeDubReview = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resumeDubReview>>, TError,{id: string;data: BodyType<DubResumeInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof resumeDubReview>>,
+        TError,
+        {id: string;data: BodyType<DubResumeInput>},
+        TContext
+      > => {
+      return useMutation(getResumeDubReviewMutationOptions(options));
     }
 
 export const getStreamDubUrl = (id: string,

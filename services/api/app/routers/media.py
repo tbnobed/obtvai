@@ -2444,6 +2444,13 @@ async def create_dub(id: str, body: DubRequest, db: AsyncSession = Depends(get_d
             detail=f"Transcript not translated to '{target}' yet — run translation first",
         )
 
+    paused = (await db.execute(select(ProcessingJob).where(
+        ProcessingJob.media_id == id, ProcessingJob.job_type == "dub",
+        ProcessingJob.status == "needs_review",
+        ProcessingJob.params["target_language"].astext == target,
+    ))).scalars().first()
+    if paused:
+        raise HTTPException(409, "Review the blocked dubbing passages before generating another dub")
     marker = f"Target language: {target}"
     active = (
         await db.execute(

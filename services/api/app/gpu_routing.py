@@ -4,6 +4,7 @@ import os
 INTERACTIVE_TASKS = frozenset({
     "tasks.translate.translate_transcript",
     "tasks.dub.generate_dub",
+    "tasks.dub_passages.preview",
     "tasks.voice.generate_speech",
     "tasks.voice.lipsync_video",
 })

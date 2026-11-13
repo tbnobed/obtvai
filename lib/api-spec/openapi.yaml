@@ -757,6 +757,91 @@ paths:
         "404":
           description: Media not found
 
+  /media/{id}/dub/review:
+    get:
+      operationId: getDubReview
+      tags: [media]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: language, in: query, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Latest dubbing passage review
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DubReview"}
+  /media/{id}/dub/review/{key}:
+    patch:
+      operationId: updateDubPassage
+      tags: [media]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: key, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DubPassageUpdate"}
+      responses:
+        "200":
+          description: Saved draft; older previews and approvals invalidated
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DubReview"}
+  /media/{id}/dub/review/{key}/preview:
+    post:
+      operationId: previewDubPassage
+      tags: [media]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: key, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DubReviewAction"}
+      responses:
+        "200":
+          description: Preview synthesis queued
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DubReview"}
+  /media/{id}/dub/review/{key}/approve:
+    post:
+      operationId: approveDubPassage
+      tags: [media]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: key, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DubReviewAction"}
+      responses:
+        "200":
+          description: Current successfully previewed revision approved
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DubReview"}
+  /media/{id}/dub/review/resume:
+    post:
+      operationId: resumeDubReview
+      tags: [media]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DubResumeInput"}
+      responses:
+        "200":
+          description: Approved dubbing resumed from synthesis cache
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DubReview"}
+
   /media/{id}/dub/{lang}/stream:
     get:
       operationId: streamDub
@@ -5150,6 +5235,55 @@ components:
         target_language:
           type: string
           description: "ISO code: es | fr | de | pt | it | nl | ru | ja | ko | zh | ar | hi"
+
+    DubResumeInput:
+      type: object
+      required: [job_id]
+      properties:
+        job_id: {type: string}
+    DubReviewAction:
+      type: object
+      required: [job_id, revision]
+      properties:
+        job_id: {type: string}
+        revision: {type: integer, minimum: 1}
+    DubPassageUpdate:
+      type: object
+      required: [job_id, revision, text, start, end]
+      properties:
+        job_id: {type: string}
+        revision: {type: integer, minimum: 1}
+        text: {type: string, minLength: 1, maxLength: 600}
+        start: {type: number, minimum: 0}
+        end: {type: number, minimum: 0}
+    DubPassage:
+      type: object
+      required: [key, state, source_text, original_text, text, start, end, min_start, max_end, revision]
+      properties:
+        key: {type: string}
+        state: {type: string}
+        source_text: {type: string}
+        original_text: {type: string}
+        text: {type: string}
+        start: {type: number}
+        end: {type: number}
+        min_start: {type: number}
+        max_end: {type: number}
+        revision: {type: integer}
+        error: {type: [string, "null"]}
+        preview_duration: {type: [number, "null"]}
+        preview_url: {type: [string, "null"]}
+    DubReview:
+      type: object
+      required: [job_id, status, language, passages, can_resume]
+      properties:
+        job_id: {type: [string, "null"]}
+        status: {type: string}
+        language: {type: string}
+        passages:
+          type: array
+          items: {$ref: "#/components/schemas/DubPassage"}
+        can_resume: {type: boolean}
 
     DubRequest:
       type: object

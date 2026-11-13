@@ -221,6 +221,59 @@ export interface TranslateRequest {
   target_language: string;
 }
 
+export interface DubResumeInput {
+  job_id: string;
+}
+
+export interface DubReviewAction {
+  job_id: string;
+  /** @minimum 1 */
+  revision: number;
+}
+
+export interface DubPassageUpdate {
+  job_id: string;
+  /** @minimum 1 */
+  revision: number;
+  /**
+     * @minLength 1
+     * @maxLength 600
+     */
+  text: string;
+  /** @minimum 0 */
+  start: number;
+  /** @minimum 0 */
+  end: number;
+}
+
+export interface DubPassage {
+  key: string;
+  state: string;
+  source_text: string;
+  original_text: string;
+  text: string;
+  start: number;
+  end: number;
+  min_start: number;
+  max_end: number;
+  revision: number;
+  /** @nullable */
+  error?: string | null;
+  /** @nullable */
+  preview_duration?: number | null;
+  /** @nullable */
+  preview_url?: string | null;
+}
+
+export interface DubReview {
+  /** @nullable */
+  job_id: string | null;
+  status: string;
+  language: string;
+  passages: DubPassage[];
+  can_resume: boolean;
+}
+
 export interface DubRequest {
   /** ISO code with MMS-TTS support: es | fr | de | pt | nl | ru | ko | ar | hi */
   target_language: string;
@@ -3757,6 +3810,10 @@ export const GetCaptionsFormat = {
   srt: 'srt',
   vtt: 'vtt',
 } as const;
+
+export type GetDubReviewParams = {
+language: string;
+};
 
 export type StreamDubParams = {
 /**

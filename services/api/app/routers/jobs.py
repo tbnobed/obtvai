@@ -204,6 +204,8 @@ async def retry_job(id: str, db: AsyncSession = Depends(get_db)):
     job, asset = row
     if job.status in ("running", "pending"):
         raise HTTPException(status_code=400, detail="Job is already queued or running")
+    if job.job_type == "dub" and job.status == "needs_review":
+        raise HTTPException(409, "Use passage review to approve and resume this dubbing job")
     params = job.params if isinstance(job.params, dict) else {}
     if (
         job.job_type == "media_report"

@@ -1719,6 +1719,12 @@ router.post("/media/:id/translate", (req, res) => {
 
 const DUB_LANGS = SUPPORTED_LANGS;
 
+router.get("/media/:id/dub/review", (req, res) => {
+  // No GPU-backed passage jobs exist in the workspace preview.
+  res.json({ job_id: null, status: "none", language: String(req.query.language ?? ""),
+    passages: [], can_resume: false });
+});
+
 router.post("/media/:id/dub", (req, res) => {
   const asset = assets.find((a) => a.id === req.params.id);
   if (!asset) { res.status(404).json({ error: "Media not found" }); return; }

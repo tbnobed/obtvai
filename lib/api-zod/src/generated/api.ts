@@ -1109,6 +1109,185 @@ export const CreateDubResponse = zod.object({
 })
 
 
+export const GetDubReviewParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const GetDubReviewQueryParams = zod.object({
+  "language": zod.coerce.string()
+})
+
+export const GetDubReviewResponse = zod.object({
+  "job_id": zod.string().nullable(),
+  "status": zod.string(),
+  "language": zod.string(),
+  "passages": zod.array(zod.object({
+  "key": zod.string(),
+  "state": zod.string(),
+  "source_text": zod.string(),
+  "original_text": zod.string(),
+  "text": zod.string(),
+  "start": zod.number(),
+  "end": zod.number(),
+  "min_start": zod.number(),
+  "max_end": zod.number(),
+  "revision": zod.number(),
+  "error": zod.string().nullish(),
+  "preview_duration": zod.number().nullish(),
+  "preview_url": zod.string().nullish()
+})),
+  "can_resume": zod.boolean()
+})
+
+
+export const UpdateDubPassageParams = zod.object({
+  "id": zod.coerce.string(),
+  "key": zod.coerce.string()
+})
+
+
+export const updateDubPassageBodyTextMax = 600;
+
+export const updateDubPassageBodyStartMin = 0;
+
+export const updateDubPassageBodyEndMin = 0;
+
+
+
+export const UpdateDubPassageBody = zod.object({
+  "job_id": zod.string(),
+  "revision": zod.number().min(1),
+  "text": zod.string().min(1).max(updateDubPassageBodyTextMax),
+  "start": zod.number().min(updateDubPassageBodyStartMin),
+  "end": zod.number().min(updateDubPassageBodyEndMin)
+})
+
+export const UpdateDubPassageResponse = zod.object({
+  "job_id": zod.string().nullable(),
+  "status": zod.string(),
+  "language": zod.string(),
+  "passages": zod.array(zod.object({
+  "key": zod.string(),
+  "state": zod.string(),
+  "source_text": zod.string(),
+  "original_text": zod.string(),
+  "text": zod.string(),
+  "start": zod.number(),
+  "end": zod.number(),
+  "min_start": zod.number(),
+  "max_end": zod.number(),
+  "revision": zod.number(),
+  "error": zod.string().nullish(),
+  "preview_duration": zod.number().nullish(),
+  "preview_url": zod.string().nullish()
+})),
+  "can_resume": zod.boolean()
+})
+
+
+export const PreviewDubPassageParams = zod.object({
+  "id": zod.coerce.string(),
+  "key": zod.coerce.string()
+})
+
+
+
+
+export const PreviewDubPassageBody = zod.object({
+  "job_id": zod.string(),
+  "revision": zod.number().min(1)
+})
+
+export const PreviewDubPassageResponse = zod.object({
+  "job_id": zod.string().nullable(),
+  "status": zod.string(),
+  "language": zod.string(),
+  "passages": zod.array(zod.object({
+  "key": zod.string(),
+  "state": zod.string(),
+  "source_text": zod.string(),
+  "original_text": zod.string(),
+  "text": zod.string(),
+  "start": zod.number(),
+  "end": zod.number(),
+  "min_start": zod.number(),
+  "max_end": zod.number(),
+  "revision": zod.number(),
+  "error": zod.string().nullish(),
+  "preview_duration": zod.number().nullish(),
+  "preview_url": zod.string().nullish()
+})),
+  "can_resume": zod.boolean()
+})
+
+
+export const ApproveDubPassageParams = zod.object({
+  "id": zod.coerce.string(),
+  "key": zod.coerce.string()
+})
+
+
+
+
+export const ApproveDubPassageBody = zod.object({
+  "job_id": zod.string(),
+  "revision": zod.number().min(1)
+})
+
+export const ApproveDubPassageResponse = zod.object({
+  "job_id": zod.string().nullable(),
+  "status": zod.string(),
+  "language": zod.string(),
+  "passages": zod.array(zod.object({
+  "key": zod.string(),
+  "state": zod.string(),
+  "source_text": zod.string(),
+  "original_text": zod.string(),
+  "text": zod.string(),
+  "start": zod.number(),
+  "end": zod.number(),
+  "min_start": zod.number(),
+  "max_end": zod.number(),
+  "revision": zod.number(),
+  "error": zod.string().nullish(),
+  "preview_duration": zod.number().nullish(),
+  "preview_url": zod.string().nullish()
+})),
+  "can_resume": zod.boolean()
+})
+
+
+export const ResumeDubReviewParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const ResumeDubReviewBody = zod.object({
+  "job_id": zod.string()
+})
+
+export const ResumeDubReviewResponse = zod.object({
+  "job_id": zod.string().nullable(),
+  "status": zod.string(),
+  "language": zod.string(),
+  "passages": zod.array(zod.object({
+  "key": zod.string(),
+  "state": zod.string(),
+  "source_text": zod.string(),
+  "original_text": zod.string(),
+  "text": zod.string(),
+  "start": zod.number(),
+  "end": zod.number(),
+  "min_start": zod.number(),
+  "max_end": zod.number(),
+  "revision": zod.number(),
+  "error": zod.string().nullish(),
+  "preview_duration": zod.number().nullish(),
+  "preview_url": zod.string().nullish()
+})),
+  "can_resume": zod.boolean()
+})
+
+
 /**
  * @summary Stream the dubbed audio track for a language
  */

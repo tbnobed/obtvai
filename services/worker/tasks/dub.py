@@ -12,6 +12,7 @@ from app import celery_app
 from db import get_session
 from tasks.base import update_job, append_log
 from config import DUBS_DIR
+from tasks.dub_passages import PassageBlocked, block as block_passage, key_for, preview_path, read_params
 
 # ISO code → MMS-TTS ISO 639-3 model suffix. Only languages with a published
 # facebook/mms-tts-* checkpoint (no Italian, Japanese, or Chinese models exist).
@@ -916,6 +917,10 @@ def generate_dub(self, media_id: str, job_id: str, target_language: str, use_clo
         db.commit()
         if claimed.rowcount == 0:
             return {"skipped": "duplicate delivery — job already running"}
+        review_params = read_params(db, job_id)
+        if any(r.get("state") != "approved" for r in (review_params.get("dub_reviews") or {}).values()):
+            update_job(db, job_id, status="needs_review")
+            return {"needs_review": True}
         asset_row = db.execute(
             text("SELECT duration_seconds, original_path, proxy_path FROM media_assets WHERE id = :mid"),
             {"mid": media_id},
@@ -1055,6 +1060,32 @@ def generate_dub(self, media_id: str, job_id: str, target_language: str, use_clo
                 elif use_xtts_stock:
                     voice_fp = speaker_genders.get(speaker, "male")
 
+                review_key = key_for(start_time, end_time, seg_text, speaker, intended_tag, voice_fp)
+                approved = (review_params.get("dub_reviews") or {}).get(review_key)
+                if not approved:
+                    previous = next((r for r in (review_params.get("dub_reviews") or {}).values()
+                        if r.get("state") == "approved" and r.get("source_start") == float(start_time)
+                        and r.get("source_end") == float(end_time) and r.get("source_speaker") == speaker), None)
+                    if previous:
+                        # A voice/translation change must never silently turn an
+                        # approved cloned performance into newly generated audio.
+                        block_passage(db, job_id, {**previous, "restart_required": True,
+                            "error": "Voice settings or translated dialogue changed after approval. Cancel this dub and start a new one."})
+                if approved and approved.get("state") == "approved":
+                    current_source = db.execute(text(
+                        "SELECT string_agg(text, ' ' ORDER BY start_time,end_time) "
+                        "FROM transcript_segments WHERE media_id=:mid "
+                        "AND start_time>=:start AND end_time<=:end "
+                        "AND speaker IS NOT DISTINCT FROM :speaker"
+                    ), {"mid": media_id, "start": start_time, "end": end_time,
+                        "speaker": speaker}).scalar() or ""
+                    if current_source != approved["source_text"]:
+                        block_passage(db, job_id, {**approved, "source_text": current_source,
+                            "error": "The source transcript changed; review the new source before approving"})
+                    seg_text = approved["text"]
+                else:
+                    approved = None
+
                 def _seg_cache_path(tag: str) -> str:
                     key = hashlib.md5(
                         f"natural-phrase-v2|{seg_text}|{tag}|{speaker}|{target}|{sample_rate}|{voice_fp}".encode()
@@ -1066,7 +1097,8 @@ def generate_dub(self, media_id: str, job_id: str, target_language: str, use_clo
                 # impersonate the preferred engine on resume.
                 adaptation_path = _seg_cache_path(intended_tag) + ".wording.json"
                 original_wording = seg_text
-                if os.path.exists(adaptation_path):
+                if (not approved and os.getenv("DUB_AUTOMATIC_REWRITE", "0") == "1"
+                        and os.path.exists(adaptation_path)):
                     with open(adaptation_path) as saved:
                         adapted = json.load(saved)
                     if (adapted.get("original") == seg_text
@@ -1078,7 +1110,17 @@ def generate_dub(self, media_id: str, job_id: str, target_language: str, use_clo
                 cache_path = _seg_cache_path(intended_tag)
                 actual_tag = intended_tag
                 clip = None
-                if os.path.exists(cache_path):
+                if approved:
+                    try:
+                        approved_path = preview_path(job_id, review_key, approved["revision"])
+                        with open(approved_path, "rb") as saved:
+                            if hashlib.sha256(saved.read()).hexdigest() != approved.get("preview_sha256"):
+                                raise RuntimeError("Preview audio changed since approval")
+                        clip, clip_rate = _read_wav(approved_path)
+                        clip = _resample(clip, clip_rate, sample_rate, workdir)
+                    except Exception as error:
+                        block_passage(db, job_id, {**approved, "error": f"Approved preview unavailable: {error}"})
+                elif os.path.exists(cache_path):
                     try:
                         clip = np.load(cache_path, allow_pickle=False)
                         cache_hits += 1
@@ -1188,6 +1230,15 @@ def generate_dub(self, media_id: str, job_id: str, target_language: str, use_clo
 
                 def fit(audio):
                     nonlocal place_cursor
+                    if approved:
+                        # Reuse exactly what the editor heard, never regenerate
+                        # or accelerate an approved preview on full-job resume.
+                        offset = round(approved["start"] * sample_rate)
+                        if (offset < place_cursor or
+                                offset + audio.size > min(duration, approved["end"]) * sample_rate + 1):
+                            block_passage(db, job_id, {**approved,
+                                "error": "Earlier speech changed the available window; preview this passage again"})
+                        return audio, offset, False
                     audio = _trim_dub_silence(audio, sample_rate)
                     try:
                         return _fit_dub_clip(
@@ -1224,18 +1275,44 @@ def generate_dub(self, media_id: str, job_id: str, target_language: str, use_clo
                 except RuntimeError as timing_error:
                     if "speech" not in str(timing_error).lower() and "timing" not in str(timing_error).lower():
                         raise
-                    source = db.execute(text(
-                        "SELECT string_agg(text, ' ' ORDER BY start_time,end_time) "
+                    source_row = db.execute(text(
+                        "SELECT string_agg(text, ' ' ORDER BY start_time,end_time), "
+                        "string_agg(translations ->> :lang, ' ' ORDER BY start_time,end_time) "
                         "FROM transcript_segments WHERE media_id=:mid "
                         "AND start_time>=:start AND end_time<=:end "
                         "AND speaker IS NOT DISTINCT FROM :speaker"
-                    ), {"mid": media_id, "start": start_time, "end": end_time, "speaker": speaker}).scalar()
+                    ), {"mid": media_id, "start": start_time, "end": end_time,
+                        "speaker": speaker, "lang": target}).fetchone()
+                    source = source_row[0] if source_row else None
                     if not source:
                         raise
                     budget = min(duration, next_start + _MAX_LATENESS_S) - max(
                         0.0, start - _MAX_LATENESS_S, place_cursor / sample_rate
                     )
                     original_text = seg_text
+                    def request_review(error):
+                        voice = None
+                        if cloned:
+                            paths, preset, settings = cloned
+                            voice = {"paths": list(paths), "preset": preset, "settings": settings,
+                                     "files": [[p, os.path.getmtime(p)] for p in paths]}
+                        block_passage(db, job_id, {
+                            "key": review_key, "revision": 1, "source_start": float(start_time),
+                            "source_end": float(end_time), "source_text": source,
+                            "source_speaker": speaker,
+                            "source_translation": source_row[1],
+                            "original_text": original_wording, "text": original_wording,
+                            "start": max(start, place_cursor / sample_rate),
+                            "end": min(duration, next_start + _MAX_LATENESS_S),
+                            "min_start": max(0.0, start - _MAX_LATENESS_S, place_cursor / sample_rate),
+                            "max_end": min(duration, next_start + _MAX_LATENESS_S),
+                            "engine": intended_tag, "gender": speaker_genders.get(speaker, "male"),
+                            "voice": voice, "sample_rate": sample_rate, "error": str(error),
+                        })
+                    # No wording model has qualified yet. Human review is the
+                    # default; automatic rewriting requires explicit opt-in.
+                    if os.getenv("DUB_AUTOMATIC_REWRITE", "0") != "1":
+                        request_review(timing_error)
                     adaptation_feedback = None
                     measured_original = _trim_dub_silence(clip, sample_rate).size / sample_rate
                     # The selected voice's measured rate is a better initial
@@ -1266,10 +1343,7 @@ def generate_dub(self, media_id: str, job_id: str, target_language: str, use_clo
                             }
                             seg_text = original_text
                             if adaptation_attempt == 2:
-                                raise RuntimeError(
-                                    f"Segment {i + 1} at {start:.2f}s: {error}. "
-                                    "No accelerated replacement was published."
-                                ) from error
+                                request_review(error)
                     append_log(db, job_id, f"Segment {i + 1}: duration-aware wording for {budget:.2f}s: {seg_text}")
                     # Adapted speech has different text: never impersonate the
                     # original translation in the synthesis cache.
@@ -1439,6 +1513,12 @@ def generate_dub(self, media_id: str, job_id: str, target_language: str, use_clo
               f"{synthesized - cloned_count} stock/MMS")
         append_log(db, job_id, f"Dubbed {synthesized}/{total} segments to '{target}'{cloned_note} → {os.path.basename(out_path)}")
 
+    except PassageBlocked as e:
+        db.rollback()
+        append_log(db, job_id, str(e))
+        update_job(db, job_id, status="needs_review", error_message=str(e),
+                   finished_at=datetime.utcnow())
+        return {"needs_review": True}
     except Exception as e:
         import traceback
         db.rollback()

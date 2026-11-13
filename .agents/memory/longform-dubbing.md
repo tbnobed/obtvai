@@ -2,6 +2,9 @@
 name: Long-form dubbing/translation pitfalls
 description: Why long-form dubs drift, voices flip, and translations degrade — and the fixes now in the worker
 ---
+- Timing-blocked dubbing needs editor passage review unless an automatic rewrite model has qualified. Approval applies only to the exact source evidence, wording, timing, voice, and previewed audio.
+  **Why:** The user approved passage review after stronger self-hosted candidates failed meaning-preservation checks.
+  **How to apply:** Preserve complete speech and natural pacing, reuse approved performances, and invalidate approval when its inputs change. Do not substitute model confidence for human approval.
 - Drift policy: preserve complete speech while bounding lateness. Never drop a segment or trim spoken tails to recover synchronization; if bounded pitch-preserving acceleration cannot fit it, fail explicitly with the affected timestamp.
   **Why:** Dropping dialogue produced a superficially successful but incomplete production dub. A clear timing failure is preferable to publishing missing words.
   **How to apply:** Fit before placement against the next cue's lateness budget and video end; require shorter translated text or corrected timestamps when it cannot fit.

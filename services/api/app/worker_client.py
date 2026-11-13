@@ -57,6 +57,7 @@ async def enqueue_job(job_type: str, media_id: str | None, job_id: str, extra: d
         "social": ("gpu", "tasks.social.score_social"),
         "translate": ("gpu", "tasks.translate.translate_transcript"),
         "dub": ("gpu", "tasks.dub.generate_dub"),
+        "dub_preview": ("gpu", "tasks.dub_passages.preview"),
         "identify": ("gpu", "tasks.identify.identify_people"),
         "insights": ("gpu", "tasks.insights.generate_insights"),
         "media_report": ("gpu", "tasks.media_report.generate_media_report"),
@@ -71,7 +72,8 @@ async def enqueue_job(job_type: str, media_id: str | None, job_id: str, extra: d
         queue = "gpu" if asset_type == "Image" else "ingest"
     payload = {"media_id": media_id, "job_id": job_id}
     if extra:
-        payload.update(extra)
+        payload.update({k: v for k, v in extra.items() if job_type != "dub" or k in
+                        ("target_language", "use_cloned_voices", "lip_sync")})
     # Ingest publication is at-least-once (durable Curator outboxes). Keeping
     # the task identity stable lets the worker resume its own running job after
     # a broker/ack gap instead of treating the retry as a different producer.

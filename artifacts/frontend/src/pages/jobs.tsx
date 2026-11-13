@@ -285,7 +285,7 @@ export default function Jobs() {
                   <div className="flex items-center gap-3 mb-1">
                     <span className="font-semibold">{job.job_type}</span>
                     <Badge variant={job.status === 'success' ? 'default' : job.status === 'error' ? 'destructive' : 'secondary'}>
-                      {job.status}
+                      {job.status === 'needs_review' ? 'Needs passage review' : job.status}
                     </Badge>
                   </div>
                   <div className="text-sm text-muted-foreground font-mono truncate max-w-md" title={job.filename || "Unknown file"}>
@@ -321,7 +321,7 @@ export default function Jobs() {
                       <Play className="h-4 w-4 mr-1" /> {job.status === 'success' ? 'Re-run' : 'Retry'}
                     </Button>
                   )}
-                  {(job.status === 'running' || job.status === 'pending') && (
+                  {(job.status === 'running' || job.status === 'pending' || job.status === 'needs_review') && (
                     <Button size="sm" variant="destructive" onClick={() => handleCancel(job.id)} disabled={cancelMutation.isPending}>
                       <Square className="h-4 w-4 mr-1" /> Cancel
                     </Button>

@@ -641,6 +641,8 @@ app.include_router(account_links.router, prefix="/api")
 app.include_router(users_router.router, prefix="/api")
 app.include_router(audit_router.router, prefix="/api")
 app.include_router(media.router, prefix="/api")
+from .routers import dub_review
+app.include_router(dub_review.router, prefix="/api")
 app.include_router(source_language.router, prefix="/api")
 app.include_router(editorial.router, prefix="/api")
 app.include_router(folders.router, prefix="/api")

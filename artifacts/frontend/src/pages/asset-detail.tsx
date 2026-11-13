@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveVideo } from "@/components/archive-video";
 import { SourceLanguageControl } from "@/components/source-language-control";
+import { DubPassageReview } from "@/components/dub-passage-review";
 import { useParams, useSearch, useLocation, Link } from "wouter";
 import { 
   useGetMedia, getGetMediaQueryKey,
@@ -16,6 +17,7 @@ import {
   useCreateSocialCuts,
   useCreateTranslation,
   useCreateDub,
+  getGetDubReviewQueryKey,
   useUpdateTranscriptSegment,
   useListRenders, getListRendersQueryKey, useDeleteRender,
   useTightenMedia,
@@ -417,6 +419,7 @@ export default function AssetDetail() {
     dubMutation.mutate({ id, data: { target_language: lang, use_cloned_voices: dubClonedVoices, lip_sync: dubLipSync } }, {
       onSuccess: () => {
         queryClient.invalidateQueries({ queryKey: getListJobsQueryKey({ media_id: id }) });
+        queryClient.invalidateQueries({ queryKey: getGetDubReviewQueryKey(id, { language: lang }) });
       }
     });
   };
@@ -821,6 +824,7 @@ export default function AssetDetail() {
                       Dubbing isn't supported for this language.
                     </p>
                   )}
+                  {dubSupported && id && <DubPassageReview mediaId={id} language={transcriptLang} />}
                 </div>
               )}
               {transcriptLang !== "original" && !langAvailable ? (
@@ -1459,13 +1463,13 @@ export default function AssetDetail() {
                       <div className="min-w-0">
                         <div className="font-medium">{job.job_type}</div>
                         <div className="text-xs text-muted-foreground">{new Date(job.created_at).toLocaleString()}</div>
-                        {job.status === 'error' && job.error_message && (
+                        {(job.status === 'error' || job.status === 'needs_review') && job.error_message && (
                           <div className="text-xs text-destructive truncate" title={job.error_message}>{job.error_message}</div>
                         )}
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <Badge variant={job.status === 'success' ? 'default' : job.status === 'error' ? 'destructive' : 'secondary'}>
-                          {job.status}
+                          {job.status === 'needs_review' ? 'Needs passage review' : job.status}
                         </Badge>
                         {(job.status === 'success' || job.status === 'error' || job.status === 'cancelled') && (
                           <Button
