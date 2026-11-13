@@ -23,7 +23,7 @@ def load_timing():
     path = Path(__file__).resolve().parents[1] / "tasks" / "dub.py"
     tree = ast.parse(path.read_text())
     nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef)
-             and n.name in {"_fit_dub_clip", "_atempo", "_spoken_dub_rows", "_fit_or_regenerate", "_duration_adapt_text", "_group_dub_rows", "_plan_dub_room", "_synthesize_stock"}]
+             and n.name in {"_fit_dub_clip", "_atempo", "_spoken_dub_rows", "_fit_or_regenerate", "_duration_adapt_text", "_verify_dub_wording", "_verify_dub_facts", "_group_dub_rows", "_plan_dub_room", "_synthesize_stock"}]
     module = types.ModuleType("timing")
     constants = [n for n in tree.body if isinstance(n, ast.Assign)
                  and any(isinstance(t, ast.Name) and t.id in
@@ -125,6 +125,65 @@ class DubTimingTests(unittest.TestCase):
                 '{"text":"Hola","meaning_preserved":true}',
                 '{"equivalent":false,"issues":"Missing everyone"}',
             ])
+
+    def test_reasoning_review_is_explicitly_enabled_only_for_qualified_runtime(self):
+        remote = types.ModuleType("tasks.llm_remote")
+        remote.remote_chat = Mock(return_value='{"equivalent":true}')
+        translate = types.ModuleType("tasks.translate")
+        translate._parse_llm_json = json.loads
+        with unittest.mock.patch.dict(sys.modules, {
+            "tasks.llm_remote": remote, "tasks.translate": translate,
+        }):
+            for enabled in ("0", "1"):
+                with unittest.mock.patch.dict(os.environ, {"DUB_REVIEW_THINKING": enabled}):
+                    self.mod._verify_dub_wording("Hello", "Hola", "es")
+                    self.assertEqual(remote.remote_chat.call_args.kwargs["thinking"], enabled == "1")
+
+    def facts(self, source_reply, target_reply):
+        remote = types.ModuleType("tasks.llm_remote")
+        remote.remote_chat = Mock(side_effect=[json.dumps(source_reply), json.dumps(target_reply)])
+        translate = types.ModuleType("tasks.translate")
+        translate._parse_llm_json = Mock(side_effect=AssertionError("Do not truncate validated JSON"))
+        with unittest.mock.patch.dict(sys.modules, {
+            "tasks.llm_remote": remote, "tasks.translate": translate,
+        }):
+            self.mod._verify_dub_facts("Hello everyone", "Hola a todos", "es")
+        return remote
+
+    def test_fact_review_requires_each_grounded_fact_and_real_target_evidence(self):
+        source = {"facts": [
+            {"id": "F1", "claim": "Greeting", "source_quote": "Hello everyone"},
+            {"id": "F2", "claim": "All listeners", "source_quote": "Hello everyone"},
+        ]}
+        target = {"checks": [
+            {"id": "F1", "preserved": True, "target_evidence": "Hola a todos"},
+            {"id": "F2", "preserved": True, "target_evidence": "Hola a todos"},
+        ], "added_facts": []}
+        remote = self.facts(source, target)
+        request = json.loads(remote.remote_chat.call_args_list[0].args[0][-1]["content"])
+        self.assertEqual(request["source"], "Hello everyone")
+        self.assertNotIn("proposed", request)
+        for call in remote.remote_chat.call_args_list:
+            self.assertEqual(call.kwargs["response_format"]["type"], "json_schema")
+        for replacement in [
+            {"checks": target["checks"][:1], "added_facts": []},
+            {"checks": [target["checks"][0]] * 2, "added_facts": []},
+        ]:
+            with self.assertRaisesRegex(RuntimeError, "complete valid"):
+                self.facts(source, replacement)
+        for field, value in [("preserved", False), ("preserved", "true"),
+                             ("target_evidence", "words that were not said")]:
+            bad = json.loads(json.dumps(target))
+            bad["checks"][0][field] = value
+            with self.assertRaisesRegex(RuntimeError, "failed meaning check"):
+                self.facts(source, bad)
+        with self.assertRaisesRegex(RuntimeError, "failed meaning check"):
+            self.facts(source, {**target, "added_facts": ["Unstated guarantee"]})
+
+    def test_fact_extraction_rejects_invented_source_quotes(self):
+        with self.assertRaisesRegex(RuntimeError, "grounded facts"):
+            self.facts({"facts": [{"id": "F1", "claim": "Greeting",
+                                   "source_quote": "not in original"}]}, {})
 
     def test_impossible_or_malformed_adaptation_is_rejected(self):
         for reply in ('null', '[]', '{"text":null,"meaning_preserved":false}'):

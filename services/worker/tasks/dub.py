@@ -693,7 +693,6 @@ def _fit_or_regenerate(clip, fit, regenerate, reject, save):
 def _duration_adapt_text(source, translated, language, seconds, feedback=None, word_budget=None):
     """Request a concise, meaning-preserving dub line; never truncate words."""
     from tasks.llm_remote import remote_chat
-    from tasks.translate import _parse_llm_json
     request = {
         "source": source, "translation": translated, "language": language,
         "available_seconds": round(seconds, 2),
@@ -704,9 +703,9 @@ def _duration_adapt_text(source, translated, language, seconds, feedback=None, w
         {"role": "system", "content": (
             "You adapt translations for naturally paced dubbing. Return JSON "
             '{"text":"...", "meaning_preserved":true}. Use concise idiomatic wording '
-            "that can be spoken naturally within the time budget. Preserve every "
+            "that can be spoken naturally within the time budget. "
             "Stay within maximum_spoken_words; do not merely paraphrase to the same length. "
-            "fact, name, number, negation, qualification and intent of the SOURCE. "
+            "Preserve every fact, name, number, negation, qualification and intent of the SOURCE. "
             "Use spoken-language equivalents, not literal translations. Discourse "
             "fillers, redundant greetings, and rhetorical padding may be compressed "
             "without losing their communicative intent. Do not omit factual content. "
@@ -716,13 +715,23 @@ def _duration_adapt_text(source, translated, language, seconds, feedback=None, w
         {"role": "user", "content": json.dumps(request, ensure_ascii=False)},
     ], max_new_tokens=4096, response_format={"type": "json_object"})
     try:
-        data = _parse_llm_json(raw)
+        data = json.loads(raw)
     except (ValueError, TypeError) as error:
         raise RuntimeError("Duration adaptation returned no valid wording; retrying") from error
     adapted = data.get("text") if isinstance(data, dict) else None
     if (not isinstance(data, dict) or data.get("meaning_preserved") is not True or not isinstance(adapted, str)
             or not adapted.strip() or len(adapted) >= len(translated)):
         raise RuntimeError("Needs timing review: no shorter meaning-preserving dub line available")
+    _verify_dub_wording(source, adapted, language)
+    return adapted.strip()
+
+
+def _verify_dub_wording(source, adapted, language):
+    """Independently reject omissions/additions in a proposed dub line."""
+    from tasks.llm_remote import remote_chat
+
+    if os.getenv("DUB_FACT_REVIEW", "0") == "1":
+        return _verify_dub_facts(source, adapted, language)
     verdict_raw = remote_chat([
         {"role": "system", "content": (
             "Check a proposed translation against the source. Return JSON "
@@ -734,9 +743,10 @@ def _duration_adapt_text(source, translated, language, seconds, feedback=None, w
         )},
         {"role": "user", "content": json.dumps(
             {"source": source, "proposed": adapted, "language": language}, ensure_ascii=False)},
-    ], max_new_tokens=4096, response_format={"type": "json_object"})
+    ], max_new_tokens=4096, response_format={"type": "json_object"},
+       thinking=os.getenv("DUB_REVIEW_THINKING", "0") == "1")
     try:
-        verdict = _parse_llm_json(verdict_raw)
+        verdict = json.loads(verdict_raw)
     except (ValueError, TypeError) as error:
         raise RuntimeError("Duration adaptation meaning check returned no valid result; retrying") from error
     if not isinstance(verdict, dict) or verdict.get("equivalent") is not True:
@@ -745,7 +755,128 @@ def _duration_adapt_text(source, translated, language, seconds, feedback=None, w
             f"Needs timing review: concise translation failed meaning check: {str(issues)[:1500]}. "
             f"Rejected wording: {json.dumps(adapted, ensure_ascii=False)}"
         )
-    return adapted.strip()
+
+
+def _verify_dub_facts(source, adapted, language):
+    """Check every source proposition before deciding equivalence.
+
+    Source extraction never sees the proposed translation. Target review must
+    account for the exact fact IDs and cite actual target wording.
+    """
+    from tasks.llm_remote import remote_chat
+    import re
+
+    thinking = os.getenv("DUB_REVIEW_THINKING", "0") == "1"
+    def excerpts(text):
+        return list(dict.fromkeys([text, *re.split(r"(?<=[.!?;])\s+", text)]))
+
+    def response_schema(name, properties):
+        return {"type": "json_schema", "json_schema": {"name": name, "strict": True, "schema": {
+            "type": "object", "properties": properties,
+            "required": list(properties), "additionalProperties": False,
+        }}}
+
+    source_excerpts = excerpts(source)
+    fact_schema = response_schema("dub_source_facts", {"facts": {
+        "type": "array", "minItems": 1, "maxItems": 32, "items": {
+            "type": "object", "properties": {
+                "id": {"type": "string", "minLength": 1},
+                "claim": {"type": "string", "minLength": 1},
+                "source_quote": {"type": "string", "enum": source_excerpts},
+            }, "required": ["id", "claim", "source_quote"], "additionalProperties": False,
+        },
+    }})
+    raw = remote_chat([
+        {"role": "system", "content": (
+            "Extract ALL atomic semantic facts in the source dialogue, including "
+            "forms of address, frequency, degree/intensity, negation, conditions, "
+            "certainty, names, numbers, dates and temporal order. Split independent "
+            "qualifications into separate facts; do not merge intensity or frequency "
+            "into a vague summary. Ground each fact in one supplied source excerpt. "
+            'Return JSON {"facts":[{"id":"F1","claim":"one precise fact",'
+            '"source_quote":"verbatim supporting source text"}]}. '
+            "Do not infer facts or omit stated qualifiers. Maximum 32 facts."
+        )},
+        {"role": "user", "content": json.dumps({"source": source, "excerpts": source_excerpts})},
+    ], max_new_tokens=4096, response_format=fact_schema, thinking=thinking)
+    try:
+        # Structured transport has already validated the JSON object. Do not
+        # run the legacy prose parser: it mistakes an early nested array for
+        # the outer document and cuts off the object's opening key.
+        facts = json.loads(raw)["facts"]
+        if not isinstance(facts, list) or not 1 <= len(facts) <= 32:
+            raise ValueError("Invalid fact list")
+        ids = []
+        for fact in facts:
+            if (not isinstance(fact, dict) or not isinstance(fact.get("id"), str)
+                    or not fact["id"] or not isinstance(fact.get("claim"), str)
+                    or not fact["claim"].strip()
+                    or not isinstance(fact.get("source_quote"), str)
+                    or not fact["source_quote"].strip()
+                    or fact["source_quote"] not in source_excerpts):
+                raise ValueError("Ungrounded source fact")
+            ids.append(fact["id"])
+        if len(set(ids)) != len(ids):
+            raise ValueError("Duplicate source fact")
+    except (ValueError, TypeError, KeyError) as error:
+        raise RuntimeError("Duration adaptation fact extraction returned no valid grounded facts") from error
+    target_excerpts = excerpts(adapted)
+    check_schema = response_schema("dub_fact_review", {
+        "checks": {"type": "array", "minItems": len(ids), "maxItems": len(ids), "items": {
+            "type": "object", "properties": {
+                "id": {"type": "string", "enum": ids},
+                "preserved": {"type": "boolean"},
+                "target_evidence": {"type": "string", "enum": target_excerpts + [""]},
+                "issue": {"type": "string"},
+            }, "required": ["id", "preserved", "target_evidence", "issue"], "additionalProperties": False,
+        }},
+        "added_facts": {"type": "array", "items": {"type": "string"}},
+    })
+    raw = remote_chat([
+        {"role": "system", "content": (
+            "Check each source fact against the COMPLETE proposed translation in "
+            "its language. Interpret pronouns, ellipsis and idiomatic equivalents "
+            "in context across sentences; do not require repeated nouns or identical "
+            "sentence structure. Check degree, frequency, negation and temporal order "
+            "separately. For EVERY supplied fact ID return exactly one check. "
+            "When preserved, select one supplied nonempty target excerpt as target_evidence. "
+            "Do not invent a paraphrased quotation. When missing or changed set "
+            "preserved=false, use empty evidence and explain. "
+            "Also list any unsupported factual additions in added_facts. "
+            'Return JSON {"checks":[{"id":"F1","preserved":true,'
+            '"target_evidence":"exact target text","issue":""}],"added_facts":[]}.'
+        )},
+        {"role": "user", "content": json.dumps(
+            {"source": source, "facts": facts, "proposed": adapted, "language": language,
+             "target_excerpts": target_excerpts},
+            ensure_ascii=False)},
+    ], max_new_tokens=4096, response_format=check_schema, thinking=thinking)
+    try:
+        verdict = json.loads(raw)
+        checks = verdict["checks"]
+        additions = verdict["added_facts"]
+        if (not isinstance(checks, list) or len(checks) != len(ids)
+                or not all(isinstance(c, dict) and isinstance(c.get("id"), str) for c in checks)
+                or {c["id"] for c in checks} != set(ids)
+                or not isinstance(additions, list)):
+            raise ValueError("Incomplete fact review")
+        normalized = " ".join(adapted.casefold().split())
+        issues = []
+        for check in checks:
+            evidence = check.get("target_evidence")
+            if (check.get("preserved") is not True or not isinstance(evidence, str)
+                    or not evidence.strip() or evidence not in target_excerpts
+                    or " ".join(evidence.casefold().split()) not in normalized):
+                issues.append(f"{check['id']}: {str(check.get('issue') or 'missing valid target evidence')}")
+        if additions:
+            issues.append("unsupported additions: " + str(additions))
+    except (ValueError, TypeError, KeyError) as error:
+        raise RuntimeError("Duration adaptation fact review returned no complete valid result") from error
+    if issues:
+        raise RuntimeError(
+            f"Needs timing review: concise translation failed meaning check: {'; '.join(issues)[:1500]}. "
+            f"Rejected wording: {json.dumps(adapted, ensure_ascii=False)}"
+        )
 
 
 @celery_app.task(bind=True, name="tasks.dub.generate_dub", queue="gpu")

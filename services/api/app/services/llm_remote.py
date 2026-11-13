@@ -49,7 +49,7 @@ def _resolve_model(client) -> str:
 
 
 def remote_chat(messages: list[dict], max_new_tokens: int = 512,
-                response_format: dict | None = None) -> str:
+                response_format: dict | None = None, thinking: bool = False) -> str:
     """Send a chat completion to the remote server; returns the text answer."""
     import httpx
 
@@ -70,7 +70,10 @@ def remote_chat(messages: list[dict], max_new_tokens: int = 512,
             if "qwen" in lname:
                 # vLLM extension: Qwen3 hybrid-reasoning models default to
                 # <think> blocks; other servers ignore the field.
-                payload["chat_template_kwargs"] = {"enable_thinking": False}
+                payload["chat_template_kwargs"] = {"enable_thinking": thinking}
+                if thinking:
+                    payload["temperature"] = 0.6
+                    payload["top_p"] = 0.95
             elif "gpt-oss" in lname and _REASONING_EFFORT in ("low", "medium", "high"):
                 payload["reasoning_effort"] = _REASONING_EFFORT
             r = client.post(f"{LLM_BASE_URL}/chat/completions", json=payload)
