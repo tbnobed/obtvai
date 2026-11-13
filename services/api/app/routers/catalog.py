@@ -13,6 +13,35 @@ from datetime import datetime
 router = APIRouter(prefix="/curator/catalog", tags=["curator"])
 
 
+async def runner_lock(db):
+    locked = (await db.execute(text(
+        "SELECT pg_try_advisory_xact_lock(hashtext('obtv_catalog_run'))"
+    ))).scalar()
+    if not locked:
+        raise HTTPException(409, "A catalog admission is active. Try this control again after the current batch.")
+
+
+@router.get("/overview")
+async def ingest_overview(request: Request, db: AsyncSession = Depends(get_db)):
+    require_admin(request)
+    from ..catalog_overview import overview
+    return await overview(db)
+
+
+@router.post("/runner/pause")
+async def pause_runner(request: Request, db: AsyncSession = Depends(get_db)):
+    require_admin(request)
+    await runner_lock(db)
+    row = await db.get(CatalogCheckpoint, "runner")
+    if not row:
+        raise HTTPException(404, "No managed catalog runner has registered")
+    row.cursor = {**row.cursor, "paused": True, "state": "paused",
+                  "llm_recovery": None, "recovery_canary": None}
+    row.last_error = row.last_error or "Paused by an administrator. Existing processing tasks may finish."
+    await db.commit()
+    return {"note": "New catalog admissions are paused. Already queued and running tasks continue; no media was removed."}
+
+
 @router.get("")
 async def status(request: Request, db: AsyncSession = Depends(get_db)):
     require_admin(request)
@@ -32,7 +61,7 @@ async def status(request: Request, db: AsyncSession = Depends(get_db)):
 @router.post("/runner/resume")
 async def resume(request: Request, db: AsyncSession = Depends(get_db)):
     require_admin(request)
-    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('obtv_catalog_run'))"))
+    await runner_lock(db)
     row = await db.get(CatalogCheckpoint, "runner")
     if not row:
         raise HTTPException(404, "No managed catalog runner has registered")
@@ -54,26 +83,36 @@ async def assets(request: Request, status: str = "review",
     require_admin(request)
     rows = (await db.execute(select(CatalogAsset).where(
         CatalogAsset.status == status, CatalogAsset.asset_id > after
-    ).order_by(CatalogAsset.asset_id).limit(limit))).scalars().all()
-    return {"items": rows, "next": rows[-1].asset_id if rows else None}
+    ).order_by(CatalogAsset.asset_id).limit(limit + 1))).scalars().all()
+    return {"items": rows[:limit], "next": rows[limit - 1].asset_id if len(rows) > limit else None}
 
 
 @router.post("/assets/{asset_id}/retry")
 async def retry_asset(asset_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     require_admin(request)
+    await runner_lock(db)
     row = await db.get(CatalogAsset, asset_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Catalog asset not found")
     if row.status != "failed":
         raise HTTPException(status_code=409, detail="Only terminal failed catalog assets may be reset")
+    from ..models import ProcessingJob
+    if row.media_id and (await db.execute(select(ProcessingJob.id).where(
+            ProcessingJob.media_id == row.media_id,
+            ProcessingJob.status.in_(("pending", "running"))).limit(1))).scalar():
+        raise HTTPException(409, "This asset still has queued or running jobs; wait for them to finish before retrying")
     row.attempts, row.status, row.error = 0, "retry", None
     await db.commit()
     return {"asset_id": asset_id, "status": "retry", "note": "Reset only; next explicitly authorized bounded run may queue it"}
 
 
 @router.post("/run")
-async def run(request: Request, body: CatalogOptions):
+async def run(request: Request, body: CatalogOptions, db: AsyncSession = Depends(get_db)):
     require_admin(request)
+    if not body.dry_run and await db.get(CatalogCheckpoint, "runner"):
+        # The API may not carry the runner's role-specific scope CSV/overlay.
+        # Manual admission here must never silently widen a managed catch-up.
+        raise HTTPException(409, "Managed intake owns catalog admissions. Use runner pause/resume and failed-item reset; manual preview remains available.")
     try:
         return await run_catalog(body)
     except ImportFailure as exc:

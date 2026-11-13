@@ -5,6 +5,94 @@
  * obtv-ai media intelligence platform API
  * OpenAPI spec version: 0.1.0
  */
+export interface CuratorControlResult {
+  note: string;
+  asset_id?: string;
+  status?: string;
+}
+
+export type CuratorCatalogAssetItemMetadataSnapshot = { [key: string]: unknown };
+
+export interface CuratorCatalogAssetItem {
+  asset_id: string;
+  asset_type: string;
+  status: string;
+  attempts: number;
+  /** @nullable */
+  error?: string | null;
+  /** @nullable */
+  media_id?: string | null;
+  /** @nullable */
+  updated_at?: string | null;
+  metadata_snapshot: CuratorCatalogAssetItemMetadataSnapshot;
+}
+
+export interface CuratorCatalogAssetPage {
+  items: CuratorCatalogAssetItem[];
+  /** @nullable */
+  next: string | null;
+}
+
+export interface CuratorIngestTask {
+  job_id: string;
+  asset_id: string;
+  media_id?: string;
+  filename: string;
+  job_type: string;
+  status: string;
+  /** @nullable */
+  progress?: number | null;
+  /** @nullable */
+  started_at?: string | null;
+  /** @nullable */
+  error?: string | null;
+}
+
+export type CuratorIngestRunStats = { [key: string]: unknown };
+
+export interface CuratorIngestRun {
+  id: string;
+  started_at: string;
+  /** @nullable */
+  finished_at?: string | null;
+  dry_run: boolean;
+  stats: CuratorIngestRunStats;
+  /** @nullable */
+  error?: string | null;
+}
+
+export type CuratorIngestOverviewCounts = {[key: string]: number};
+
+export type CuratorIngestOverviewMediaCounts = {[key: string]: number};
+
+export type CuratorIngestOverviewTaskCounts = {[key: string]: number};
+
+export type CuratorIngestOverviewScope = {
+  configured: boolean;
+  /** @nullable */
+  total: number | null;
+  description: string;
+};
+
+export interface CuratorIngestOverview {
+  observed_at: string;
+  runner_state: string;
+  heartbeat_fresh: boolean;
+  /** @nullable */
+  heartbeat_at?: string | null;
+  paused: boolean;
+  /** @nullable */
+  error?: string | null;
+  /** @nullable */
+  max_inflight?: number | null;
+  counts: CuratorIngestOverviewCounts;
+  media_counts: CuratorIngestOverviewMediaCounts;
+  task_counts: CuratorIngestOverviewTaskCounts;
+  tasks: CuratorIngestTask[];
+  runs: CuratorIngestRun[];
+  scope: CuratorIngestOverviewScope;
+}
+
 export interface EditorialRules {
   /** @nullable */
   text?: string | null;
@@ -3706,6 +3794,16 @@ export interface TrainingEvaluationReviewInput {
   checked_grounding_and_style: boolean;
   scores: TrainingEvaluationReviewInputScores;
 }
+
+export type GetCuratorCatalogAssetsParams = {
+status?: string;
+after?: string;
+/**
+ * @minimum 1
+ * @maximum 199
+ */
+limit?: number;
+};
 
 export type GetTrainingAdminState200 = { [key: string]: unknown };
 

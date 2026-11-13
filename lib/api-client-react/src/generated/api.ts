@@ -47,8 +47,11 @@ import type {
   CollectionAssetInput,
   CollectionInput,
   Conversation,
+  CuratorCatalogAssetPage,
+  CuratorControlResult,
   CuratorFolderListOut,
   CuratorFolderSelectInput,
+  CuratorIngestOverview,
   CuratorLinkInput,
   CuratorLinkResult,
   DeleteSavedSearch200,
@@ -73,6 +76,7 @@ import type {
   GetCaptionsParams,
   GetCoAppearancesParams,
   GetCoMomentsParams,
+  GetCuratorCatalogAssetsParams,
   GetDubReviewParams,
   GetEditorialScopeParams,
   GetEditorialStateParams,
@@ -262,6 +266,350 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getGetCuratorIngestOverviewUrl = () => {
+
+
+
+
+  return `/api/curator/catalog/overview`
+}
+
+export const getCuratorIngestOverview = async ( options?: RequestInit): Promise<CuratorIngestOverview> => {
+
+  return customFetch<CuratorIngestOverview>(getGetCuratorIngestOverviewUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetCuratorIngestOverviewQueryKey = () => {
+    return [
+    `/api/curator/catalog/overview`
+    ] as const;
+    }
+
+
+export const getGetCuratorIngestOverviewQueryOptions = <TData = Awaited<ReturnType<typeof getCuratorIngestOverview>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCuratorIngestOverview>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCuratorIngestOverviewQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCuratorIngestOverview>>> = ({ signal }) => getCuratorIngestOverview({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCuratorIngestOverview>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetCuratorIngestOverviewQueryResult = NonNullable<Awaited<ReturnType<typeof getCuratorIngestOverview>>>
+export type GetCuratorIngestOverviewQueryError = ErrorType<unknown>
+
+
+
+export function useGetCuratorIngestOverview<TData = Awaited<ReturnType<typeof getCuratorIngestOverview>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCuratorIngestOverview>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetCuratorIngestOverviewQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getPauseCuratorRunnerUrl = () => {
+
+
+
+
+  return `/api/curator/catalog/runner/pause`
+}
+
+export const pauseCuratorRunner = async ( options?: RequestInit): Promise<CuratorControlResult> => {
+
+  return customFetch<CuratorControlResult>(getPauseCuratorRunnerUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getPauseCuratorRunnerMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof pauseCuratorRunner>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof pauseCuratorRunner>>, TError,void, TContext> => {
+
+const mutationKey = ['pauseCuratorRunner'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof pauseCuratorRunner>>, void> = () => {
+
+
+          return  pauseCuratorRunner(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PauseCuratorRunnerMutationResult = NonNullable<Awaited<ReturnType<typeof pauseCuratorRunner>>>
+
+    export type PauseCuratorRunnerMutationError = ErrorType<unknown>
+
+    export const usePauseCuratorRunner = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof pauseCuratorRunner>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof pauseCuratorRunner>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getPauseCuratorRunnerMutationOptions(options));
+    }
+
+export const getResumeCuratorRunnerUrl = () => {
+
+
+
+
+  return `/api/curator/catalog/runner/resume`
+}
+
+export const resumeCuratorRunner = async ( options?: RequestInit): Promise<CuratorControlResult> => {
+
+  return customFetch<CuratorControlResult>(getResumeCuratorRunnerUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getResumeCuratorRunnerMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resumeCuratorRunner>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof resumeCuratorRunner>>, TError,void, TContext> => {
+
+const mutationKey = ['resumeCuratorRunner'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resumeCuratorRunner>>, void> = () => {
+
+
+          return  resumeCuratorRunner(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResumeCuratorRunnerMutationResult = NonNullable<Awaited<ReturnType<typeof resumeCuratorRunner>>>
+
+    export type ResumeCuratorRunnerMutationError = ErrorType<unknown>
+
+    export const useResumeCuratorRunner = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resumeCuratorRunner>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof resumeCuratorRunner>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getResumeCuratorRunnerMutationOptions(options));
+    }
+
+export const getRetryCuratorCatalogAssetUrl = (assetId: string,) => {
+
+
+
+
+  return `/api/curator/catalog/assets/${assetId}/retry`
+}
+
+export const retryCuratorCatalogAsset = async (assetId: string, options?: RequestInit): Promise<CuratorControlResult> => {
+
+  return customFetch<CuratorControlResult>(getRetryCuratorCatalogAssetUrl(assetId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRetryCuratorCatalogAssetMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryCuratorCatalogAsset>>, TError,{assetId: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof retryCuratorCatalogAsset>>, TError,{assetId: string}, TContext> => {
+
+const mutationKey = ['retryCuratorCatalogAsset'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof retryCuratorCatalogAsset>>, {assetId: string}> = (props) => {
+          const {assetId} = props ?? {};
+
+          return  retryCuratorCatalogAsset(assetId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RetryCuratorCatalogAssetMutationResult = NonNullable<Awaited<ReturnType<typeof retryCuratorCatalogAsset>>>
+
+    export type RetryCuratorCatalogAssetMutationError = ErrorType<unknown>
+
+    export const useRetryCuratorCatalogAsset = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryCuratorCatalogAsset>>, TError,{assetId: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof retryCuratorCatalogAsset>>,
+        TError,
+        {assetId: string},
+        TContext
+      > => {
+      return useMutation(getRetryCuratorCatalogAssetMutationOptions(options));
+    }
+
+export const getGetCuratorCatalogAssetsUrl = (params?: GetCuratorCatalogAssetsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/curator/catalog/assets?${stringifiedParams}` : `/api/curator/catalog/assets`
+}
+
+export const getCuratorCatalogAssets = async (params?: GetCuratorCatalogAssetsParams, options?: RequestInit): Promise<CuratorCatalogAssetPage> => {
+
+  return customFetch<CuratorCatalogAssetPage>(getGetCuratorCatalogAssetsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetCuratorCatalogAssetsQueryKey = (params?: GetCuratorCatalogAssetsParams,) => {
+    return [
+    `/api/curator/catalog/assets`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetCuratorCatalogAssetsQueryOptions = <TData = Awaited<ReturnType<typeof getCuratorCatalogAssets>>, TError = ErrorType<unknown>>(params?: GetCuratorCatalogAssetsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCuratorCatalogAssets>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCuratorCatalogAssetsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCuratorCatalogAssets>>> = ({ signal }) => getCuratorCatalogAssets(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCuratorCatalogAssets>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetCuratorCatalogAssetsQueryResult = NonNullable<Awaited<ReturnType<typeof getCuratorCatalogAssets>>>
+export type GetCuratorCatalogAssetsQueryError = ErrorType<unknown>
+
+
+
+export function useGetCuratorCatalogAssets<TData = Awaited<ReturnType<typeof getCuratorCatalogAssets>>, TError = ErrorType<unknown>>(
+ params?: GetCuratorCatalogAssetsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCuratorCatalogAssets>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetCuratorCatalogAssetsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetTrainingAdminStateUrl = () => {
 

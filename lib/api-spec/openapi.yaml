@@ -44,6 +44,70 @@ tags:
   - name: editorial
     description: Team workspaces, collections and personal desk
 paths:
+  /curator/catalog/overview:
+    get:
+      operationId: getCuratorIngestOverview
+      tags: [curator]
+      responses:
+        "200":
+          description: Database-backed ingestion snapshot; not worker-liveness certification
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CuratorIngestOverview"
+  /curator/catalog/runner/pause:
+    post:
+      operationId: pauseCuratorRunner
+      tags: [curator]
+      responses:
+        "200":
+          description: New admissions paused; existing work drains
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CuratorControlResult"
+  /curator/catalog/runner/resume:
+    post:
+      operationId: resumeCuratorRunner
+      tags: [curator]
+      responses:
+        "200":
+          description: Pause acknowledged; does not start a stopped service
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CuratorControlResult"
+  /curator/catalog/assets/{asset_id}/retry:
+    post:
+      operationId: retryCuratorCatalogAsset
+      tags: [curator]
+      parameters:
+        - name: asset_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Failed item reset for a bounded retry; not immediately dispatched
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CuratorControlResult"
+  /curator/catalog/assets:
+    get:
+      operationId: getCuratorCatalogAssets
+      tags: [curator]
+      parameters:
+        - { name: status, in: query, schema: { type: string, default: review } }
+        - { name: after, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 25, minimum: 1, maximum: 199 } }
+      responses:
+        "200":
+          description: Cursor-paginated catalog records
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CuratorCatalogAssetPage"
   /training:
     $ref: "./training.yaml#/paths/~1training"
   /training/examples:
@@ -5037,6 +5101,77 @@ components:
           schema:
             $ref: "#/components/schemas/CampaignErrorResponse"
   schemas:
+    CuratorControlResult:
+      type: object
+      required: [note]
+      properties:
+        note: { type: string }
+        asset_id: { type: string }
+        status: { type: string }
+    CuratorCatalogAssetItem:
+      type: object
+      required: [asset_id, asset_type, status, attempts, metadata_snapshot]
+      properties:
+        asset_id: { type: string }
+        asset_type: { type: string }
+        status: { type: string }
+        attempts: { type: integer }
+        error: { type: [string, "null"] }
+        media_id: { type: [string, "null"] }
+        updated_at: { type: [string, "null"] }
+        metadata_snapshot: { type: object, additionalProperties: true }
+    CuratorCatalogAssetPage:
+      type: object
+      required: [items, next]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/CuratorCatalogAssetItem" } }
+        next: { type: [string, "null"] }
+    CuratorIngestTask:
+      type: object
+      required: [job_id, asset_id, filename, job_type, status]
+      properties:
+        job_id: { type: string }
+        asset_id: { type: string }
+        media_id: { type: string }
+        filename: { type: string }
+        job_type: { type: string }
+        status: { type: string }
+        progress: { type: [number, "null"] }
+        started_at: { type: [string, "null"] }
+        error: { type: [string, "null"] }
+    CuratorIngestRun:
+      type: object
+      required: [id, started_at, dry_run, stats]
+      properties:
+        id: { type: string }
+        started_at: { type: string }
+        finished_at: { type: [string, "null"] }
+        dry_run: { type: boolean }
+        stats: { type: object, additionalProperties: true }
+        error: { type: [string, "null"] }
+    CuratorIngestOverview:
+      type: object
+      required: [observed_at, runner_state, heartbeat_fresh, paused, counts, media_counts, task_counts, tasks, runs, scope]
+      properties:
+        observed_at: { type: string }
+        runner_state: { type: string }
+        heartbeat_fresh: { type: boolean }
+        heartbeat_at: { type: [string, "null"] }
+        paused: { type: boolean }
+        error: { type: [string, "null"] }
+        max_inflight: { type: [integer, "null"] }
+        counts: { type: object, additionalProperties: { type: integer } }
+        media_counts: { type: object, additionalProperties: { type: integer } }
+        task_counts: { type: object, additionalProperties: { type: integer } }
+        tasks: { type: array, items: { $ref: "#/components/schemas/CuratorIngestTask" } }
+        runs: { type: array, items: { $ref: "#/components/schemas/CuratorIngestRun" } }
+        scope:
+          type: object
+          required: [configured, total, description]
+          properties:
+            configured: { type: boolean }
+            total: { type: [integer, "null"] }
+            description: { type: string }
     EditorialRules:
       type: object
       properties:

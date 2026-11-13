@@ -17,3 +17,16 @@ admission implementation actually uses it. Preserve the original-air-date
 ordering and admission limits. Clear historical failure pauses only after real
 dependency probes, then verify actual media processing and a fresh runner
 heartbeat rather than reporting online consumers as active ingestion.
+
+Do not permit manual API admission to bypass a managed runner's scope.
+The API and runner can have different role-specific mounts; absence of the
+manifest in the API does not mean that intake is unscoped.
+
+**Why:** The production API could observe catalog records but did not have the
+audited manifest that constrained the dedicated runner. Offering independent
+manual queueing there could silently admit a different cohort.
+
+**How to apply:** When a managed runner owns admission, keep administrative
+pause/resume and failed-item reset available, but reject independent manual
+admission. Label counts as tracked records unless a verified scope denominator
+is available; do not invent archive-wide or air-year completion percentages.

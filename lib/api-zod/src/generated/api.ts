@@ -8,6 +8,96 @@
 import * as zod from 'zod';
 
 
+export const GetCuratorIngestOverviewResponse = zod.object({
+  "observed_at": zod.string(),
+  "runner_state": zod.string(),
+  "heartbeat_fresh": zod.boolean(),
+  "heartbeat_at": zod.string().nullish(),
+  "paused": zod.boolean(),
+  "error": zod.string().nullish(),
+  "max_inflight": zod.number().nullish(),
+  "counts": zod.record(zod.string(), zod.number()),
+  "media_counts": zod.record(zod.string(), zod.number()),
+  "task_counts": zod.record(zod.string(), zod.number()),
+  "tasks": zod.array(zod.object({
+  "job_id": zod.string(),
+  "asset_id": zod.string(),
+  "media_id": zod.string().optional(),
+  "filename": zod.string(),
+  "job_type": zod.string(),
+  "status": zod.string(),
+  "progress": zod.number().nullish(),
+  "started_at": zod.string().nullish(),
+  "error": zod.string().nullish()
+})),
+  "runs": zod.array(zod.object({
+  "id": zod.string(),
+  "started_at": zod.string(),
+  "finished_at": zod.string().nullish(),
+  "dry_run": zod.boolean(),
+  "stats": zod.record(zod.string(), zod.unknown()),
+  "error": zod.string().nullish()
+})),
+  "scope": zod.object({
+  "configured": zod.boolean(),
+  "total": zod.number().nullable(),
+  "description": zod.string()
+})
+})
+
+
+export const PauseCuratorRunnerResponse = zod.object({
+  "note": zod.string(),
+  "asset_id": zod.string().optional(),
+  "status": zod.string().optional()
+})
+
+
+export const ResumeCuratorRunnerResponse = zod.object({
+  "note": zod.string(),
+  "asset_id": zod.string().optional(),
+  "status": zod.string().optional()
+})
+
+
+export const RetryCuratorCatalogAssetParams = zod.object({
+  "asset_id": zod.coerce.string()
+})
+
+export const RetryCuratorCatalogAssetResponse = zod.object({
+  "note": zod.string(),
+  "asset_id": zod.string().optional(),
+  "status": zod.string().optional()
+})
+
+
+export const getCuratorCatalogAssetsQueryStatusDefault = `review`;
+export const getCuratorCatalogAssetsQueryLimitDefault = 25;
+export const getCuratorCatalogAssetsQueryLimitMax = 199;
+
+
+
+export const GetCuratorCatalogAssetsQueryParams = zod.object({
+  "status": zod.coerce.string().default(getCuratorCatalogAssetsQueryStatusDefault),
+  "after": zod.coerce.string().optional(),
+  "limit": zod.coerce.number().min(1).max(getCuratorCatalogAssetsQueryLimitMax).default(getCuratorCatalogAssetsQueryLimitDefault)
+})
+
+export const GetCuratorCatalogAssetsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "asset_id": zod.string(),
+  "asset_type": zod.string(),
+  "status": zod.string(),
+  "attempts": zod.number(),
+  "error": zod.string().nullish(),
+  "media_id": zod.string().nullish(),
+  "updated_at": zod.string().nullish(),
+  "metadata_snapshot": zod.record(zod.string(), zod.unknown())
+})),
+  "next": zod.string().nullable()
+})
+
+
 /**
  * @summary Admin-only curated examples, immutable datasets and paired evaluations
  */
