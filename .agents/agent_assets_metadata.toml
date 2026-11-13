@@ -300,3 +300,17 @@ mtime_ms = 1793641294445
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:e12e5f72-1e7d-4b31-9ae5-d3e9086b0a72/8f4b30b8-1655-455f-bb9f-32558240f72b/8a34a8bf-01cf-4e65-a048-e2cc42893a2c"
 storage_version_token = "1793641318921043"
 content_type = "text/csv"
+
+[[outputs]]
+id = "nj0O7n2PcU3T0LrYy1gAP"
+uri = "file://generated-artifacts/dub-review/spanish-passage-preview.wav"
+type = "audio"
+title = "Spanish passage preview — 2:42 source passage"
+description = "4.82-second preview using the passage’s existing stock voice. Shortened Spanish wording fits the 5.11-second window; awaiting approval, not resumed."
+logical_id = "3930aabe-9b34-4a01-9e2e-41bbc056fb85"
+content_hash = "sha256:33f75d69ad3d0599f6376a22a1a42e97ee3b180a50d6d05c7db0f59101d842d6"
+size = 231210
+mtime_ms = 1794552585111
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:e12e5f72-1e7d-4b31-9ae5-d3e9086b0a72/3930aabe-9b34-4a01-9e2e-41bbc056fb85/09271e3e-eb9c-454b-a733-034e87250674"
+storage_version_token = "1794552597443882"
+content_type = "audio/wav"
