@@ -1,0 +1,19 @@
+---
+name: New GPU server overnight ingestion policy
+description: User-approved Pacific schedule and graceful handoff between bulk ingestion and editor work.
+---
+
+The user approved the new GPU server helping ingest Monday–Friday from 8 PM to
+7 AM Pacific and 24 hours on weekends, with a graceful 7 AM drain.
+Use America/Los_Angeles so the schedule follows daylight saving time.
+The two RTX GPUs participate; keep the H100 reserved for inference.
+The old ingestion-only server continues its regular around-the-clock role.
+
+**Why:** The user wants spare overnight capacity used without competing with
+editors during the workday, and explicitly approved the proposed graceful drain.
+
+**How to apply:** Stop accepting new bulk tasks during business hours or when
+interactive work is waiting. Do not kill in-flight tasks to enforce the cutoff;
+explain that an accepted task can extend beyond 7 AM or delay a late editor.
+Preserve existing 2026 original-air-date scope and ordering. This overnight role
+is an explicit exception to treating the new RTX server as interactive-only.

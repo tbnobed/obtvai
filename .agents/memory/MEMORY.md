@@ -72,3 +72,4 @@
 - [Replacement GPU assignment](replacement-gpu-assignment.md) — bind services by GPU UUID; host and container numeric device ordering can differ.
 - [Isolated restore rehearsals](isolated-restore-rehearsals.md) — isolate copied jobs/mail, use internal-network helpers, and preserve Qdrant open-file limits.
 - [Migration runtime overlays](migration-runtime-overlays.md) — preserve role-specific code and scope manifests; copied environment settings alone can silently lose intake restrictions.
+- [Overnight RTX ingestion](gpu-offhours-policy.md) — new RTX GPUs help 8 PM–7 AM Pacific and all weekend; graceful drain, H100 reserved, old host continues.
