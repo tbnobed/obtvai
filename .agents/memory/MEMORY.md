@@ -70,3 +70,4 @@
 - [Translation language policy](translation-language-policy.md) — Original is not English; support English targets and automatic source-language detection.
 - [Planned Dell main host](main-host-hardware.md) — user is preparing a 72-core Dell as the application's main host; cutover is not yet confirmed.
 - [Replacement GPU assignment](replacement-gpu-assignment.md) — bind services by GPU UUID; host and container numeric device ordering can differ.
+- [Isolated restore rehearsals](isolated-restore-rehearsals.md) — isolate copied jobs/mail, use internal-network helpers, and preserve Qdrant open-file limits.
