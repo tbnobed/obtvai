@@ -34,3 +34,9 @@ The user installed a Tesla T4 in the Dell for possible text-to-speech use later.
 **Why:** The user explicitly reserved this GPU for later use; installation does not authorize moving current speech workloads.
 
 **How to apply:** Keep the T4 unassigned until speech-service setup is requested.
+
+The user added a new GPU server and said: "don't use it for ingest just yet."
+
+**Why:** The user requested NVIDIA driver installation only, not workload enrollment.
+
+**How to apply:** Keep the new server out of ingestion until the user explicitly authorizes it. Driver installation and hardware verification do not authorize adding queue consumers or a scheduler.
