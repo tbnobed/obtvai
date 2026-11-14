@@ -24,7 +24,8 @@ bypass for automatic ingestion stages.
 
 **Why:** Production verification found automatic diarization and caption work
 running during business hours through the always-consumed interactive queue
-even while the dedicated ingestion queue was disabled.
+even while the dedicated ingestion queue was disabled. Both API retries and
+CPU workers publishing follow-up stages can introduce this bypass.
 
 **How to apply:** Distinguish automatic ingestion from editor-requested work
 when routing all downstream GPU stages. Verify actual task execution before

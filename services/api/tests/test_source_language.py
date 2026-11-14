@@ -59,7 +59,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         with patch("app.worker_client.enqueue_job", new_callable=AsyncMock) as enqueue:
             await set_source_language("asset", SourceLanguageIn(language="en", reprocess=True),
                                      Database(), SimpleNamespace(role="admin"))
-            enqueue.assert_awaited_once_with("transcribe", "asset", "new-job")
+            enqueue.assert_awaited_once_with("transcribe", "asset", "new-job", interactive=True)
 
 
 def load(name):

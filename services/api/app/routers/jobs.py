@@ -230,7 +230,9 @@ async def retry_job(id: str, db: AsyncSession = Depends(get_db)):
     await db.refresh(job)
 
     from ..worker_client import enqueue_job
-    await enqueue_job(job.job_type, job.media_id, job.id, extra=_legacy_params_from_logs(job.job_type, job.params, job.logs))
+    await enqueue_job(job.job_type, job.media_id, job.id,
+                      extra=_legacy_params_from_logs(job.job_type, job.params, job.logs),
+                      interactive=True)
 
     return _enrich(job, asset)
 

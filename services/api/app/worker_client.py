@@ -15,8 +15,8 @@ _celery.conf.task_serializer = "json"
 _celery.conf.broker_connection_retry_on_startup = True
 
 
-async def _publish(queue: str, task_name: str, kwargs: dict, task_id: str):
-    queue = publication_queue(queue, task_name)
+async def _publish(queue: str, task_name: str, kwargs: dict, task_id: str, *, interactive: bool = False):
+    queue = publication_queue(queue, task_name, interactive=interactive)
     # send_task is blocking (sync Redis connection), so run it off the event loop.
     await run_in_threadpool(
         _celery.send_task,
@@ -33,7 +33,8 @@ async def enqueue_ingest(media_id: str) -> str:
     return task_id
 
 
-async def enqueue_job(job_type: str, media_id: str | None, job_id: str, extra: dict | None = None) -> str:
+async def enqueue_job(job_type: str, media_id: str | None, job_id: str, extra: dict | None = None,
+                      *, interactive: bool = False) -> str:
     task_map = {
         "ingest": ("ingest", "tasks.ingest.run_ingest_pipeline"),
         "catalog_ingest": ("ingest", "tasks.catalog_media.ingest"),
@@ -78,7 +79,7 @@ async def enqueue_job(job_type: str, media_id: str | None, job_id: str, extra: d
     # the task identity stable lets the worker resume its own running job after
     # a broker/ack gap instead of treating the retry as a different producer.
     task_id = job_id if job_type in ("ingest", "catalog_ingest") else str(uuid.uuid4())
-    await _publish(queue, task_name, payload, task_id)
+    await _publish(queue, task_name, payload, task_id, interactive=interactive)
     return job_id
 
 

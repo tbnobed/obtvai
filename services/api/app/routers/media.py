@@ -436,7 +436,7 @@ async def run_stage(id: str, body: RunStageIn, db: AsyncSession = Depends(get_db
             raise HTTPException(status_code=409, detail="This stage is already pending or running")
         from ..worker_client import enqueue_job
         try:
-            await enqueue_job(body.job_type, id, active.id)
+            await enqueue_job(body.job_type, id, active.id, interactive=True)
         except Exception as e:
             raise HTTPException(status_code=502, detail=f"Failed to re-queue stuck stage: {e}")
         out = ProcessingJobOut.model_validate(active)
@@ -452,7 +452,7 @@ async def run_stage(id: str, body: RunStageIn, db: AsyncSession = Depends(get_db
 
     from ..worker_client import enqueue_job
     try:
-        await enqueue_job(body.job_type, id, job.id)
+        await enqueue_job(body.job_type, id, job.id, interactive=True)
     except Exception as e:
         job.status = "error"
         job.error_message = f"enqueue failed: {e}"

@@ -59,7 +59,7 @@ async def set_source_language(id: str, body: SourceLanguageIn,
         await db.refresh(job)
         from ..worker_client import enqueue_job
         try:
-            await enqueue_job("transcribe", id, job.id)
+            await enqueue_job("transcribe", id, job.id, interactive=True)
         except Exception as error:
             job.status = "error"
             job.error_message = "Failed to enqueue source-language repair"
