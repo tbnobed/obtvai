@@ -17,3 +17,15 @@ interactive work is waiting. Do not kill in-flight tasks to enforce the cutoff;
 explain that an accepted task can extend beyond 7 AM or delay a late editor.
 Preserve existing 2026 original-air-date scope and ordering. This overnight role
 is an explicit exception to treating the new RTX server as interactive-only.
+
+Off-hours admission must cover every queue carrying bulk GPU analysis, not just
+the dedicated ingestion queue. Shared interactive queues must not become a
+bypass for automatic ingestion stages.
+
+**Why:** Production verification found automatic diarization and caption work
+running during business hours through the always-consumed interactive queue
+even while the dedicated ingestion queue was disabled.
+
+**How to apply:** Distinguish automatic ingestion from editor-requested work
+when routing all downstream GPU stages. Verify actual task execution before
+and after the schedule boundary, not only the admission status.
