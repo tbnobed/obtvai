@@ -1,0 +1,70 @@
+diff --git a/lib/parse.js b/lib/parse.js
+index caa2b86aa5a567df33cef4bda3c7a97794f439f8..f55a1f18978655b6cd2399db01921f1802fd0eb1 100644
+--- a/lib/parse.js
++++ b/lib/parse.js
+@@ -139,19 +139,14 @@ const normalizeSimpleBranch = branch => {
+   return value.replace(/\\(.)/g, '$1');
+ };
+ 
+-const hasRepeatedCharPrefixOverlap = branches => {
+-  const values = branches.map(normalizeSimpleBranch).filter(Boolean);
++const hasLiteralPrefixOverlap = branches => {
++  // Compare case-insensitively too, so nocase/flags cannot restore ambiguity.
++  const values = branches.map(normalizeSimpleBranch).filter(Boolean).map(value => value.toLowerCase());
+ 
+   for (let i = 0; i < values.length; i++) {
+     for (let j = i + 1; j < values.length; j++) {
+       const a = values[i];
+       const b = values[j];
+-      const char = a[0];
+-
+-      if (!char || a !== char.repeat(a.length) || b !== char.repeat(b.length)) {
+-        continue;
+-      }
+-
+       if (a === b || a.startsWith(b) || b.startsWith(a)) {
+         return true;
+       }
+@@ -281,6 +276,23 @@ const repeatedExtglobRecursion = pattern => {
+ };
+ 
+ const analyzeRepeatedExtglob = (body, options) => {
++  const branches = splitTopLevel(body).map(branch => branch.trim());
++
++  // GHSA-fc5q-39xc-vjpf: every branch in a repeated extglob must be
++  // non-empty, literal and prefix-free. Otherwise use the existing literal
++  // fallback instead of emitting nested or ambiguous unbounded quantifiers.
++  if (branches.some(branch => branch === '' || !isPlainBranch(branch)) ||
++      hasLiteralPrefixOverlap(branches)) {
++    return { risky: true };
++  }
++
++  // Unicode case folding can make otherwise distinct literal branches equal.
++  const ignoreCase = options.nocase === true ||
++    (typeof options.flags === 'string' && options.flags.includes('i'));
++  if (ignoreCase && branches.length > 1 && branches.some(branch => /[^\x00-\x7f]/.test(branch))) {
++    return { risky: true };
++  }
++
+   if (options.maxExtglobRecursion === false) {
+     return { risky: false };
+   }
+@@ -290,18 +302,6 @@ const analyzeRepeatedExtglob = (body, options) => {
+       ? options.maxExtglobRecursion
+       : constants.DEFAULT_MAX_EXTGLOB_RECURSION;
+ 
+-  const branches = splitTopLevel(body).map(branch => branch.trim());
+-
+-  if (branches.length > 1) {
+-    if (
+-      branches.some(branch => branch === '') ||
+-      branches.some(branch => /^[*?]+$/.test(branch)) ||
+-      hasRepeatedCharPrefixOverlap(branches)
+-    ) {
+-      return { risky: true };
+-    }
+-  }
+-
+   for (const branch of branches) {
+     const safeOutput = getStarExtglobSequenceOutput(branch);
+     if (safeOutput) {

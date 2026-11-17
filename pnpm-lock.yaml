@@ -173,6 +173,14 @@ overrides:
   vite@>=7.0.0 <=7.3.6: '>=7.3.7'
   zod@<4.6.6: '>=4.6.6'
 
+patchedDependencies:
+  picomatch@2.3.2:
+    hash: 3e1de44694e3208af0a03559c8a55da54e10c1b4711bffc93c4e4d6c1d8f6ba2
+    path: patches/picomatch@2.3.2.patch
+  picomatch@4.0.5:
+    hash: a8fd12282a426dec5cdff7d83009113b139438491bea60c0acfbb9fbcc92adfa
+    path: patches/picomatch@4.0.5.patch
+
 importers:
 
   .:
@@ -5337,9 +5345,9 @@ snapshots:
     dependencies:
       reusify: 1.1.0
 
-  fdir@6.5.0(picomatch@4.0.5):
+  fdir@6.5.0(picomatch@4.0.5(patch_hash=a8fd12282a426dec5cdff7d83009113b139438491bea60c0acfbb9fbcc92adfa)):
     optionalDependencies:
-      picomatch: 4.0.5
+      picomatch: 4.0.5(patch_hash=a8fd12282a426dec5cdff7d83009113b139438491bea60c0acfbb9fbcc92adfa)
 
   figures@6.1.0:
     dependencies:
@@ -5955,7 +5963,7 @@ snapshots:
   micromatch@4.0.8:
     dependencies:
       braces: 3.0.3
-      picomatch: 2.3.2
+      picomatch: 2.3.2(patch_hash=3e1de44694e3208af0a03559c8a55da54e10c1b4711bffc93c4e4d6c1d8f6ba2)
 
   mime-db@1.52.0: {}
 
@@ -6129,9 +6137,9 @@ snapshots:
 
   picocolors@1.1.1: {}
 
-  picomatch@2.3.2: {}
+  picomatch@2.3.2(patch_hash=3e1de44694e3208af0a03559c8a55da54e10c1b4711bffc93c4e4d6c1d8f6ba2): {}
 
-  picomatch@4.0.5: {}
+  picomatch@4.0.5(patch_hash=a8fd12282a426dec5cdff7d83009113b139438491bea60c0acfbb9fbcc92adfa): {}
 
   pino-abstract-transport@2.0.0:
     dependencies:
@@ -6565,8 +6573,8 @@ snapshots:
 
   tinyglobby@0.2.17:
     dependencies:
-      fdir: 6.5.0(picomatch@4.0.5)
-      picomatch: 4.0.5
+      fdir: 6.5.0(picomatch@4.0.5(patch_hash=a8fd12282a426dec5cdff7d83009113b139438491bea60c0acfbb9fbcc92adfa))
+      picomatch: 4.0.5(patch_hash=a8fd12282a426dec5cdff7d83009113b139438491bea60c0acfbb9fbcc92adfa)
 
   tldts-core@7.4.13: {}
 
@@ -6736,8 +6744,8 @@ snapshots:
   vite@7.3.8(@types/node@25.9.4)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.0)(yaml@2.9.1):
     dependencies:
       esbuild: 0.28.2
-      fdir: 6.5.0(picomatch@4.0.5)
-      picomatch: 4.0.5
+      fdir: 6.5.0(picomatch@4.0.5(patch_hash=a8fd12282a426dec5cdff7d83009113b139438491bea60c0acfbb9fbcc92adfa))
+      picomatch: 4.0.5(patch_hash=a8fd12282a426dec5cdff7d83009113b139438491bea60c0acfbb9fbcc92adfa)
       postcss: 8.5.33
       rollup: 4.62.2
       tinyglobby: 0.2.17

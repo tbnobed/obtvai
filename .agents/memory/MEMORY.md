@@ -74,3 +74,4 @@
 - [Migration runtime overlays](migration-runtime-overlays.md) — preserve role-specific code and scope manifests; copied environment settings alone can silently lose intake restrictions.
 - [Overnight RTX ingestion](gpu-offhours-policy.md) — new RTX GPUs help 8 PM–7 AM Pacific and all weekend; graceful drain, H100 reserved, old host continues.
 - [Studio task ownership](studio-task-ownership.md) — persisted running status is not live work; recover interrupted reviews without changing drafts or accepting late results.
+- [Regex security backports](regex-security-backports.md) — advisory examples are not exhaustive; cover alternation and case-folding variants with killable regression tests.

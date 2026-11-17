@@ -144,3 +144,7 @@ overrides:
   undici@>=8.0.0 <8.12.2: '>=8.12.2'
   vite@>=7.0.0 <=7.3.6: '>=7.3.7'
   zod@<4.6.6: '>=4.6.6'
+
+patchedDependencies:
+  picomatch@2.3.2: patches/picomatch@2.3.2.patch
+  picomatch@4.0.5: patches/picomatch@4.0.5.patch

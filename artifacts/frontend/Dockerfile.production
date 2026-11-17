@@ -8,6 +8,7 @@ RUN npm install -g pnpm@10
 # pnpm fetch downloads every package into the store using ONLY the lockfile,
 # so source-code edits reuse this cached layer instead of re-downloading.
 COPY pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches/ ./patches/
 RUN pnpm fetch
 
 COPY package.json tsconfig.base.json tsconfig.json ./

@@ -1,0 +1,70 @@
+diff --git a/lib/parse.js b/lib/parse.js
+index a85bb2d441e5c20331181411f67bef7a2d0a0d88..42fe146b88fa70e77d98c7ef2ce171bd6cc702e9 100644
+--- a/lib/parse.js
++++ b/lib/parse.js
+@@ -139,19 +139,14 @@ const normalizeSimpleBranch = branch => {
+   return value.replace(/\\(.)/g, '$1');
+ };
+ 
+-const hasRepeatedCharPrefixOverlap = branches => {
+-  const values = branches.map(normalizeSimpleBranch).filter(Boolean);
++const hasLiteralPrefixOverlap = branches => {
++  // Compare case-insensitively too, so nocase/flags cannot restore ambiguity.
++  const values = branches.map(normalizeSimpleBranch).filter(Boolean).map(value => value.toLowerCase());
+ 
+   for (let i = 0; i < values.length; i++) {
+     for (let j = i + 1; j < values.length; j++) {
+       const a = values[i];
+       const b = values[j];
+-      const char = a[0];
+-
+-      if (!char || a !== char.repeat(a.length) || b !== char.repeat(b.length)) {
+-        continue;
+-      }
+-
+       if (a === b || a.startsWith(b) || b.startsWith(a)) {
+         return true;
+       }
+@@ -285,6 +280,23 @@ const repeatedExtglobRecursion = pattern => {
+ };
+ 
+ const analyzeRepeatedExtglob = (body, options) => {
++  const branches = splitTopLevel(body).map(branch => branch.trim());
++
++  // GHSA-fc5q-39xc-vjpf: every branch in a repeated extglob must be
++  // non-empty, literal and prefix-free. Otherwise use the existing literal
++  // fallback instead of emitting nested or ambiguous unbounded quantifiers.
++  if (branches.some(branch => branch === '' || !isPlainBranch(branch)) ||
++      hasLiteralPrefixOverlap(branches)) {
++    return { risky: true };
++  }
++
++  // Unicode case folding can make otherwise distinct literal branches equal.
++  const ignoreCase = options.nocase === true ||
++    (typeof options.flags === 'string' && options.flags.includes('i'));
++  if (ignoreCase && branches.length > 1 && branches.some(branch => /[^\x00-\x7f]/.test(branch))) {
++    return { risky: true };
++  }
++
+   if (options.maxExtglobRecursion === false) {
+     return { risky: false };
+   }
+@@ -294,18 +306,6 @@ const analyzeRepeatedExtglob = (body, options) => {
+       ? options.maxExtglobRecursion
+       : constants.DEFAULT_MAX_EXTGLOB_RECURSION;
+ 
+-  const branches = splitTopLevel(body).map(branch => branch.trim());
+-
+-  if (branches.length > 1) {
+-    if (
+-      branches.some(branch => branch === '') ||
+-      branches.some(branch => /^[*?]+$/.test(branch)) ||
+-      hasRepeatedCharPrefixOverlap(branches)
+-    ) {
+-      return { risky: true };
+-    }
+-  }
+-
+   // A repeated extglob is "risky" (prone to catastrophic backtracking) when a
+   // branch is itself a `*(...)` sequence, since that nests an unbounded quantifier
+   // inside the outer `+(...)`/`*(...)`. When *every* branch reduces to single
