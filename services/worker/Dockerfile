@@ -1,4 +1,5 @@
-# CUDA 12.8+ required for Blackwell GPUs (RTX 5090, RTX PRO 6000)
+# CUDA 13 PyTorch wheels require an R580+ host driver. Keep the CUDA 12.8
+# base libraries for onnxruntime-gpu; PyTorch supplies its own CUDA 13 runtime.
 FROM nvidia/cuda:12.8.1-cudnn-runtime-ubuntu22.04
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -16,7 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     xz-utils \
     ca-certificates \
     git \
-    python3.10-venv \
+    python3.11-venv \
     libgl1 \
     libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
@@ -37,7 +38,10 @@ RUN tar -xf /tmp/ffmpeg.tar.xz -C /tmp \
     && rm -rf /tmp/ffmpeg.tar.xz /tmp/ffmpeg-n8.1-latest-linux64-gpl-8.1 \
     && /usr/local/bin/ffmpeg -hide_banner -encoders | grep -q h264_nvenc
 
-RUN ln -s /usr/bin/python3.11 /usr/bin/python
+# Pillow 13 and Transformers 5 require Python 3.11. Do not let the distro
+# pip/python3 (3.10) silently install the worker into a different interpreter.
+RUN python3.11 -m venv /opt/worker-venv
+ENV PATH="/opt/worker-venv/bin:${PATH}"
 
 WORKDIR /worker
 
@@ -50,51 +54,63 @@ RUN pip install --no-cache-dir requests
 # Chatterbox-Turbo (chatterbox.tts_turbo.ChatterboxTurboTTS).
 RUN pip install --no-cache-dir --no-deps chatterbox-tts==0.1.7 \
     && pip install --no-cache-dir --no-deps pyloudnorm==0.1.1 \
-    && pip install --no-cache-dir librosa==0.11.0 s3tokenizer resemble-perth conformer==0.3.2 diffusers==0.29.0 pykakasi omegaconf==2.3.0 \
+    && pip install --no-cache-dir --constraint requirements.txt librosa==0.11.0 s3tokenizer resemble-perth conformer==0.3.2 diffusers==0.38.0 pykakasi omegaconf==2.3.0 \
     # s3tokenizer drags in the plain CPU `onnxruntime` wheel, which shadows
     # onnxruntime-gpu and silently drops InsightFace face detection (face
     # clustering AND the lip-sync face pass) to CPU. Strip it and force the
     # GPU wheel back so CUDAExecutionProvider survives.
     && pip uninstall -y onnxruntime
 
-# Qwen3-TTS voice-clone engine. Repin the torch stack in the same resolve so
-# qwen-tts transitive deps cannot drift it (undefined-symbol breakage
-# otherwise), then re-strip any CPU onnxruntime a transitive dep drags in.
-RUN pip install --no-cache-dir qwen-tts \
-    "torch==2.8.0+cu128" "torchvision==0.23.0+cu128" "torchaudio==2.8.0+cu128" \
-    --extra-index-url https://download.pytorch.org/whl/cu128 \
-    && pip uninstall -y onnxruntime
+# Qwen's published metadata hard-pins vulnerable Transformers/Accelerate.
+# Install its code without those pins, and resolve its lightweight runtime
+# dependencies against the audited stack, just like legacy Chatterbox above.
+RUN pip install --no-cache-dir --no-deps qwen-tts==0.1.1 \
+    && pip install --no-cache-dir --constraint requirements.txt gradio librosa sox einops
+
+COPY scripts/patch_tts_compat.py /tmp/patch_tts_compat.py
+COPY scripts/tts_transformers_compat.py /tmp/tts_transformers_compat.py
+RUN python3 /tmp/patch_tts_compat.py
 
 RUN pip install --no-cache-dir --force-reinstall --no-deps onnxruntime-gpu==1.22.0 \
-    # verify with the interpreter pip installs into (python3 = 3.10; the bare
-    # `python` symlink is 3.11 and has no site-packages from pip)
+    # Verify with the same Python 3.11 environment used by Celery.
     && python3 -c "import onnxruntime as ort; assert 'CUDAExecutionProvider' in ort.get_available_providers(), ort.get_available_providers()"
 
 # Import only: catch missing runtime dependencies before shipping the image.
 # This does not download checkpoints or require a GPU.
-RUN python3 -c "from chatterbox.mtl_tts import ChatterboxMultilingualTTS; from chatterbox.tts_turbo import ChatterboxTurboTTS"
+RUN python3 -c "from chatterbox.mtl_tts import ChatterboxMultilingualTTS; from chatterbox.tts_turbo import ChatterboxTurboTTS; from qwen_tts import Qwen3TTSModel; from TTS.api import TTS; from pyannote.audio import Pipeline; from transformers import Florence2ForConditionalGeneration"
+COPY scripts/smoke_qwen_compat.py /tmp/smoke_qwen_compat.py
+RUN python3 /tmp/smoke_qwen_compat.py
 
 # --- LatentSync (local lipsync engine) ---------------------------------------
 # Isolated in its own venv: LatentSync pins torch 2.5.1 (no Blackwell/sm_120
 # support) and diffusers/transformers versions that clash with the chatterbox
-# stack. The venv gets the same torch 2.8.0+cu128 pin as the main env plus
+# stack. The venv gets the same patched torch pin as the main env plus
 # LatentSync's own deps; inference runs as a subprocess so VRAM is freed when
 # each job exits. Checkpoints download at first use into the models_cache
 # volume (see tasks/voice.py lipsync_video).
-RUN git clone --depth 1 https://github.com/bytedance/LatentSync /opt/latentsync
-# python3.10 explicitly: it's the interpreter the worker itself runs on
-# (python3-pip's python3) and matches the installed python3.10-venv package.
-RUN python3.10 -m venv /opt/latentsync-venv \
+RUN git init /opt/latentsync \
+    && git -C /opt/latentsync remote add origin https://github.com/bytedance/LatentSync \
+    && git -C /opt/latentsync fetch --depth 1 origin a229c3948406bc2cf6eaf4873e662e70c6a04746 \
+    && git -C /opt/latentsync checkout --detach FETCH_HEAD
+# Inference uses InsightFace. MediaPipe is only imported by upstream's offline
+# preprocess/eval tools, which this application does not run; omit it rather
+# than downgrade protobuf to satisfy its obsolete <5 dependency constraint.
+RUN python3.11 -m venv /opt/latentsync-venv \
     && /opt/latentsync-venv/bin/pip install --no-cache-dir --upgrade pip \
     && /opt/latentsync-venv/bin/pip install --no-cache-dir \
-        torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cu128 \
+        torch==2.13.0+cu130 torchvision==0.28.0+cu130 --index-url https://download.pytorch.org/whl/cu130 \
     && /opt/latentsync-venv/bin/pip install --no-cache-dir \
-        diffusers==0.32.2 transformers==4.48.0 decord==0.6.0 accelerate==0.26.1 \
-        einops==0.7.0 omegaconf==2.3.0 opencv-python==4.9.0.80 mediapipe==0.10.11 \
+        diffusers==0.38.0 transformers==5.10.4 decord==0.6.0 accelerate==1.16.0 \
+        einops==0.7.0 omegaconf==2.3.0 opencv-python==4.9.0.80 \
         python_speech_features==0.6 librosa==0.10.1 scenedetect==0.6.1 \
         ffmpeg-python==0.2.0 imageio==2.31.1 imageio-ffmpeg==0.5.1 lpips==0.1.4 \
-        face-alignment==1.4.1 huggingface-hub==0.30.2 numpy==1.26.4 kornia==0.8.0 \
-        insightface==0.7.3 onnxruntime-gpu==1.21.0 DeepCache==0.1.1
+        face-alignment==1.4.1 huggingface-hub==1.5.0 numpy==1.26.4 kornia==0.8.0 \
+        pillow==13.0.0 sentencepiece==0.2.3 protobuf==5.29.6 \
+        insightface==0.7.3 onnxruntime-gpu==1.21.0 DeepCache==0.1.1 \
+    && /opt/latentsync-venv/bin/pip uninstall -y onnxruntime \
+    && /opt/latentsync-venv/bin/pip install --no-cache-dir --force-reinstall --no-deps onnxruntime-gpu==1.21.0 \
+    && cd /opt/latentsync \
+    && /opt/latentsync-venv/bin/python -c "import scripts.inference; import onnxruntime as ort; assert 'CUDAExecutionProvider' in ort.get_available_providers(), ort.get_available_providers()"
 
 # The V3 language packs ship their matching decoder in the official demo
 # runtime. Isolate it from legacy Chatterbox/Turbo and preserve the torch stack.

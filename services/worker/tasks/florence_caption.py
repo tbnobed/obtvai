@@ -37,7 +37,7 @@ def _load_florence():
         )
 
     import torch
-    from transformers import AutoModelForCausalLM, AutoProcessor
+    from transformers import Florence2ForConditionalGeneration, AutoProcessor
 
     if not torch.cuda.is_available():
         raise RuntimeError("Florence-2 bulk captioning requires a CUDA GPU worker")
@@ -46,10 +46,12 @@ def _load_florence():
     dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
 
     def _loader():
-        processor = AutoProcessor.from_pretrained(_MODEL_ID, trust_remote_code=True)
-        model = AutoModelForCausalLM.from_pretrained(
+        # Transformers 5 includes Florence-2 natively. The old remote modeling
+        # code depends on removed Transformers internals and must not execute.
+        processor = AutoProcessor.from_pretrained(_MODEL_ID, trust_remote_code=False)
+        model = Florence2ForConditionalGeneration.from_pretrained(
             _MODEL_ID,
-            trust_remote_code=True,
+            trust_remote_code=False,
             torch_dtype=dtype,
             attn_implementation="eager",
         ).to(device).eval()

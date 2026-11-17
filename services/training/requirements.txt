@@ -1,6 +1,9 @@
 # Dedicated Linux CUDA training environment only. Do not install into API/workers.
-torch==2.8.0
-transformers==4.53.3
+torch==2.13.0
+transformers==5.10.4
 peft==0.17.1
-accelerate==1.10.1
+accelerate==1.16.0
 safetensors==0.6.2
+anyio==4.14.2
+certifi==2026.10.18
+idna==3.18

@@ -2,8 +2,8 @@
 name: Torch stack pinning
 description: Why torch, torchvision, and torchaudio must be pinned together in worker requirements
 ---
-Rule: in GPU worker requirements, pin torch, torchvision, AND torchaudio to the same matching release with the same CUDA suffix (e.g. 2.7.1+cu128 / 0.22.1+cu128 / 2.7.1+cu128).
+Rule: pin the entire Torch stack, verifying upstream wheel metadata rather than assuming matching version numbers exist. Compiled torchvision/torchaudio releases must match Torch's ABI and CUDA family.
 
-**Why:** torchaudio/torchvision are compiled against an exact torch ABI. If any one is unpinned, a Docker rebuild resolves the latest wheel (often pulled in transitively, e.g. pyannote.audio → torchaudio) and imports fail at runtime with `undefined symbol: torch_library_impl`-style errors.
+**Why:** compiled torchaudio/torchvision releases use an exact Torch ABI. An unpinned member can drift on rebuild and fail with undefined symbols. Newer torchaudio releases removed compiled extensions: torchaudio 2.11.1 explicitly supports torch>=2.11, so requiring an identically numbered torchaudio release is no longer valid.
 
-**How to apply:** whenever bumping torch, bump torchvision/torchaudio to their matching versions from the same PyTorch release, keeping the `--extra-index-url .../whl/cu128` line consistent.
+**How to apply:** check `requires_dist`, Python requirements, actual CUDA wheel availability, and the TorchCodec compatibility table before selecting pins. Preserve the CUDA index URL when regenerating requirements: uv compile does not emit it without `--emit-index-url`. Audit normalized public versions as well as CUDA-suffixed versions; pip-audit can silently skip the latter as absent from PyPI.

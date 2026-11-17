@@ -119,7 +119,7 @@ def _read_wav(path: str):
         return data, wf.getframerate()
 
 
-# Demucs source-separation model (bundled with torchaudio, no extra deps),
+# Demucs source-separation model (architecture bundled with torchaudio),
 # cached per pool child; released by the gpu_mem idle watchdog.
 _demucs_cache: dict = {}
 
@@ -128,6 +128,7 @@ def _extract_background(video_src: str, duration: float, out_rate: int, workdir:
     """Isolate the source's non-vocal audio (music/ambience) so dubs keep the
     original background. Returns mono float32 samples at out_rate."""
     import numpy as np
+    import soundfile as sf
     import torch
     import torchaudio
     from tasks.gpu_mem import load_with_oom_retry
@@ -141,10 +142,20 @@ def _extract_background(video_src: str, duration: float, out_rate: int, workdir:
     if proc.returncode != 0 or not os.path.exists(src_wav):
         raise RuntimeError(f"audio extract failed: {proc.stderr[-300:]}")
 
-    bundle = torchaudio.pipelines.HDEMUCS_HIGH_MUSDB_PLUS
+    # TorchAudio 2.11 retains the architecture but removed pretrained bundles.
+    # Load the same official weights, restricted to tensor-only deserialization.
+    model_rate = 44100
     if "model" not in _demucs_cache:
         def _load():
-            m = bundle.get_model()
+            m = torchaudio.models.hdemucs_high(
+                sources=["drums", "bass", "other", "vocals"],
+            )
+            weights = torch.hub.load_state_dict_from_url(
+                "https://download.pytorch.org/torchaudio/models/hdemucs_high_trained.pt",
+                map_location="cpu",
+                weights_only=True,
+            )
+            m.load_state_dict(weights)
             if torch.cuda.is_available():
                 m = m.to("cuda")
             return m.eval()
@@ -152,9 +163,10 @@ def _extract_background(video_src: str, duration: float, out_rate: int, workdir:
     model = _demucs_cache["model"]
     device = next(model.parameters()).device
 
-    info = torchaudio.info(src_wav)
-    rate = info.sample_rate
-    n = info.num_frames
+    # WAV metadata does not need TorchAudio's removed info() API.
+    info = sf.info(src_wav)
+    rate = info.samplerate
+    n = info.frames
     if n <= 0:
         raise RuntimeError("no audio frames in source")
 
@@ -188,15 +200,15 @@ def _extract_background(video_src: str, duration: float, out_rate: int, workdir:
         while pos < n:
             end = min(pos + chunk, n)
             seg, _ = torchaudio.load(src_wav, frame_offset=pos, num_frames=end - pos)
-            if rate != bundle.sample_rate:
-                seg = torchaudio.functional.resample(seg, rate, bundle.sample_rate)
+            if rate != model_rate:
+                seg = torchaudio.functional.resample(seg, rate, model_rate)
             seg = (seg - ref_mean) / ref_std
             sources = model(seg.unsqueeze(0).to(device))[0].cpu()  # (sources, ch, t)
             bg = sources.sum(dim=0) - sources[vocals_idx]
             bg = bg * ref_std + ref_mean
             mono = bg.mean(dim=0)
-            if bundle.sample_rate != out_rate:
-                mono = torchaudio.functional.resample(mono, bundle.sample_rate, out_rate)
+            if model_rate != out_rate:
+                mono = torchaudio.functional.resample(mono, model_rate, out_rate)
             piece = mono.numpy().astype(np.float32)
 
             # Complementary linear crossfades sum to exactly 1 in the overlap,

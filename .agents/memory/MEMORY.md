@@ -8,7 +8,7 @@
 - [ffmpeg concat -c copy](ffmpeg-progress.md) — pin one encoder for all segments in a job; mixed NVENC/libx264 fallback outputs break lossless concat.
 - [Blackwell NVENC](blackwell-nvenc.md) — ffmpeg NVENC headers must match the driver branch (R580/CUDA 13 needs ffmpeg 8.x; 7.1 also fails "unsupported device"); CPU fallback hides it.
 - [HF loads in Celery prefork](celery-redis-pitfalls.md) — from_pretrained on .bin-only repos spawns a subprocess (daemonic crash); snapshot_download first, load from local path; solo pool breaks job cancel.
-- [Torch stack pinning](torch-pinning.md) — torch/torchvision/torchaudio must all be pinned to the same release (+cu128); an unpinned member drifts on rebuild and breaks with undefined-symbol errors.
+- [Torch stack pinning](torch-pinning.md) — pin ABI-compatible wheels; newer TorchAudio removed compiled extensions. Verify metadata, CUDA indexes, and normalized security audits.
 - [PyTorch weights_only checkpoint loads](torch-pinning.md) — torch>=2.6 defaults torch.load weights_only=True; older checkpoints (pyannote) need a temporary patched load with weights_only=False.
 - [CLIP visual search pitfalls](clip-visual-search.md) — query/index must share one CLIP model; keyframes must be representative (black frames poison embeddings); rescale CLIP scores before merging with text scores.
 - [Person identification pitfalls](person-identification.md) — one person per diarized speaker per asset; purge stale auto people on re-analysis; face-only clusters need people too; voice 0.75, face threshold is embedder-specific (ArcFace 0.55).
