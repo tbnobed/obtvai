@@ -75,3 +75,5 @@
 - [Overnight RTX ingestion](gpu-offhours-policy.md) — new RTX GPUs help 8 PM–7 AM Pacific and all weekend; graceful drain, H100 reserved, old host continues.
 - [Studio task ownership](studio-task-ownership.md) — persisted running status is not live work; recover interrupted reviews without changing drafts or accepting late results.
 - [Regex security backports](regex-security-backports.md) — advisory examples are not exhaustive; cover alternation and case-folding variants with killable regression tests.
+- [Frontend production codegen](frontend-production-codegen.md) — a clean Docker build can fail after a generator upgrade even when type-checking checked-in generated code passes.
+- [GPU worker dependency builds](gpu-worker-dependency-builds.md) — verify the Python patch release in the actual CUDA image; demo-only packages can block runtime security pins.
