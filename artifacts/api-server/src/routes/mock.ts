@@ -36,6 +36,7 @@ router.use(createEditorialRouter(() => assets, () => projects));
 const assets = [
   {
     id: "asset-001",
+    curator_original_air_date: "2025-06-18T00:00:00Z",
     filename: "interview_sarah_chen.mp4",
     original_path: "/curator/HD-P260401-101500/HD-P260401-101500_video.mp4",
     source_path: "/mnt/mediaserver/masters/HD-P260401.mxf" as string | undefined,
@@ -158,6 +159,7 @@ const assets = [
   },
   {
     id: "asset-002",
+    curator_original_air_date: "2024-10-03T00:00:00Z",
     filename: "city_council_meeting_oct24.mp4",
     original_path: "/media/city_council_meeting_oct24.mp4",
     proxy_path: null,
@@ -640,8 +642,19 @@ router.get("/media", (req, res) => {
       fields(a).some((v) => typeof v === "string" && v.toLowerCase().includes(search)),
     );
   }
-  const sort = String(req.query.sort ?? "created_desc");
+  const sort = String(req.query.sort ?? "air_date_desc");
+  const now = Date.now();
+  const timestamp = (v?: string | null) => v ? Date.parse(v) : NaN;
+  const aired = (a: any) => [a.curator_original_air_date, a.curator_last_air_date].some(v => timestamp(v) <= now);
+  const byAir = (a: any, b: any, dir: number) => {
+    const x = timestamp(a.curator_original_air_date), y = timestamp(b.curator_original_air_date);
+    return Number(!Number.isFinite(x)) - Number(!Number.isFinite(y)) || (x - y) * dir || 0;
+  };
   const cmp: Record<string, (a: any, b: any) => number> = {
+    air_date_desc: (a, b) => byAir(a, b, -1),
+    air_date_asc: (a, b) => byAir(a, b, 1),
+    aired_first: (a,b) => Number(aired(b)) - Number(aired(a)) || byAir(a,b,-1),
+    not_aired_first: (a,b) => Number(aired(a)) - Number(aired(b)) || byAir(a,b,-1),
     created_desc: (a, b) => String(b.created_at).localeCompare(String(a.created_at)),
     created_asc: (a, b) => String(a.created_at).localeCompare(String(b.created_at)),
     name_asc: (a, b) => a.filename.toLowerCase().localeCompare(b.filename.toLowerCase()),
@@ -655,7 +668,7 @@ router.get("/media", (req, res) => {
     status_asc: (a, b) => String(a.status).localeCompare(String(b.status)),
     status_desc: (a, b) => String(b.status).localeCompare(String(a.status)),
   };
-  items.sort(cmp[sort] ?? cmp.created_desc);
+  items.sort((a,b) => (cmp[sort] ?? cmp.air_date_desc)(a,b) || a.id.localeCompare(b.id));
   const total = items.length;
   const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? "50"), 10) || 50, 1), 200);
   const offset = Math.max(parseInt(String(req.query.offset ?? "0"), 10) || 0, 0);

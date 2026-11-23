@@ -179,7 +179,7 @@ export default function Library() {
       ? "grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))]"
       : "grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,200px),1fr))]";
   const [statusFilter, setStatusFilter] = useState<string>("");
-  const [sort, setSort] = useState<string>("created_desc");
+  const [sort, setSort] = useState<string>("air_date_desc");
   const [view, setView] = useState<"grid" | "list">(() => {
     const fromUrl = new URLSearchParams(window.location.search).get("view");
     if (fromUrl === "list" || fromUrl === "grid") return fromUrl;
@@ -312,7 +312,7 @@ export default function Library() {
   const sourceStatus = useBatchSourceAvailability((data?.items ?? []).map((a) => a.id));
   const total = data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const activeFilterCount = (sort !== "created_desc" && !searching ? 1 : 0) + (statusFilter ? 1 : 0) + (mediaType !== "all" ? 1 : 0);
+  const activeFilterCount = (sort !== "air_date_desc" && !searching ? 1 : 0) + (statusFilter ? 1 : 0) + (mediaType !== "all" ? 1 : 0);
 
   const setViewPersist = (v: "grid" | "list") => {
     setView(v);
@@ -341,7 +341,7 @@ export default function Library() {
     setStatusFilter("");
     setMediaType("all");
     saveLibraryPreference("library-media-type", "all");
-    setSort("created_desc");
+    setSort("air_date_desc");
     setPage(0);
     setSelected(new Set());
     setSelectedMoments({});
@@ -1246,8 +1246,10 @@ export default function Library() {
                   onChange={e => { setSort(e.target.value); setPage(0); }}
                   className="h-8 w-full px-2 rounded-md border border-input bg-background text-sm"
                 >
-                  <option value="created_desc">Newest first</option>
-                  <option value="created_asc">Oldest first</option>
+                  <option value="air_date_desc">Newest air date first</option>
+                  <option value="air_date_asc">Oldest air date first</option>
+                  <option value="aired_first">Aired first</option>
+                  <option value="not_aired_first">Not aired first</option>
                   <option value="name_asc">Name A–Z</option>
                   <option value="name_desc">Name Z–A</option>
                   <option value="duration_desc">Longest first</option>
@@ -1255,6 +1257,7 @@ export default function Library() {
                   <option value="size_desc">Largest first</option>
                   <option value="size_asc">Smallest first</option>
                 </select>
+                <span className="block text-xs text-muted-foreground">Newest and oldest use original air date. “Not aired” includes future dates and assets with no recorded airing.</span>
               </label>}
               <label className="block space-y-1">
                 <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Status</span>
@@ -1295,7 +1298,7 @@ export default function Library() {
                   variant="ghost" size="sm" className="w-full h-8 text-muted-foreground"
                   data-testid="button-reset-filters"
                   onClick={() => {
-                    setSort("created_desc"); setStatusFilter(""); setMediaType("all"); setPage(0);
+                    setSort("air_date_desc"); setStatusFilter(""); setMediaType("all"); setPage(0);
                     saveLibraryPreference("library-media-type", "all");
                   }}
                 >
@@ -1828,6 +1831,7 @@ export default function Library() {
                     </div>
                     <div className="p-3 flex-1">
                       <p className="text-sm font-medium truncate" title={asset.filename}>{asset.filename}</p>
+                      <p className="text-xs text-muted-foreground mt-1">Original air date: {asset.curator_original_air_date?.slice(0, 10) ?? "Unknown"}</p>
                       {asset.duration_seconds ? (
                         <p className="text-xs text-muted-foreground mt-1">{formatDuration(asset.duration_seconds)}</p>
                       ) : null}
@@ -1848,7 +1852,7 @@ export default function Library() {
                   <th className="px-3 py-2 font-medium w-24">{sortHeader("Duration", "duration", "desc")}</th>
                   <th className="px-3 py-2 font-medium w-24">{sortHeader("Size", "size", "desc")}</th>
                   <th className="px-3 py-2 font-medium w-24">{sortHeader("Codec", "codec", "asc")}</th>
-                  <th className="px-3 py-2 font-medium w-28">{sortHeader("Added", "created", "desc")}</th>
+                  <th className="px-3 py-2 font-medium w-28">{sortHeader("Original air date", "air_date", "desc")}</th>
                   <th className="px-3 py-2 font-medium w-28">{sortHeader("Status", "status", "asc")}</th>
                 </tr>
               </thead>
@@ -1889,7 +1893,7 @@ export default function Library() {
                     <td className="px-3 py-1.5 text-muted-foreground tabular-nums">{formatDuration(asset.duration_seconds)}</td>
                     <td className="px-3 py-1.5 text-muted-foreground tabular-nums">{asset.file_size_bytes ? formatSize(asset.file_size_bytes) : "—"}</td>
                     <td className="px-3 py-1.5 text-muted-foreground">{asset.codec || "—"}</td>
-                    <td className="px-3 py-1.5 text-muted-foreground whitespace-nowrap">{asset.created_at ? new Date(asset.created_at).toLocaleDateString() : "—"}</td>
+                    <td className="px-3 py-1.5 text-muted-foreground whitespace-nowrap">{asset.curator_original_air_date ? String(asset.curator_original_air_date).slice(0, 10) : "—"}</td>
                     <td className="px-3 py-1.5">
                       <Badge variant={asset.status === 'ready' ? 'default' : asset.status === 'error' ? 'destructive' : 'secondary'} className="text-xs">
                         {asset.status}

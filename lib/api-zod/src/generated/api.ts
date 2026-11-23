@@ -395,7 +395,7 @@ export const ListMediaQueryParams = zod.object({
   "workspace_id": zod.coerce.string().optional().describe('Restrict to a workspace scope before pagination'),
   "collection_id": zod.coerce.string().optional().describe('Restrict to a collection scope before pagination'),
   "ids": zod.coerce.string().optional().describe('Comma-separated asset ids — return exactly these assets (e.g. resolving a project\'s media pool regardless of pagination)'),
-  "sort": zod.enum(['created_desc', 'created_asc', 'name_asc', 'name_desc', 'duration_desc', 'duration_asc', 'size_desc', 'size_asc']).optional(),
+  "sort": zod.enum(['air_date_desc', 'air_date_asc', 'aired_first', 'not_aired_first', 'created_desc', 'created_asc', 'name_asc', 'name_desc', 'duration_desc', 'duration_asc', 'size_desc', 'size_asc']).optional(),
   "limit": zod.coerce.number().optional(),
   "offset": zod.coerce.number().optional()
 })

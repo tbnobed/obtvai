@@ -3868,6 +3868,10 @@ export type ListMediaSort = typeof ListMediaSort[keyof typeof ListMediaSort];
 
 
 export const ListMediaSort = {
+  air_date_desc: 'air_date_desc',
+  air_date_asc: 'air_date_asc',
+  aired_first: 'aired_first',
+  not_aired_first: 'not_aired_first',
   created_desc: 'created_desc',
   created_asc: 'created_asc',
   name_asc: 'name_asc',

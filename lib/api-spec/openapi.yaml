@@ -327,7 +327,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [created_desc, created_asc, name_asc, name_desc, duration_desc, duration_asc, size_desc, size_asc]
+            enum: [air_date_desc, air_date_asc, aired_first, not_aired_first, created_desc, created_asc, name_asc, name_desc, duration_desc, duration_asc, size_desc, size_asc]
         - name: limit
           in: query
           schema:

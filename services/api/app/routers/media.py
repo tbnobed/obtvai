@@ -646,6 +646,11 @@ async def list_media(
     db: AsyncSession = Depends(get_db),
     request: Request = None,
 ):
+    from ..library_air_dates import library_air_order
+    from ..catalog_models import CatalogAsset
+    from sqlalchemy.orm import aliased
+    air_catalog = aliased(CatalogAsset)
+    original_air, air_order = library_air_order(MediaAsset, air_catalog, sort)
     sort_map = {
         "created_desc": desc(MediaAsset.created_at),
         "created_asc": MediaAsset.created_at.asc(),
@@ -660,7 +665,9 @@ async def list_media(
         "status_asc": MediaAsset.status.asc(),
         "status_desc": desc(MediaAsset.status),
     }
-    q = select(MediaAsset).order_by(sort_map.get(sort or "", desc(MediaAsset.created_at)))
+    q = select(MediaAsset, original_air).outerjoin(
+        air_catalog, air_catalog.asset_id == MediaAsset.curator_asset_id
+    ).order_by(*(air_order or [sort_map.get(sort, original_air.desc().nulls_last())]), MediaAsset.id)
     if workspace_id or collection_id:
         from .editorial import resolve_scope
         scoped_ids, _ = await resolve_scope(db, current_user(request), workspace_id, collection_id)
@@ -668,7 +675,6 @@ async def list_media(
             q = q.where(MediaAsset.id.in_(scoped_ids))
     if media_type in ("hide_images", "images"):
         from ..media_filter import image_asset_condition
-        from ..catalog_models import CatalogAsset
         image_condition = image_asset_condition(MediaAsset, CatalogAsset)
         q = q.where(image_condition if media_type == "images" else ~image_condition)
     if status:
@@ -710,16 +716,17 @@ async def list_media(
             cond = cond | MediaAsset.original_path.ilike(needle)
         q = q.where(cond)
 
-    count_q = select(func.count()).select_from(q.subquery())
+    count_q = select(func.count()).select_from(q.order_by(None).subquery())
     total_r = await db.execute(count_q)
     total = total_r.scalar() or 0
 
     q = q.offset(offset).limit(limit)
     result = await db.execute(q)
-    items = result.scalars().all()
+    items = [MediaAssetOut.model_validate(asset).model_copy(update={"curator_original_air_date": air})
+             for asset, air in result.all()]
 
     return MediaListResponse(
-        items=[MediaAssetOut.model_validate(a) for a in items],
+        items=items,
         total=total,
     )
 
