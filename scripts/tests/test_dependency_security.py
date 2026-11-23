@@ -64,6 +64,16 @@ def pins(path):
 
 
 class SecurityDependencyTests(unittest.TestCase):
+    def test_worker_uses_stable_python_and_excludes_qwen_demo_dependencies(self):
+        dockerfile = (ROOT / "services/worker/Dockerfile").read_text()
+        self.assertRegex(dockerfile, r"uv python install 3\.11\.\d+ --no-bin")
+        self.assertIn('sys.version_info.releaselevel == "final"', dockerfile)
+        self.assertIn("get_int_max_str_digits", dockerfile)
+        self.assertNotRegex(dockerfile, r"(?m)^\s+python3\.11(?:-dev|-venv)?\s+\\")
+        start = dockerfile.index("RUN pip install --no-cache-dir --no-deps qwen-tts")
+        end = dockerfile.index("COPY scripts/patch_tts_compat.py", start)
+        self.assertNotRegex(dockerfile[start:end], r"\bgradio\b")
+
     def test_lipsync_runtime_does_not_downgrade_protobuf_for_unused_mediapipe(self):
         dockerfile = (ROOT / "services/worker/Dockerfile").read_text()
         start = dockerfile.index("RUN python3.11 -m venv /opt/latentsync-venv")

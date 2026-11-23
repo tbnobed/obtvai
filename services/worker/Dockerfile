@@ -1,13 +1,10 @@
 # CUDA 13 PyTorch wheels require an R580+ host driver. Keep the CUDA 12.8
 # base libraries for onnxruntime-gpu; PyTorch supplies its own CUDA 13 runtime.
+FROM ghcr.io/astral-sh/uv:0.9.26 AS python-installer
 FROM nvidia/cuda:12.8.1-cudnn-runtime-ubuntu22.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3.11 \
-    python3.11-dev \
-    python3-dev \
-    python3-pip \
     ffmpeg \
     libpq-dev \
     gcc \
@@ -17,7 +14,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     xz-utils \
     ca-certificates \
     git \
-    python3.11-venv \
     libgl1 \
     libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
@@ -38,9 +34,14 @@ RUN tar -xf /tmp/ffmpeg.tar.xz -C /tmp \
     && rm -rf /tmp/ffmpeg.tar.xz /tmp/ffmpeg-n8.1-latest-linux64-gpl-8.1 \
     && /usr/local/bin/ffmpeg -hide_banner -encoders | grep -q h264_nvenc
 
-# Pillow 13 and Transformers 5 require Python 3.11. Do not let the distro
-# pip/python3 (3.10) silently install the worker into a different interpreter.
-RUN python3.11 -m venv /opt/worker-venv
+# Jammy's Python 3.11 package is a release candidate and lacks stdlib APIs
+# needed by the patched dependencies. Install an explicit stable patch release.
+COPY --from=python-installer /uv /usr/local/bin/uv
+ENV UV_PYTHON_INSTALL_DIR=/opt/python
+RUN uv python install 3.11.14 --no-bin \
+    && ln -s "$(uv python find --managed-python 3.11.14)" /usr/local/bin/python3.11 \
+    && python3.11 -c 'import sys; assert sys.version_info[:3] == (3, 11, 14) and sys.version_info.releaselevel == "final"; assert hasattr(sys, "get_int_max_str_digits")' \
+    && python3.11 -m venv /opt/worker-venv
 ENV PATH="/opt/worker-venv/bin:${PATH}"
 
 WORKDIR /worker
@@ -64,8 +65,9 @@ RUN pip install --no-cache-dir --no-deps chatterbox-tts==0.1.7 \
 # Qwen's published metadata hard-pins vulnerable Transformers/Accelerate.
 # Install its code without those pins, and resolve its lightweight runtime
 # dependencies against the audited stack, just like legacy Chatterbox above.
+# Gradio is only used by the demo CLI and excludes the audited Pillow 13 pin.
 RUN pip install --no-cache-dir --no-deps qwen-tts==0.1.1 \
-    && pip install --no-cache-dir --constraint requirements.txt gradio librosa sox einops
+    && pip install --no-cache-dir --constraint requirements.txt librosa sox einops
 
 COPY scripts/patch_tts_compat.py /tmp/patch_tts_compat.py
 COPY scripts/tts_transformers_compat.py /tmp/tts_transformers_compat.py
@@ -82,9 +84,8 @@ COPY scripts/smoke_qwen_compat.py /tmp/smoke_qwen_compat.py
 RUN python3 /tmp/smoke_qwen_compat.py
 
 # --- LatentSync (local lipsync engine) ---------------------------------------
-# Isolated in its own venv: LatentSync pins torch 2.5.1 (no Blackwell/sm_120
-# support) and diffusers/transformers versions that clash with the chatterbox
-# stack. The venv gets the same patched torch pin as the main env plus
+# The upstream dependency pins clash with the worker stack and predate
+# Blackwell support. The venv gets the same patched torch pin as the main env plus
 # LatentSync's own deps; inference runs as a subprocess so VRAM is freed when
 # each job exits. Checkpoints download at first use into the models_cache
 # volume (see tasks/voice.py lipsync_video).

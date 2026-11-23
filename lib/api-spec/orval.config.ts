@@ -17,6 +17,7 @@ export default defineConfig({
   "api-client-react": {
     input: {
       target: "./openapi.yaml",
+      parserOptions: { externalRefs: { allow: ["./training.yaml"] } },
       override: {
         transformer: titleTransformer,
       },
@@ -33,6 +34,7 @@ export default defineConfig({
         fetch: {
           includeHttpResponseReturnType: false,
         },
+        query: { version: 5 },
         mutator: {
           path: path.resolve(apiClientReactSrc, "custom-fetch.ts"),
           name: "customFetch",
@@ -43,6 +45,7 @@ export default defineConfig({
   zod: {
     input: {
       target: "./openapi.yaml",
+      parserOptions: { externalRefs: { allow: ["./training.yaml"] } },
       override: {
         transformer: titleTransformer,
       },

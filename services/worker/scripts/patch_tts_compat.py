@@ -24,6 +24,19 @@ def patch_qwen(root: Path) -> None:
         root / "qwen_tts/core/tokenizer_12hz/modeling_qwen3_tts_tokenizer_v2.py",
         "@check_model_inputs()", "@check_model_inputs",
     )
+    # Transformers 5 no longer supplies cache_position to GenerationMixin
+    # callers. The talker's rotary path still needs this to distinguish the
+    # prefill (whole prompt) from the one-token cached decoding steps.
+    replace_exact(
+        root / "qwen_tts/core/models/modeling_qwen3_tts.py",
+        "                inputs_embeds = inputs_embeds + tts_pad_embed\n        if attention_mask is not None:",
+        "                inputs_embeds = inputs_embeds + tts_pad_embed\n"
+        "        if cache_position is None:\n"
+        "            past_length = past_key_values.get_seq_length() if past_key_values is not None else 0\n"
+        "            cache_position = torch.arange(past_length, past_length + inputs_embeds.shape[1],\n"
+        "                                          device=inputs_embeds.device)\n"
+        "        if attention_mask is not None:",
+    )
 
 
 def patch_qwen_configuration(root: Path) -> None:

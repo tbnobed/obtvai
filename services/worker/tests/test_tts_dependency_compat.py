@@ -46,9 +46,19 @@ class TTSDependencyCompatibilityTests(unittest.TestCase):
             source = root / "qwen_tts/core/tokenizer_12hz/modeling_qwen3_tts_tokenizer_v2.py"
             source.parent.mkdir(parents=True)
             source.write_text("@check_model_inputs()\ndef forward(): pass\n")
+            talker = root / "qwen_tts/core/models/modeling_qwen3_tts.py"
+            talker.parent.mkdir(parents=True)
+            talker.write_text(
+                "                inputs_embeds = inputs_embeds + tts_pad_embed\n"
+                "        if attention_mask is not None:\n"
+            )
             compat.patch_qwen(root)
+            patched = talker.read_text()
             compat.patch_qwen(root)
             self.assertEqual(source.read_text(), "@check_model_inputs\ndef forward(): pass\n")
+            self.assertEqual(talker.read_text(), patched)
+            self.assertIn("past_key_values.get_seq_length()", patched)
+            self.assertLess(patched.index("torch.arange("), patched.index("if attention_mask is not None:"))
 
     def test_unknown_upstream_source_is_not_silently_modified(self):
         with tempfile.TemporaryDirectory() as directory:
