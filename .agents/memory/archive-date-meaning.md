@@ -3,6 +3,12 @@ name: Archive date meaning
 description: User-confirmed meaning of creation-date requests in the archive assistant.
 ---
 
+Some library assets are raw camera footage. They do not air independently; editors use them to build the final episode.
+
+**Why:** The user clarified that these assets belong in the shared media library for editing, not because they are awaiting broadcast.
+
+**How to apply:** Distinguish “air date not applicable” for known source footage from a missing date on a finished program. Do not infer asset role from a missing date, transfer the episode's date to its sources, or hide the footage from the full library.
+
 Interpret requests such as “show me all media created in July 2025” as filtering by original air date.
 
 **Why:** The user explicitly chose Original air date over archive-added date and source-file last-modified date. Visual similarity is not evidence of any date.
