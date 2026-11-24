@@ -40,6 +40,7 @@ celery_app = Celery(
         "tasks.social_sync",
         "tasks.graphics",
         "tasks.trends",
+        "tasks.ig_trends",
     ],
 )
 celery_app.config_from_object("celeryconfig")

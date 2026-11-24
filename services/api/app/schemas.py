@@ -1064,6 +1064,117 @@ class TrendsOut(BaseModel):
     web: List[WebTrendOut] = []
 
 
+# ── Instagram trend monitoring ───────────────────────────────────────────────
+
+class IgTrendMatchOut(BaseModel):
+    media_id: str
+    title: Optional[str] = None
+    score: float
+    start_time: float
+    end_time: float
+    text: str
+    air_date: Optional[str] = None
+    broadcast_status: str = "unknown"
+    thumbnail_url: Optional[str] = None
+
+
+class IgTrendAccountOut(BaseModel):
+    id: str
+    username: str
+    name: Optional[str] = None
+    biography: Optional[str] = None
+    profile_picture_url: Optional[str] = None
+    followers: Optional[int] = None
+    media_count: Optional[int] = None
+    status: Literal["candidate", "tracked", "rejected", "unavailable", "excluded"]
+    origin: str
+    discovered_via: Optional[str] = None
+    relevance: Optional[float] = None
+    relevance_reason: Optional[str] = None
+    first_seen_at: datetime
+    last_checked_at: Optional[datetime] = None
+    last_error: Optional[str] = None
+
+
+class IgTrendOpportunityOut(BaseModel):
+    id: str
+    status: Literal["new", "saved", "dismissed", "sent"]
+    momentum_state: Literal["measuring", "rising", "steady", "cooling"]
+    momentum: Optional[float] = None
+    velocity_per_hour: Optional[float] = None
+    baseline_per_hour: Optional[float] = None
+    accelerating: Optional[bool] = None
+    snapshot_count: int = 0
+    post_id: str
+    permalink: Optional[str] = None
+    caption: Optional[str] = None
+    media_product_type: Optional[str] = None
+    thumbnail_url: Optional[str] = None
+    posted_at: Optional[datetime] = None
+    likes: Optional[int] = None
+    comments: Optional[int] = None
+    relevance: Optional[float] = None
+    relevance_reason: Optional[str] = None
+    theme: Optional[str] = None
+    account_username: str
+    account_name: Optional[str] = None
+    account_followers: Optional[int] = None
+    account_picture_url: Optional[str] = None
+    matches: List[IgTrendMatchOut] = []
+    matched_at: Optional[datetime] = None
+    project_id: Optional[str] = None
+    updated_at: Optional[datetime] = None
+
+
+class IgTrendRunOut(BaseModel):
+    id: str
+    status: str
+    progress: Optional[float] = None
+    error_message: Optional[str] = None
+    started_at: Optional[datetime] = None
+    finished_at: Optional[datetime] = None
+    created_at: Optional[datetime] = None
+    logs: List[str] = []
+
+
+class IgTrendAccountCounts(BaseModel):
+    candidate: int = 0
+    tracked: int = 0
+    rejected: int = 0
+    unavailable: int = 0
+    excluded: int = 0
+
+
+class IgTrendsOut(BaseModel):
+    instagram_configured: bool
+    discovery_configured: bool
+    llm_configured: bool
+    accounts: IgTrendAccountCounts
+    last_run: Optional[IgTrendRunOut] = None
+    opportunities: List[IgTrendOpportunityOut] = []
+
+
+class IgTrendAccountIn(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+
+
+class IgTrendAccountUpdate(BaseModel):
+    status: Literal["tracked", "excluded", "candidate"]
+
+
+class IgTrendOpportunityUpdate(BaseModel):
+    status: Literal["new", "saved", "dismissed"]
+
+
+class IgTrendStudioIn(BaseModel):
+    media_ids: Optional[List[str]] = None
+
+
+class IgTrendStudioOut(BaseModel):
+    project_id: str
+    opportunity: IgTrendOpportunityOut
+
+
 # ── Socials ──────────────────────────────────────────────────────────────────
 
 class SocialProgramIn(BaseModel):

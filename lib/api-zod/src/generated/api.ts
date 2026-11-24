@@ -3368,6 +3368,287 @@ export const RefreshTrendsResponse = zod.object({
 
 
 /**
+ * @summary Instagram trend opportunities matched to finished episodes
+ */
+export const GetInstagramTrendsQueryParams = zod.object({
+  "status": zod.enum(['active', 'new', 'saved', 'sent', 'dismissed']).optional(),
+  "aired_only": zod.coerce.boolean().optional(),
+  "limit": zod.coerce.number().int().optional()
+})
+
+export const GetInstagramTrendsResponse = zod.object({
+  "instagram_configured": zod.boolean(),
+  "discovery_configured": zod.boolean(),
+  "llm_configured": zod.boolean(),
+  "accounts": zod.object({
+  "candidate": zod.int(),
+  "tracked": zod.int(),
+  "rejected": zod.int(),
+  "unavailable": zod.int(),
+  "excluded": zod.int()
+}),
+  "last_run": zod.union([zod.object({
+  "id": zod.string(),
+  "status": zod.string(),
+  "progress": zod.number().nullish(),
+  "error_message": zod.string().nullish(),
+  "started_at": zod.coerce.date().nullish(),
+  "finished_at": zod.coerce.date().nullish(),
+  "created_at": zod.coerce.date().nullish(),
+  "logs": zod.array(zod.string())
+}),zod.null()]).optional(),
+  "opportunities": zod.array(zod.object({
+  "id": zod.string(),
+  "status": zod.enum(['new', 'saved', 'dismissed', 'sent']),
+  "momentum_state": zod.enum(['measuring', 'rising', 'steady', 'cooling']),
+  "momentum": zod.number().nullish(),
+  "velocity_per_hour": zod.number().nullish(),
+  "baseline_per_hour": zod.number().nullish(),
+  "accelerating": zod.boolean().nullish(),
+  "snapshot_count": zod.int(),
+  "post_id": zod.string(),
+  "permalink": zod.string().nullish(),
+  "caption": zod.string().nullish(),
+  "media_product_type": zod.string().nullish(),
+  "thumbnail_url": zod.string().nullish(),
+  "posted_at": zod.coerce.date().nullish(),
+  "likes": zod.int().nullish(),
+  "comments": zod.int().nullish(),
+  "relevance": zod.number().nullish(),
+  "relevance_reason": zod.string().nullish(),
+  "theme": zod.string().nullish(),
+  "account_username": zod.string(),
+  "account_name": zod.string().nullish(),
+  "account_followers": zod.int().nullish(),
+  "account_picture_url": zod.string().nullish(),
+  "matches": zod.array(zod.object({
+  "media_id": zod.string(),
+  "title": zod.string().nullish(),
+  "score": zod.number(),
+  "start_time": zod.number(),
+  "end_time": zod.number(),
+  "text": zod.string(),
+  "air_date": zod.string().nullish(),
+  "broadcast_status": zod.string(),
+  "thumbnail_url": zod.string().nullish()
+})),
+  "matched_at": zod.coerce.date().nullish(),
+  "project_id": zod.string().nullish(),
+  "updated_at": zod.coerce.date().nullish()
+}))
+})
+
+
+/**
+ * @summary Queue an Instagram discovery, measurement, and matching run
+ */
+export const RefreshInstagramTrendsResponse = zod.object({
+  "id": zod.string(),
+  "media_id": zod.string().nullish().describe('Null for library-wide jobs (e.g. insights)'),
+  "filename": zod.string().nullish(),
+  "job_type": zod.string().describe('ingest | proxy | audio_extract | transcribe | diarize | scene_detect | visual_embed | face_detect | index | analyze | translate | dub | identify | insights'),
+  "status": zod.string().describe('pending | running | success | error | cancelled'),
+  "progress": zod.number().nullish().describe('0-100'),
+  "error_message": zod.string().nullish(),
+  "logs": zod.array(zod.string()).optional(),
+  "retry_count": zod.int().optional(),
+  "created_at": zod.string(),
+  "started_at": zod.string().nullish(),
+  "finished_at": zod.string().nullish()
+})
+
+
+/**
+ * @summary Accounts found by automatic discovery or added by editors
+ */
+export const ListInstagramTrendAccountsQueryParams = zod.object({
+  "status": zod.enum(['candidate', 'tracked', 'rejected', 'unavailable', 'excluded']).optional()
+})
+
+export const ListInstagramTrendAccountsResponseItem = zod.object({
+  "id": zod.string(),
+  "username": zod.string(),
+  "name": zod.string().nullish(),
+  "biography": zod.string().nullish(),
+  "profile_picture_url": zod.string().nullish(),
+  "followers": zod.int().nullish(),
+  "media_count": zod.int().nullish(),
+  "status": zod.enum(['candidate', 'tracked', 'rejected', 'unavailable', 'excluded']),
+  "origin": zod.string(),
+  "discovered_via": zod.string().nullish(),
+  "relevance": zod.number().nullish(),
+  "relevance_reason": zod.string().nullish(),
+  "first_seen_at": zod.coerce.date(),
+  "last_checked_at": zod.coerce.date().nullish(),
+  "last_error": zod.string().nullish()
+})
+export const ListInstagramTrendAccountsResponse = zod.array(ListInstagramTrendAccountsResponseItem)
+
+
+/**
+ * @summary Add an account for verification (optional; discovery is automatic)
+ */
+export const AddInstagramTrendAccountBody = zod.object({
+  "username": zod.string()
+})
+
+export const AddInstagramTrendAccountResponse = zod.object({
+  "id": zod.string(),
+  "username": zod.string(),
+  "name": zod.string().nullish(),
+  "biography": zod.string().nullish(),
+  "profile_picture_url": zod.string().nullish(),
+  "followers": zod.int().nullish(),
+  "media_count": zod.int().nullish(),
+  "status": zod.enum(['candidate', 'tracked', 'rejected', 'unavailable', 'excluded']),
+  "origin": zod.string(),
+  "discovered_via": zod.string().nullish(),
+  "relevance": zod.number().nullish(),
+  "relevance_reason": zod.string().nullish(),
+  "first_seen_at": zod.coerce.date(),
+  "last_checked_at": zod.coerce.date().nullish(),
+  "last_error": zod.string().nullish()
+})
+
+
+/**
+ * @summary Track or exclude an account
+ */
+export const UpdateInstagramTrendAccountParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const UpdateInstagramTrendAccountBody = zod.object({
+  "status": zod.enum(['tracked', 'excluded', 'candidate'])
+})
+
+export const UpdateInstagramTrendAccountResponse = zod.object({
+  "id": zod.string(),
+  "username": zod.string(),
+  "name": zod.string().nullish(),
+  "biography": zod.string().nullish(),
+  "profile_picture_url": zod.string().nullish(),
+  "followers": zod.int().nullish(),
+  "media_count": zod.int().nullish(),
+  "status": zod.enum(['candidate', 'tracked', 'rejected', 'unavailable', 'excluded']),
+  "origin": zod.string(),
+  "discovered_via": zod.string().nullish(),
+  "relevance": zod.number().nullish(),
+  "relevance_reason": zod.string().nullish(),
+  "first_seen_at": zod.coerce.date(),
+  "last_checked_at": zod.coerce.date().nullish(),
+  "last_error": zod.string().nullish()
+})
+
+
+/**
+ * @summary Save, dismiss, or restore an opportunity
+ */
+export const UpdateInstagramTrendOpportunityParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const UpdateInstagramTrendOpportunityBody = zod.object({
+  "status": zod.enum(['new', 'saved', 'dismissed'])
+})
+
+export const UpdateInstagramTrendOpportunityResponse = zod.object({
+  "id": zod.string(),
+  "status": zod.enum(['new', 'saved', 'dismissed', 'sent']),
+  "momentum_state": zod.enum(['measuring', 'rising', 'steady', 'cooling']),
+  "momentum": zod.number().nullish(),
+  "velocity_per_hour": zod.number().nullish(),
+  "baseline_per_hour": zod.number().nullish(),
+  "accelerating": zod.boolean().nullish(),
+  "snapshot_count": zod.int(),
+  "post_id": zod.string(),
+  "permalink": zod.string().nullish(),
+  "caption": zod.string().nullish(),
+  "media_product_type": zod.string().nullish(),
+  "thumbnail_url": zod.string().nullish(),
+  "posted_at": zod.coerce.date().nullish(),
+  "likes": zod.int().nullish(),
+  "comments": zod.int().nullish(),
+  "relevance": zod.number().nullish(),
+  "relevance_reason": zod.string().nullish(),
+  "theme": zod.string().nullish(),
+  "account_username": zod.string(),
+  "account_name": zod.string().nullish(),
+  "account_followers": zod.int().nullish(),
+  "account_picture_url": zod.string().nullish(),
+  "matches": zod.array(zod.object({
+  "media_id": zod.string(),
+  "title": zod.string().nullish(),
+  "score": zod.number(),
+  "start_time": zod.number(),
+  "end_time": zod.number(),
+  "text": zod.string(),
+  "air_date": zod.string().nullish(),
+  "broadcast_status": zod.string(),
+  "thumbnail_url": zod.string().nullish()
+})),
+  "matched_at": zod.coerce.date().nullish(),
+  "project_id": zod.string().nullish(),
+  "updated_at": zod.coerce.date().nullish()
+})
+
+
+/**
+ * @summary Create a Studio project from the matched episode passages
+ */
+export const SendInstagramTrendToStudioParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const SendInstagramTrendToStudioBody = zod.object({
+  "media_ids": zod.array(zod.string()).nullish()
+})
+
+export const SendInstagramTrendToStudioResponse = zod.object({
+  "project_id": zod.string(),
+  "opportunity": zod.object({
+  "id": zod.string(),
+  "status": zod.enum(['new', 'saved', 'dismissed', 'sent']),
+  "momentum_state": zod.enum(['measuring', 'rising', 'steady', 'cooling']),
+  "momentum": zod.number().nullish(),
+  "velocity_per_hour": zod.number().nullish(),
+  "baseline_per_hour": zod.number().nullish(),
+  "accelerating": zod.boolean().nullish(),
+  "snapshot_count": zod.int(),
+  "post_id": zod.string(),
+  "permalink": zod.string().nullish(),
+  "caption": zod.string().nullish(),
+  "media_product_type": zod.string().nullish(),
+  "thumbnail_url": zod.string().nullish(),
+  "posted_at": zod.coerce.date().nullish(),
+  "likes": zod.int().nullish(),
+  "comments": zod.int().nullish(),
+  "relevance": zod.number().nullish(),
+  "relevance_reason": zod.string().nullish(),
+  "theme": zod.string().nullish(),
+  "account_username": zod.string(),
+  "account_name": zod.string().nullish(),
+  "account_followers": zod.int().nullish(),
+  "account_picture_url": zod.string().nullish(),
+  "matches": zod.array(zod.object({
+  "media_id": zod.string(),
+  "title": zod.string().nullish(),
+  "score": zod.number(),
+  "start_time": zod.number(),
+  "end_time": zod.number(),
+  "text": zod.string(),
+  "air_date": zod.string().nullish(),
+  "broadcast_status": zod.string(),
+  "thumbnail_url": zod.string().nullish()
+})),
+  "matched_at": zod.coerce.date().nullish(),
+  "project_id": zod.string().nullish(),
+  "updated_at": zod.coerce.date().nullish()
+})
+})
+
+
+/**
  * @summary All programs with their channels, latest metrics, and week-ago comparison snapshots
  */
 export const GetSocialsOverviewResponse = zod.object({

@@ -23,6 +23,7 @@ import {
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
+  TrendingUp,
   X
 } from "lucide-react";
 import { useChangePassword } from "@workspace/api-client-react";
@@ -153,6 +154,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     // media workers for GPU. Restore this entry (and the route in App.tsx) to
     // re-enable.
     // { href: "/graphics", label: "Graphics", icon: Wand2 },
+    { href: "/trends", label: "Instagram Trends", icon: TrendingUp },
     { href: "/socials", label: "Socials", icon: Share2 },
     { href: "/ratings", label: "Ratings", icon: BarChart3 },
     ...(CAMPAIGNS_ENABLED ? [{ href: "/campaigns", label: "Campaigns", icon: Megaphone }] : []),

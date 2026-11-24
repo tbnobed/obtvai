@@ -28,7 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from .database import engine, Base
 from .config import settings
-from .routers import media, search, jobs, ai, clips, people, insights, renders, reels, stories, projects, project_chat, voice, graphics, trends, ratings, folders, socials, curator, campaigns, speech, auth as auth_router, users as users_router, audit as audit_router
+from .routers import media, search, jobs, ai, clips, people, insights, renders, reels, stories, projects, project_chat, voice, graphics, trends, ig_trends, ratings, folders, socials, curator, campaigns, speech, auth as auth_router, users as users_router, audit as audit_router
 from .auth import auth_middleware
 from .routers.campaigns import CampaignAPIError
 from .routers import catalog
@@ -251,6 +251,15 @@ async def _run_startup_migrations():
             CREATE UNIQUE INDEX IF NOT EXISTS uq_processing_jobs_active_social_sync
             ON processing_jobs (job_type)
             WHERE job_type = 'social_sync' AND status IN ('pending', 'running')
+            """
+        ))
+
+        # Instagram trend monitoring is also a library-wide singleton job.
+        await conn.execute(text(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_processing_jobs_active_ig_trends
+            ON processing_jobs (job_type)
+            WHERE job_type = 'ig_trends' AND status IN ('pending', 'running')
             """
         ))
 
@@ -665,6 +674,7 @@ app.include_router(project_chat.router, prefix="/api")
 app.include_router(project_chat.cut_router, prefix="/api")
 app.include_router(voice.router, prefix="/api")
 app.include_router(graphics.router, prefix="/api")
+app.include_router(ig_trends.router, prefix="/api")
 app.include_router(trends.router, prefix="/api")
 app.include_router(socials.router, prefix="/api")
 app.include_router(ratings.router, prefix="/api")

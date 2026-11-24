@@ -2051,6 +2051,203 @@ export interface Trends {
   web: WebTrend[];
 }
 
+export interface IgTrendMatch {
+  media_id: string;
+  /** @nullable */
+  title?: string | null;
+  score: number;
+  start_time: number;
+  end_time: number;
+  text: string;
+  /** @nullable */
+  air_date?: string | null;
+  broadcast_status: string;
+  /** @nullable */
+  thumbnail_url?: string | null;
+}
+
+export type IgTrendAccountStatus = typeof IgTrendAccountStatus[keyof typeof IgTrendAccountStatus];
+
+
+export const IgTrendAccountStatus = {
+  candidate: 'candidate',
+  tracked: 'tracked',
+  rejected: 'rejected',
+  unavailable: 'unavailable',
+  excluded: 'excluded',
+} as const;
+
+export interface IgTrendAccount {
+  id: string;
+  username: string;
+  /** @nullable */
+  name?: string | null;
+  /** @nullable */
+  biography?: string | null;
+  /** @nullable */
+  profile_picture_url?: string | null;
+  /** @nullable */
+  followers?: number | null;
+  /** @nullable */
+  media_count?: number | null;
+  status: IgTrendAccountStatus;
+  origin: string;
+  /** @nullable */
+  discovered_via?: string | null;
+  /** @nullable */
+  relevance?: number | null;
+  /** @nullable */
+  relevance_reason?: string | null;
+  first_seen_at: string;
+  /** @nullable */
+  last_checked_at?: string | null;
+  /** @nullable */
+  last_error?: string | null;
+}
+
+export interface IgTrendAccountInput {
+  username: string;
+}
+
+export type IgTrendAccountUpdateStatus = typeof IgTrendAccountUpdateStatus[keyof typeof IgTrendAccountUpdateStatus];
+
+
+export const IgTrendAccountUpdateStatus = {
+  tracked: 'tracked',
+  excluded: 'excluded',
+  candidate: 'candidate',
+} as const;
+
+export interface IgTrendAccountUpdate {
+  status: IgTrendAccountUpdateStatus;
+}
+
+export type IgTrendOpportunityStatus = typeof IgTrendOpportunityStatus[keyof typeof IgTrendOpportunityStatus];
+
+
+export const IgTrendOpportunityStatus = {
+  new: 'new',
+  saved: 'saved',
+  dismissed: 'dismissed',
+  sent: 'sent',
+} as const;
+
+export type IgTrendOpportunityMomentumState = typeof IgTrendOpportunityMomentumState[keyof typeof IgTrendOpportunityMomentumState];
+
+
+export const IgTrendOpportunityMomentumState = {
+  measuring: 'measuring',
+  rising: 'rising',
+  steady: 'steady',
+  cooling: 'cooling',
+} as const;
+
+export interface IgTrendOpportunity {
+  id: string;
+  status: IgTrendOpportunityStatus;
+  momentum_state: IgTrendOpportunityMomentumState;
+  /** @nullable */
+  momentum?: number | null;
+  /** @nullable */
+  velocity_per_hour?: number | null;
+  /** @nullable */
+  baseline_per_hour?: number | null;
+  /** @nullable */
+  accelerating?: boolean | null;
+  snapshot_count: number;
+  post_id: string;
+  /** @nullable */
+  permalink?: string | null;
+  /** @nullable */
+  caption?: string | null;
+  /** @nullable */
+  media_product_type?: string | null;
+  /** @nullable */
+  thumbnail_url?: string | null;
+  /** @nullable */
+  posted_at?: string | null;
+  /** @nullable */
+  likes?: number | null;
+  /** @nullable */
+  comments?: number | null;
+  /** @nullable */
+  relevance?: number | null;
+  /** @nullable */
+  relevance_reason?: string | null;
+  /** @nullable */
+  theme?: string | null;
+  account_username: string;
+  /** @nullable */
+  account_name?: string | null;
+  /** @nullable */
+  account_followers?: number | null;
+  /** @nullable */
+  account_picture_url?: string | null;
+  matches: IgTrendMatch[];
+  /** @nullable */
+  matched_at?: string | null;
+  /** @nullable */
+  project_id?: string | null;
+  /** @nullable */
+  updated_at?: string | null;
+}
+
+export type IgTrendOpportunityUpdateStatus = typeof IgTrendOpportunityUpdateStatus[keyof typeof IgTrendOpportunityUpdateStatus];
+
+
+export const IgTrendOpportunityUpdateStatus = {
+  new: 'new',
+  saved: 'saved',
+  dismissed: 'dismissed',
+} as const;
+
+export interface IgTrendOpportunityUpdate {
+  status: IgTrendOpportunityUpdateStatus;
+}
+
+export interface IgTrendStudioInput {
+  /** @nullable */
+  media_ids?: string[] | null;
+}
+
+export interface IgTrendStudioResult {
+  project_id: string;
+  opportunity: IgTrendOpportunity;
+}
+
+export interface IgTrendRun {
+  id: string;
+  status: string;
+  /** @nullable */
+  progress?: number | null;
+  /** @nullable */
+  error_message?: string | null;
+  /** @nullable */
+  started_at?: string | null;
+  /** @nullable */
+  finished_at?: string | null;
+  /** @nullable */
+  created_at?: string | null;
+  logs: string[];
+}
+
+export interface IgTrendAccountCounts {
+  candidate: number;
+  tracked: number;
+  rejected: number;
+  unavailable: number;
+  excluded: number;
+}
+
+export interface IgTrends {
+  instagram_configured: boolean;
+  discovery_configured: boolean;
+  llm_configured: boolean;
+  accounts: IgTrendAccountCounts;
+  last_run?: IgTrendRun | null;
+  opportunities: IgTrendOpportunity[];
+}
+
 /**
  * Demo breakdowns keyed by demo name (e.g. A25-54, P2+)
  * @nullable
@@ -4098,6 +4295,38 @@ export type GetKeywordHeatmapParams = {
    */
   limit?: number;
 };
+
+export type GetInstagramTrendsParams = {
+  status?: GetInstagramTrendsStatus;
+  aired_only?: boolean;
+  limit?: number;
+};
+
+export type GetInstagramTrendsStatus = typeof GetInstagramTrendsStatus[keyof typeof GetInstagramTrendsStatus];
+
+
+export const GetInstagramTrendsStatus = {
+  active: 'active',
+  new: 'new',
+  saved: 'saved',
+  sent: 'sent',
+  dismissed: 'dismissed',
+} as const;
+
+export type ListInstagramTrendAccountsParams = {
+  status?: ListInstagramTrendAccountsStatus;
+};
+
+export type ListInstagramTrendAccountsStatus = typeof ListInstagramTrendAccountsStatus[keyof typeof ListInstagramTrendAccountsStatus];
+
+
+export const ListInstagramTrendAccountsStatus = {
+  candidate: 'candidate',
+  tracked: 'tracked',
+  rejected: 'rejected',
+  unavailable: 'unavailable',
+  excluded: 'excluded',
+} as const;
 
 export type GetSocialChannelHistoryParams = {
   days?: number;

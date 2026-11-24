@@ -26,6 +26,11 @@ beat_schedule = {
         "schedule": 10800.0,  # every 3 h; 1 YouTube quota unit + ~25 SearXNG queries
         "options": {"queue": "cpu"},
     },
+    "monitor-instagram-trends": {
+        "task": "tasks.ig_trends.monitor_instagram_trends",
+        "schedule": 7200.0,  # every 2 h; momentum needs repeated snapshots, ≤120 Business Discovery calls/run
+        "options": {"queue": "cpu"},
+    },
     "sync-social-channels": {
         "task": "tasks.social_sync.sync_social_channels",
         "schedule": 21600.0,  # every 6 h; ~4 YouTube quota units + a few Graph calls per channel

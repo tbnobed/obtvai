@@ -26,6 +26,7 @@ import CampaignDetail from "@/pages/campaign-detail";
 // import Graphics from "@/pages/graphics"; // hidden (GPU contention)
 import Ratings from "@/pages/ratings";
 import Socials from "@/pages/socials";
+import TrendsPage from "@/pages/trends";
 import SearchPage from "@/pages/search";
 import Login from "@/pages/login";
 import UsersPage from "@/pages/users";
@@ -96,6 +97,7 @@ function Router() {
         <Route path="/insights" component={Insights} />
         <Route path="/ratings" component={Ratings} />
         <Route path="/socials" component={Socials} />
+        <Route path="/trends" component={TrendsPage} />
         <Route path="/jobs" component={Jobs} />
         <Route path="/ai" component={AIQA} />
         <Route path="/search" component={SearchPage} />

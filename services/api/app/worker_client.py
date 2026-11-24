@@ -64,6 +64,7 @@ async def enqueue_job(job_type: str, media_id: str | None, job_id: str, extra: d
         "media_report": ("gpu", "tasks.media_report.generate_media_report"),
         "trends": ("cpu", "tasks.trends.fetch_trends"),
         "social_sync": ("cpu", "tasks.social_sync.sync_social_channels"),
+        "ig_trends": ("cpu", "tasks.ig_trends.monitor_instagram_trends"),
     }
     queue, task_name = task_map.get(job_type, ("cpu", f"tasks.{job_type}.run"))
     if job_type == "catalog_ingest":

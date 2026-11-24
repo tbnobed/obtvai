@@ -570,6 +570,96 @@ class TrendTopic(Base):
     fetched_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
+class IgTrendAccount(Base):
+    """Instagram account found by automatic discovery (or added by an editor).
+
+    status: candidate (awaiting validation) | tracked | rejected (judged off
+    niche) | unavailable (not a business/creator account, or not found) |
+    excluded (editor opt-out; never re-tracked automatically).
+    """
+    __tablename__ = "ig_trend_accounts"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
+    username: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    ig_user_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    name: Mapped[str | None] = mapped_column(String, nullable=True)
+    biography: Mapped[str | None] = mapped_column(Text, nullable=True)
+    profile_picture_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    followers: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    media_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="candidate", index=True)
+    origin: Mapped[str] = mapped_column(String, nullable=False, default="web_search")  # web_search | mention | manual
+    discovered_via: Mapped[str | None] = mapped_column(Text, nullable=True)
+    relevance: Mapped[float | None] = mapped_column(Float, nullable=True)  # 0..100, AI judgement
+    relevance_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class IgTrendPost(Base):
+    """A post/Reel from a tracked account; latest metrics plus AI relevance."""
+    __tablename__ = "ig_trend_posts"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # Instagram media id
+    account_id: Mapped[str] = mapped_column(
+        String, ForeignKey("ig_trend_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
+    permalink: Mapped[str | None] = mapped_column(Text, nullable=True)
+    caption: Mapped[str | None] = mapped_column(Text, nullable=True)
+    media_type: Mapped[str | None] = mapped_column(String, nullable=True)
+    media_product_type: Mapped[str | None] = mapped_column(String, nullable=True)
+    thumbnail_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    likes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    comments: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    last_fetched_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    relevance: Mapped[float | None] = mapped_column(Float, nullable=True)
+    relevance_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    theme: Mapped[str | None] = mapped_column(Text, nullable=True)
+    scored_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class IgTrendPostSnapshot(Base):
+    """Point-in-time engagement for one post; momentum is measured from these."""
+    __tablename__ = "ig_trend_post_snapshots"
+    __table_args__ = (Index("ix_ig_trend_post_snapshots_post_time", "post_id", "fetched_at"),)
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
+    post_id: Mapped[str] = mapped_column(
+        String, ForeignKey("ig_trend_posts.id", ondelete="CASCADE"), nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    likes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    comments: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+
+class TrendOpportunity(Base):
+    """A relevant recent post matched to finished library episodes.
+
+    status: new | saved | dismissed | sent (a Studio project was created).
+    momentum_state: measuring | rising | steady | cooling — measured from
+    snapshots only, never from lifetime totals.
+    """
+    __tablename__ = "trend_opportunities"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
+    post_id: Mapped[str] = mapped_column(
+        String, ForeignKey("ig_trend_posts.id", ondelete="CASCADE"), nullable=False, unique=True)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="new", index=True)
+    momentum_state: Mapped[str] = mapped_column(String, nullable=False, default="measuring")
+    momentum: Mapped[float | None] = mapped_column(Float, nullable=True)  # recent velocity / account baseline
+    velocity_per_hour: Mapped[float | None] = mapped_column(Float, nullable=True)
+    baseline_per_hour: Mapped[float | None] = mapped_column(Float, nullable=True)
+    accelerating: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    matches: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    matched_theme: Mapped[str | None] = mapped_column(Text, nullable=True)
+    matched_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    project_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    updated_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
 class SocialInsight(Base):
     """Persisted result of a Socials AI-insights run (latest row wins)."""
     __tablename__ = "social_insights"

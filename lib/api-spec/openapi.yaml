@@ -2464,6 +2464,163 @@ paths:
         "409":
           description: A trends job is already running
 
+  /trends/instagram:
+    get:
+      operationId: getInstagramTrends
+      tags: [trends]
+      summary: Instagram trend opportunities matched to finished episodes
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [active, new, saved, sent, dismissed]
+        - name: aired_only
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IgTrends"
+
+  /trends/instagram/refresh:
+    post:
+      operationId: refreshInstagramTrends
+      tags: [trends]
+      summary: Queue an Instagram discovery, measurement, and matching run
+      responses:
+        "202":
+          description: Job queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcessingJob"
+
+  /trends/instagram/accounts:
+    get:
+      operationId: listInstagramTrendAccounts
+      tags: [trends]
+      summary: Accounts found by automatic discovery or added by editors
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [candidate, tracked, rejected, unavailable, excluded]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/IgTrendAccount"
+    post:
+      operationId: addInstagramTrendAccount
+      tags: [trends]
+      summary: Add an account for verification (optional; discovery is automatic)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IgTrendAccountInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IgTrendAccount"
+
+  /trends/instagram/accounts/{id}:
+    patch:
+      operationId: updateInstagramTrendAccount
+      tags: [trends]
+      summary: Track or exclude an account
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IgTrendAccountUpdate"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IgTrendAccount"
+
+  /trends/instagram/opportunities/{id}:
+    patch:
+      operationId: updateInstagramTrendOpportunity
+      tags: [trends]
+      summary: Save, dismiss, or restore an opportunity
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IgTrendOpportunityUpdate"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IgTrendOpportunity"
+
+  /trends/instagram/opportunities/{id}/studio:
+    post:
+      operationId: sendInstagramTrendToStudio
+      tags: [trends]
+      summary: Create a Studio project from the matched episode passages
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IgTrendStudioInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IgTrendStudioResult"
+
   # ── Socials ───────────────────────────────────────────────────────────────
   /socials:
     get:
@@ -7405,6 +7562,161 @@ components:
           description: Library topics ranked by recent news momentum
           items:
             $ref: "#/components/schemas/WebTrend"
+
+    IgTrendMatch:
+      type: object
+      required: [media_id, score, start_time, end_time, text, broadcast_status]
+      properties:
+        media_id: { type: string }
+        title: { type: ["string", "null"] }
+        score: { type: number }
+        start_time: { type: number }
+        end_time: { type: number }
+        text: { type: string }
+        air_date: { type: ["string", "null"] }
+        broadcast_status: { type: string }
+        thumbnail_url: { type: ["string", "null"] }
+
+    IgTrendAccount:
+      type: object
+      required: [id, username, status, origin, first_seen_at]
+      properties:
+        id: { type: string }
+        username: { type: string }
+        name: { type: ["string", "null"] }
+        biography: { type: ["string", "null"] }
+        profile_picture_url: { type: ["string", "null"] }
+        followers: { type: ["integer", "null"] }
+        media_count: { type: ["integer", "null"] }
+        status:
+          type: string
+          enum: [candidate, tracked, rejected, unavailable, excluded]
+        origin: { type: string }
+        discovered_via: { type: ["string", "null"] }
+        relevance: { type: ["number", "null"] }
+        relevance_reason: { type: ["string", "null"] }
+        first_seen_at: { type: string, format: date-time }
+        last_checked_at: { type: ["string", "null"], format: date-time }
+        last_error: { type: ["string", "null"] }
+
+    IgTrendAccountInput:
+      type: object
+      required: [username]
+      properties:
+        username: { type: string }
+
+    IgTrendAccountUpdate:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [tracked, excluded, candidate]
+
+    IgTrendOpportunity:
+      type: object
+      required: [id, status, momentum_state, snapshot_count, post_id, account_username, matches]
+      properties:
+        id: { type: string }
+        status:
+          type: string
+          enum: [new, saved, dismissed, sent]
+        momentum_state:
+          type: string
+          enum: [measuring, rising, steady, cooling]
+        momentum: { type: ["number", "null"] }
+        velocity_per_hour: { type: ["number", "null"] }
+        baseline_per_hour: { type: ["number", "null"] }
+        accelerating: { type: ["boolean", "null"] }
+        snapshot_count: { type: integer }
+        post_id: { type: string }
+        permalink: { type: ["string", "null"] }
+        caption: { type: ["string", "null"] }
+        media_product_type: { type: ["string", "null"] }
+        thumbnail_url: { type: ["string", "null"] }
+        posted_at: { type: ["string", "null"], format: date-time }
+        likes: { type: ["integer", "null"] }
+        comments: { type: ["integer", "null"] }
+        relevance: { type: ["number", "null"] }
+        relevance_reason: { type: ["string", "null"] }
+        theme: { type: ["string", "null"] }
+        account_username: { type: string }
+        account_name: { type: ["string", "null"] }
+        account_followers: { type: ["integer", "null"] }
+        account_picture_url: { type: ["string", "null"] }
+        matches:
+          type: array
+          items:
+            $ref: "#/components/schemas/IgTrendMatch"
+        matched_at: { type: ["string", "null"], format: date-time }
+        project_id: { type: ["string", "null"] }
+        updated_at: { type: ["string", "null"], format: date-time }
+
+    IgTrendOpportunityUpdate:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [new, saved, dismissed]
+
+    IgTrendStudioInput:
+      type: object
+      properties:
+        media_ids:
+          type: ["array", "null"]
+          items: { type: string }
+
+    IgTrendStudioResult:
+      type: object
+      required: [project_id, opportunity]
+      properties:
+        project_id: { type: string }
+        opportunity:
+          $ref: "#/components/schemas/IgTrendOpportunity"
+
+    IgTrendRun:
+      type: object
+      required: [id, status, logs]
+      properties:
+        id: { type: string }
+        status: { type: string }
+        progress: { type: ["number", "null"] }
+        error_message: { type: ["string", "null"] }
+        started_at: { type: ["string", "null"], format: date-time }
+        finished_at: { type: ["string", "null"], format: date-time }
+        created_at: { type: ["string", "null"], format: date-time }
+        logs:
+          type: array
+          items: { type: string }
+
+    IgTrendAccountCounts:
+      type: object
+      required: [candidate, tracked, rejected, unavailable, excluded]
+      properties:
+        candidate: { type: integer }
+        tracked: { type: integer }
+        rejected: { type: integer }
+        unavailable: { type: integer }
+        excluded: { type: integer }
+
+    IgTrends:
+      type: object
+      required: [instagram_configured, discovery_configured, llm_configured, accounts, opportunities]
+      properties:
+        instagram_configured: { type: boolean }
+        discovery_configured: { type: boolean }
+        llm_configured: { type: boolean }
+        accounts:
+          $ref: "#/components/schemas/IgTrendAccountCounts"
+        last_run:
+          oneOf:
+            - $ref: "#/components/schemas/IgTrendRun"
+            - type: "null"
+        opportunities:
+          type: array
+          items:
+            $ref: "#/components/schemas/IgTrendOpportunity"
 
     # ── Ratings ───────────────────────────────────────────────────────────────
     RatingRecord:

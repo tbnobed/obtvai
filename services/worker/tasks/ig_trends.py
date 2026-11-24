@@ -1,0 +1,681 @@
+"""Instagram-first trend monitoring for Christian values and entertainment.
+
+One run (every 2 h on beat, or POST /trends/instagram/refresh):
+
+1. Discover: rotate niche queries through self-hosted SearXNG and keep only
+   usernames that search results unambiguously point at (profile URLs or
+   Instagram's "(@user)" titles). Tracked accounts' captions add @mentions.
+2. Validate: look each candidate up through Meta Business Discovery (the only
+   authorized way to read public business/creator accounts). Personal or
+   missing accounts are marked unavailable — never guessed.
+3. Judge relevance with the self-hosted LLM (LLM_BASE_URL) from bio and
+   recent captions; relevant accounts become tracked.
+4. Poll tracked accounts and snapshot every recent post's engagement, so
+   momentum is measured between observations rather than inferred from
+   lifetime totals.
+5. Score recent post captions for relevance and a short theme.
+6. Relevant recent posts become opportunities, matched against finished
+   library episodes through the local transcript index (bge-m3 + Qdrant).
+
+Privacy boundary: only niche search phrases and Instagram usernames leave
+the network. Library media, transcripts and embeddings never do.
+"""
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from datetime import datetime, timedelta
+
+import httpx
+from sqlalchemy import text
+
+from app import celery_app
+from db import get_session
+from config import (
+    SEARXNG_URL, META_ACCESS_TOKEN, META_IG_USER_ID, EMBEDDINGS_MODEL,
+)
+from tasks.base import update_job, append_log
+from tasks import ig_trend_logic as logic
+
+GRAPH = "https://graph.facebook.com/v21.0"
+HTTP_TIMEOUT = 20.0
+POSTS_PER_ACCOUNT = 12
+RECENT_DAYS = 7
+
+DISCOVERY_QUERIES_PER_RUN = 4
+VALIDATIONS_PER_RUN = 20
+POLLS_PER_RUN = 120           # Business Discovery budget ≈ 200 calls/hour/user
+UNAVAILABLE_RECHECK_DAYS = 14
+ACCOUNT_TRACK_THRESHOLD = 60.0
+POST_RELEVANT_THRESHOLD = 60.0
+POST_SCORE_BATCH = 8
+POSTS_SCORED_PER_RUN = 120
+MATCHES_PER_RUN = 60
+MATCH_REFRESH_HOURS = 24
+MATCH_MIN_SCORE = 0.5
+MATCH_EPISODES = 3
+QDRANT_CANDIDATES = 300
+
+NICHE = (
+    "Christian values and entertainment: faith-based creators and ministries, "
+    "worship and gospel/Christian music, Christian comedy and family-friendly "
+    "entertainment, testimonies, Bible teaching, Christian takes on culture, "
+    "news and current events, and celebrities or public figures openly "
+    "discussing faith"
+)
+
+DISCOVERY_QUERIES = [
+    "christian creator",
+    "faith based comedy",
+    "christian music artist",
+    "worship leader reels",
+    "gospel singer",
+    "christian influencer",
+    "bible teacher",
+    "christian podcast",
+    "pastor sermon clips",
+    "christian actor",
+    "faith family entertainment",
+    "christian comedian",
+    "christian rapper",
+    "christian apologetics",
+    "testimony jesus reels",
+    "christian news commentary",
+    "catholic creator",
+    "christian lifestyle mom",
+    "christian motivational speaker",
+    "faith movie",
+]
+
+# Graph error codes that mean "stop calling for now" (rate limits / auth).
+_GRAPH_STOP_CODES = {4, 17, 32, 190, 613, 80002, 10}
+_SECRET_RE = re.compile(r"(key|access_token)=[^&\s\"']+", re.IGNORECASE)
+
+
+class GraphError(RuntimeError):
+    def __init__(self, message: str, code: int | None = None):
+        super().__init__(message)
+        self.code = code
+
+
+class GraphStop(RuntimeError):
+    """Rate limit or credential failure: halt all Graph calls this run."""
+
+
+def _safe(exc: Exception) -> str:
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"{exc.request.url.host} HTTP {exc.response.status_code}"
+    return _SECRET_RE.sub(r"\1=***", str(exc))[:500]
+
+
+def _log(db, job_id, message):
+    if job_id:
+        append_log(db, job_id, message)
+
+
+def _parse_ts(value):
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        try:
+            dt = datetime.strptime(str(value), "%Y-%m-%dT%H:%M:%S%z")
+        except ValueError:
+            return None
+    if dt.tzinfo is not None:
+        dt = (dt - dt.utcoffset()).replace(tzinfo=None)
+    return dt
+
+
+# ── Discovery ────────────────────────────────────────────────────────────────
+
+def _add_candidate(db, username: str, origin: str, via: str) -> bool:
+    row = db.execute(text("""
+        INSERT INTO ig_trend_accounts (id, username, status, origin, discovered_via, first_seen_at)
+        VALUES (:id, :u, 'candidate', :origin, :via, :now)
+        ON CONFLICT (username) DO NOTHING
+        RETURNING id
+    """), {"id": str(uuid.uuid4()), "u": username, "origin": origin,
+           "via": via[:300], "now": datetime.utcnow()}).first()
+    return row is not None
+
+
+def _discover_web(db, job_id) -> int:
+    if not SEARXNG_URL:
+        _log(db, job_id, "Discovery skipped: SEARXNG_URL not configured")
+        return 0
+    slot = int(datetime.utcnow().timestamp() // 7200)
+    start = (slot * DISCOVERY_QUERIES_PER_RUN) % len(DISCOVERY_QUERIES)
+    queries = [DISCOVERY_QUERIES[(start + i) % len(DISCOVERY_QUERIES)]
+               for i in range(DISCOVERY_QUERIES_PER_RUN)]
+    added = 0
+    failures = 0
+    base = SEARXNG_URL.rstrip("/")
+    with httpx.Client(timeout=15.0) as client:
+        for phrase in queries:
+            for q in (f"site:instagram.com {phrase}", f"{phrase} instagram"):
+                try:
+                    r = client.get(f"{base}/search", params={"q": q, "format": "json"})
+                    r.raise_for_status()
+                    results = r.json().get("results") or []
+                except Exception as exc:
+                    failures += 1
+                    _log(db, job_id, f"Discovery search failed for '{q}': {_safe(exc)}")
+                    continue
+                for res in results:
+                    for name in logic.handles_from_search_result(
+                            res.get("url"), res.get("title"), res.get("content")):
+                        if _add_candidate(db, name, "web_search", f"search: {phrase}"):
+                            added += 1
+                db.commit()
+    if failures and failures == len(queries) * 2:
+        raise RuntimeError(f"SearXNG unreachable at {base}")
+    _log(db, job_id, f"Discovery: searched {', '.join(queries)} — {added} new candidate accounts")
+    return added
+
+
+# ── Meta Graph ───────────────────────────────────────────────────────────────
+
+def _graph_discovery(client, username: str) -> dict | None:
+    fields = (
+        f"business_discovery.username({username})"
+        "{id,username,name,biography,profile_picture_url,followers_count,media_count,"
+        f"media.limit({POSTS_PER_ACCOUNT})"
+        "{id,caption,permalink,media_type,media_product_type,media_url,thumbnail_url,"
+        "timestamp,like_count,comments_count}}"
+    )
+    r = client.get(f"{GRAPH}/{META_IG_USER_ID}",
+                   params={"fields": fields, "access_token": META_ACCESS_TOKEN})
+    try:
+        body = r.json()
+    except ValueError:
+        r.raise_for_status()
+        raise GraphError("Graph API returned a non-JSON response")
+    if "error" in body:
+        err = body["error"] or {}
+        code = err.get("code")
+        msg = err.get("error_user_msg") or err.get("message") or "Graph API error"
+        if code in _GRAPH_STOP_CODES:
+            raise GraphStop(f"Meta Graph stopped the run (code {code}): {msg}")
+        # 100/110 with "cannot find user"/not business → account unavailable.
+        raise GraphError(msg, code)
+    r.raise_for_status()
+    return body.get("business_discovery") or None
+
+
+def _store_account_profile(db, account_id: str, bd: dict, now: datetime):
+    db.execute(text("""
+        UPDATE ig_trend_accounts SET
+            ig_user_id = :ig, name = :name, biography = :bio,
+            profile_picture_url = :pic, followers = :followers,
+            media_count = :media_count, last_checked_at = :now, last_error = NULL
+        WHERE id = :id
+    """), {"id": account_id, "ig": str(bd.get("id") or "") or None,
+           "name": bd.get("name"), "bio": bd.get("biography"),
+           "pic": bd.get("profile_picture_url"), "followers": bd.get("followers_count"),
+           "media_count": bd.get("media_count"), "now": now})
+
+
+def _store_posts(db, account_id: str, bd: dict, now: datetime) -> list[dict]:
+    """Upsert posts; snapshot engagement for recent ones. Returns media dicts."""
+    media = ((bd.get("media") or {}).get("data")) or []
+    cutoff = now - timedelta(days=RECENT_DAYS)
+    for m in media:
+        posted = _parse_ts(m.get("timestamp"))
+        likes, comments = m.get("like_count"), m.get("comments_count")
+        db.execute(text("""
+            INSERT INTO ig_trend_posts
+                (id, account_id, permalink, caption, media_type, media_product_type,
+                 thumbnail_url, posted_at, likes, comments, first_seen_at, last_fetched_at)
+            VALUES (:id, :aid, :link, :cap, :mt, :mpt, :thumb, :posted, :likes,
+                    :comments, :now, :now)
+            ON CONFLICT (id) DO UPDATE SET
+                permalink = EXCLUDED.permalink,
+                caption = EXCLUDED.caption,
+                media_type = EXCLUDED.media_type,
+                media_product_type = EXCLUDED.media_product_type,
+                thumbnail_url = EXCLUDED.thumbnail_url,
+                likes = EXCLUDED.likes,
+                comments = EXCLUDED.comments,
+                last_fetched_at = EXCLUDED.last_fetched_at,
+                scored_at = CASE WHEN ig_trend_posts.caption IS DISTINCT FROM EXCLUDED.caption
+                                 THEN NULL ELSE ig_trend_posts.scored_at END
+        """), {"id": str(m["id"]), "aid": account_id, "link": m.get("permalink"),
+               "cap": m.get("caption"), "mt": m.get("media_type"),
+               "mpt": m.get("media_product_type"),
+               "thumb": m.get("thumbnail_url") or m.get("media_url"),
+               "posted": posted, "likes": likes, "comments": comments, "now": now})
+        if posted and posted >= cutoff and (likes is not None or comments is not None):
+            db.execute(text("""
+                INSERT INTO ig_trend_post_snapshots (id, post_id, fetched_at, likes, comments)
+                VALUES (:id, :pid, :now, :likes, :comments)
+            """), {"id": str(uuid.uuid4()), "pid": str(m["id"]), "now": now,
+                   "likes": likes, "comments": comments})
+    return media
+
+
+# ── Self-hosted LLM ──────────────────────────────────────────────────────────
+
+def _llm_json(system: str, user: str, max_tokens: int = 1200) -> dict:
+    from tasks.llm_remote import remote_chat, remote_enabled
+    if not remote_enabled():
+        raise RuntimeError("Self-hosted LLM not configured (LLM_BASE_URL)")
+    raw = remote_chat(
+        [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        max_new_tokens=max_tokens, response_format={"type": "json_object"},
+    )
+    return json.loads(raw)
+
+
+def _score_account(username: str, bd: dict) -> tuple[float, str]:
+    captions = [
+        (m.get("caption") or "")[:300]
+        for m in ((bd.get("media") or {}).get("data") or [])[:8]
+        if m.get("caption")
+    ]
+    data = _llm_json(
+        "You screen Instagram accounts for a Christian TV network's social team. "
+        f"Niche: {NICHE}. Judge only from the evidence given. Reply with JSON "
+        '{"relevance": <0-100 integer>, "reason": "<one sentence citing the evidence>"}. '
+        "Score 70+ only when faith/Christian values or faith-friendly entertainment "
+        "is clearly central to the account. Score low for spam, giveaways, adult or "
+        "unrelated content, and for accounts with no evidence.",
+        json.dumps({
+            "username": username, "name": bd.get("name"),
+            "biography": (bd.get("biography") or "")[:600],
+            "followers": bd.get("followers_count"), "recent_captions": captions,
+        }, ensure_ascii=False),
+        max_tokens=300,
+    )
+    score = float(data.get("relevance"))
+    return max(0.0, min(100.0, score)), str(data.get("reason") or "")[:500]
+
+
+def _score_posts(batch: list[dict]) -> dict[str, dict]:
+    data = _llm_json(
+        "You review Instagram posts for a Christian TV network that wants to make "
+        f"timely clips from its own finished episodes. Niche: {NICHE}. For each "
+        'post return {"id", "relevance": 0-100, "reason": one sentence, "theme": '
+        "a 5-15 word plain-language description of the subject that could be used "
+        "to search spoken TV transcripts (no hashtags, no @handles)}. Score 70+ "
+        "only when the post's subject fits the niche and could inspire a response "
+        'or related clip. Reply as JSON {"posts": [...]} with every id.',
+        json.dumps([{"id": p["id"], "account": p["username"],
+                     "caption": (p["caption"] or "")[:900]} for p in batch],
+                   ensure_ascii=False),
+        max_tokens=200 + 160 * len(batch),
+    )
+    out = {}
+    for item in data.get("posts") or []:
+        if not isinstance(item, dict) or "id" not in item:
+            continue
+        try:
+            rel = max(0.0, min(100.0, float(item.get("relevance"))))
+        except (TypeError, ValueError):
+            continue
+        out[str(item["id"])] = {
+            "relevance": rel,
+            "reason": str(item.get("reason") or "")[:500],
+            "theme": str(item.get("theme") or "")[:300] or None,
+        }
+    return out
+
+
+# ── Stages ───────────────────────────────────────────────────────────────────
+
+def _validate_candidates(db, client, job_id, now) -> dict:
+    recheck = now - timedelta(days=UNAVAILABLE_RECHECK_DAYS)
+    rows = db.execute(text("""
+        SELECT id, username FROM ig_trend_accounts
+        WHERE status = 'candidate'
+           OR (status = 'unavailable' AND (last_checked_at IS NULL OR last_checked_at < :recheck))
+        ORDER BY (origin = 'manual') DESC, (status = 'candidate') DESC, first_seen_at
+        LIMIT :lim
+    """), {"recheck": recheck, "lim": VALIDATIONS_PER_RUN}).fetchall()
+    stats = {"checked": 0, "tracked": 0, "rejected": 0, "unavailable": 0}
+    for account_id, username in rows:
+        stats["checked"] += 1
+        try:
+            bd = _graph_discovery(client, username)
+        except GraphError as exc:
+            db.rollback()
+            db.execute(text("""UPDATE ig_trend_accounts SET status='unavailable',
+                               last_checked_at=:now, last_error=:err WHERE id=:id"""),
+                       {"now": now, "err": _safe(exc), "id": account_id})
+            db.commit()
+            stats["unavailable"] += 1
+            continue
+        if not bd:
+            db.execute(text("""UPDATE ig_trend_accounts SET status='unavailable',
+                               last_checked_at=:now,
+                               last_error='Not a public business or creator account'
+                               WHERE id=:id"""), {"now": now, "id": account_id})
+            db.commit()
+            stats["unavailable"] += 1
+            continue
+        _store_account_profile(db, account_id, bd, now)
+        db.commit()
+        try:
+            score, reason = _score_account(username, bd)
+        except Exception as exc:
+            db.rollback()
+            # Leave as candidate so it is judged once the LLM is back.
+            db.execute(text("UPDATE ig_trend_accounts SET status='candidate', last_error=:err WHERE id=:id"),
+                       {"err": f"Relevance check failed: {_safe(exc)}", "id": account_id})
+            db.commit()
+            stats["llm_error"] = _safe(exc)
+            break
+        status = "tracked" if score >= ACCOUNT_TRACK_THRESHOLD else "rejected"
+        db.execute(text("""UPDATE ig_trend_accounts SET status=:st, relevance=:rel,
+                           relevance_reason=:reason WHERE id=:id AND status <> 'excluded'"""),
+                   {"st": status, "rel": score, "reason": reason, "id": account_id})
+        if status == "tracked":
+            _store_posts(db, account_id, bd, now)
+        db.commit()
+        stats[status] += 1
+    return stats
+
+
+def _poll_tracked(db, client, job_id, now) -> dict:
+    rows = db.execute(text("""
+        SELECT id, username FROM ig_trend_accounts
+        WHERE status = 'tracked' AND (last_checked_at IS NULL OR last_checked_at < :fresh)
+        ORDER BY last_checked_at NULLS FIRST
+        LIMIT :lim
+    """), {"fresh": now - timedelta(minutes=90), "lim": POLLS_PER_RUN}).fetchall()
+    stats = {"polled": 0, "failed": 0, "mentions": 0}
+    for account_id, username in rows:
+        try:
+            bd = _graph_discovery(client, username)
+        except GraphError as exc:
+            db.rollback()
+            db.execute(text("UPDATE ig_trend_accounts SET last_checked_at=:now, last_error=:err WHERE id=:id"),
+                       {"now": now, "err": _safe(exc), "id": account_id})
+            db.commit()
+            stats["failed"] += 1
+            continue
+        if not bd:
+            db.execute(text("""UPDATE ig_trend_accounts SET last_checked_at=:now,
+                               last_error='No longer discoverable' WHERE id=:id"""),
+                       {"now": now, "id": account_id})
+            db.commit()
+            stats["failed"] += 1
+            continue
+        _store_account_profile(db, account_id, bd, now)
+        media = _store_posts(db, account_id, bd, now)
+        for m in media:
+            for name in logic.caption_mentions(m.get("caption")):
+                if name != username and _add_candidate(db, name, "mention", f"mentioned by @{username}"):
+                    stats["mentions"] += 1
+        db.commit()
+        stats["polled"] += 1
+    return stats
+
+
+def _score_recent_posts(db, job_id, now) -> int:
+    rows = db.execute(text("""
+        SELECT p.id, p.caption, a.username
+        FROM ig_trend_posts p JOIN ig_trend_accounts a ON a.id = p.account_id
+        WHERE a.status = 'tracked' AND p.scored_at IS NULL
+          AND p.posted_at >= :cutoff
+          AND COALESCE(btrim(p.caption), '') <> ''
+        ORDER BY p.posted_at DESC
+        LIMIT :lim
+    """), {"cutoff": now - timedelta(days=RECENT_DAYS), "lim": POSTS_SCORED_PER_RUN}).fetchall()
+    posts = [{"id": r[0], "caption": r[1], "username": r[2]} for r in rows]
+    scored = 0
+    for i in range(0, len(posts), POST_SCORE_BATCH):
+        batch = posts[i:i + POST_SCORE_BATCH]
+        results = _score_posts(batch)
+        for p in batch:
+            res = results.get(p["id"])
+            if not res:
+                continue
+            db.execute(text("""UPDATE ig_trend_posts SET relevance=:rel, relevance_reason=:reason,
+                               theme=:theme, scored_at=:now WHERE id=:id"""),
+                       {**res, "rel": res["relevance"], "now": now, "id": p["id"]})
+            scored += 1
+        db.commit()
+    return scored
+
+
+def _update_opportunities(db, now) -> dict:
+    cutoff = now - timedelta(days=RECENT_DAYS)
+    posts = db.execute(text("""
+        SELECT p.id, p.account_id FROM ig_trend_posts p
+        JOIN ig_trend_accounts a ON a.id = p.account_id
+        WHERE a.status = 'tracked' AND p.posted_at >= :cutoff
+          AND p.relevance >= :thr
+    """), {"cutoff": cutoff, "thr": POST_RELEVANT_THRESHOLD}).fetchall()
+    baselines: dict[str, float | None] = {}
+    counts = {"rising": 0, "steady": 0, "cooling": 0, "measuring": 0}
+    for post_id, account_id in posts:
+        if account_id not in baselines:
+            hist = db.execute(text("""
+                SELECT posted_at, COALESCE(likes,0) + COALESCE(comments,0)
+                FROM ig_trend_posts WHERE account_id = :aid
+                  AND (likes IS NOT NULL OR comments IS NOT NULL)
+            """), {"aid": account_id}).fetchall()
+            baselines[account_id] = logic.account_baseline([(r[0], r[1]) for r in hist], now)
+        snaps = db.execute(text("""
+            SELECT fetched_at, COALESCE(likes,0) + COALESCE(comments,0)
+            FROM ig_trend_post_snapshots WHERE post_id = :pid
+              AND fetched_at >= :since ORDER BY fetched_at
+        """), {"pid": post_id, "since": now - timedelta(hours=72)}).fetchall()
+        m = logic.measure_momentum([(r[0], r[1]) for r in snaps], baselines[account_id])
+        counts[m["state"]] += 1
+        db.execute(text("""
+            INSERT INTO trend_opportunities
+                (id, post_id, status, momentum_state, momentum, velocity_per_hour,
+                 baseline_per_hour, accelerating, created_at, updated_at)
+            VALUES (:id, :pid, 'new', :state, :momentum, :velocity, :baseline, :acc, :now, :now)
+            ON CONFLICT (post_id) DO UPDATE SET
+                momentum_state = EXCLUDED.momentum_state,
+                momentum = EXCLUDED.momentum,
+                velocity_per_hour = EXCLUDED.velocity_per_hour,
+                baseline_per_hour = EXCLUDED.baseline_per_hour,
+                accelerating = EXCLUDED.accelerating
+        """), {"id": str(uuid.uuid4()), "pid": post_id, "state": m["state"],
+               "momentum": m["momentum"], "velocity": m["velocity"],
+               "baseline": baselines[account_id], "acc": m["accelerating"], "now": now})
+    db.commit()
+    return counts
+
+
+_embedder = None
+
+
+def _get_embedder():
+    global _embedder
+    if _embedder is None:
+        from sentence_transformers import SentenceTransformer
+        _embedder = SentenceTransformer(EMBEDDINGS_MODEL)
+    return _embedder
+
+
+def _release_embedder():
+    global _embedder
+    _embedder = None
+    import gc
+    gc.collect()
+
+
+def _match_opportunities(db, job_id, now) -> int:
+    rows = db.execute(text("""
+        SELECT o.id, p.theme, p.caption
+        FROM trend_opportunities o JOIN ig_trend_posts p ON p.id = o.post_id
+        WHERE o.status IN ('new', 'saved') AND p.theme IS NOT NULL
+          AND (o.matched_at IS NULL OR o.matched_theme IS DISTINCT FROM p.theme
+               OR o.matched_at < :stale)
+        ORDER BY o.matched_at NULLS FIRST
+        LIMIT :lim
+    """), {"stale": now - timedelta(hours=MATCH_REFRESH_HOURS), "lim": MATCHES_PER_RUN}).fetchall()
+    if not rows:
+        return 0
+    from tasks.qdrant_util import get_qdrant, qdrant_retry
+    model = _get_embedder()
+    qdrant = get_qdrant()
+    queries = [f"{theme}. {logic.clean_caption(caption, 400)}".strip() for _, theme, caption in rows]
+    vectors = model.encode(queries, normalize_embeddings=True, show_progress_bar=False)
+    matched = 0
+    for (opp_id, theme, _), vector in zip(rows, vectors):
+        found = qdrant_retry(qdrant.search, collection_name="transcripts",
+                             query_vector=vector.tolist(), limit=QDRANT_CANDIDATES,
+                             with_payload=True)
+        hits = [{"media_id": (h.payload or {}).get("media_id"),
+                 "segment_id": (h.payload or {}).get("segment_id"),
+                 "score": float(h.score)} for h in found]
+        ids = sorted({h["media_id"] for h in hits if h["media_id"]})
+        assets = {}
+        if ids:
+            for r in db.execute(text("""
+                SELECT id, filename, curator_original_air_date, curator_last_air_date,
+                       curator_confirmed_not_aired, duration_seconds
+                FROM media_assets
+                WHERE id = ANY(:ids) AND COALESCE(editorial_role, 'unclassified') = 'episode'
+                  AND status = 'ready'
+            """), {"ids": ids}).fetchall():
+                assets[r[0]] = r
+        best = logic.best_hits_per_asset(hits, set(assets), MATCH_MIN_SCORE, MATCH_EPISODES)
+        matches = []
+        for hit in best:
+            seg = db.execute(text("SELECT start_time, end_time FROM transcript_segments WHERE id = :id"),
+                             {"id": hit["segment_id"]}).first()
+            if not seg:
+                continue
+            passage = db.execute(text("""
+                SELECT start_time, end_time, text FROM transcript_segments
+                WHERE media_id = :mid AND end_time > :lo AND start_time < :hi
+                ORDER BY start_time
+            """), {"mid": hit["media_id"], "lo": max(0.0, seg[0] - 12.0),
+                   "hi": seg[1] + 35.0}).fetchall()
+            if not passage:
+                continue
+            a = assets[hit["media_id"]]
+            original = a[2]
+            matches.append({
+                "media_id": hit["media_id"],
+                "title": a[1],
+                "score": round(hit["score"], 4),
+                "start_time": float(passage[0][0]),
+                "end_time": float(passage[-1][1]),
+                "text": " ".join(p[2].strip() for p in passage)[:900],
+                "air_date": original.isoformat() if original else None,
+                "broadcast_status": logic.broadcast_status(original, a[3], a[4], now),
+            })
+        db.execute(text("""UPDATE trend_opportunities SET matches = CAST(:m AS jsonb),
+                           matched_theme = :theme, matched_at = :now WHERE id = :id"""),
+                   {"m": json.dumps(matches), "theme": theme, "now": now, "id": opp_id})
+        db.commit()
+        matched += 1
+    _log(db, job_id, f"Matched {matched} opportunities against finished episodes")
+    return matched
+
+
+# ── Task ─────────────────────────────────────────────────────────────────────
+
+def _own_job(db) -> str | None:
+    """Beat runs create their own job row so the UI can show the last run.
+    Returns None when another run is already active (singleton index)."""
+    job_id = str(uuid.uuid4())
+    try:
+        db.execute(text("""
+            DELETE FROM processing_jobs
+            WHERE job_type = 'ig_trends' AND media_id IS NULL
+              AND status IN ('success', 'error', 'cancelled')
+        """))
+        db.execute(text("""
+            INSERT INTO processing_jobs (id, media_id, job_type, status, logs, retry_count, created_at)
+            VALUES (:id, NULL, 'ig_trends', 'pending', '[]'::jsonb, 0, :now)
+        """), {"id": job_id, "now": datetime.utcnow()})
+        db.commit()
+        return job_id
+    except Exception:
+        db.rollback()
+        return None
+
+
+@celery_app.task(bind=True, name="tasks.ig_trends.monitor_instagram_trends", queue="cpu")
+def monitor_instagram_trends(self, job_id: str | None = None, media_id: str | None = None):
+    db = get_session()
+    try:
+        if not job_id:
+            job_id = _own_job(db)
+            if not job_id:
+                return {"skipped": "already running"}
+        update_job(db, job_id, status="running", started_at=datetime.utcnow(),
+                   progress=2, celery_task_id=self.request.id)
+        now = datetime.utcnow()
+        problems: list[str] = []
+
+        try:
+            _discover_web(db, job_id)
+        except Exception as exc:
+            db.rollback()
+            problems.append(f"discovery: {_safe(exc)}")
+            _log(db, job_id, f"Discovery failed: {_safe(exc)}")
+        update_job(db, job_id, progress=15)
+
+        meta_ready = bool(META_ACCESS_TOKEN and META_IG_USER_ID)
+        if not meta_ready:
+            problems.append("Instagram access not configured (META_ACCESS_TOKEN and META_IG_USER_ID)")
+            _log(db, job_id, "Validation and polling skipped: Instagram access not configured")
+        else:
+            with httpx.Client(timeout=HTTP_TIMEOUT) as client:
+                try:
+                    v = _validate_candidates(db, client, job_id, now)
+                    _log(db, job_id, f"Validated {v['checked']} candidates: {v['tracked']} tracked, "
+                                     f"{v['rejected']} off-niche, {v['unavailable']} unavailable")
+                    if v.get("llm_error"):
+                        problems.append(f"account relevance: {v['llm_error']}")
+                        _log(db, job_id, f"Account relevance stopped: {v['llm_error']}")
+                    update_job(db, job_id, progress=40)
+                    p = _poll_tracked(db, client, job_id, now)
+                    _log(db, job_id, f"Polled {p['polled']} tracked accounts ({p['failed']} failed); "
+                                     f"{p['mentions']} new candidates from @mentions")
+                except GraphStop as exc:
+                    db.rollback()
+                    problems.append(_safe(exc))
+                    _log(db, job_id, _safe(exc))
+                except Exception as exc:
+                    db.rollback()
+                    problems.append(f"instagram: {_safe(exc)}")
+                    _log(db, job_id, f"Instagram stage failed: {_safe(exc)}")
+        update_job(db, job_id, progress=65)
+
+        try:
+            n = _score_recent_posts(db, job_id, now)
+            _log(db, job_id, f"Scored {n} recent posts for relevance")
+        except Exception as exc:
+            db.rollback()
+            problems.append(f"relevance: {_safe(exc)}")
+            _log(db, job_id, f"Post relevance scoring failed: {_safe(exc)}")
+        update_job(db, job_id, progress=75)
+
+        counts = _update_opportunities(db, now)
+        _log(db, job_id, "Opportunities: " + ", ".join(f"{v} {k}" for k, v in counts.items()))
+        update_job(db, job_id, progress=82)
+
+        try:
+            _match_opportunities(db, job_id, now)
+        except Exception as exc:
+            db.rollback()
+            problems.append(f"library matching: {_safe(exc)}")
+            _log(db, job_id, f"Library matching failed: {_safe(exc)}")
+        finally:
+            _release_embedder()
+
+        if problems:
+            raise RuntimeError("; ".join(problems))
+        update_job(db, job_id, status="success", progress=100, finished_at=datetime.utcnow())
+        return {"ok": True, **counts}
+    except Exception as exc:
+        db.rollback()
+        if job_id:
+            update_job(db, job_id, status="error", error_message=_safe(exc)[:500],
+                       finished_at=datetime.utcnow())
+        raise
+    finally:
+        db.close()

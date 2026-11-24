@@ -36,6 +36,9 @@ x-python-env: &python-env
   YOUTUBE_API_KEY: "${YOUTUBE_API_KEY:-}"
   SEARXNG_URL: "${SEARXNG_URL:-http://searxng:8080}"
   SERPAPI_KEY: "${SERPAPI_KEY:-}"
+  # Instagram trend monitoring + IG channel sync (Meta Business Discovery).
+  META_ACCESS_TOKEN: "${META_ACCESS_TOKEN:-}"
+  META_IG_USER_ID: "${META_IG_USER_ID:-}"
   TRENDS_REGION: "${TRENDS_REGION:-US}"
   WHISPER_MODEL: "${WHISPER_MODEL:-large-v3}"
   ADMIN_USERNAME: "${ADMIN_USERNAME:-admin}"

@@ -1,0 +1,55 @@
+/** Display helpers for Instagram trend opportunities. */
+
+export const STATUS_TABS = [
+  { value: "active", label: "Open" },
+  { value: "saved", label: "Saved" },
+  { value: "sent", label: "Sent to Studio" },
+  { value: "dismissed", label: "Dismissed" },
+] as const;
+
+type MomentumLike = {
+  momentum_state: string;
+  momentum?: number | null;
+  velocity_per_hour?: number | null;
+  snapshot_count: number;
+};
+
+/** Momentum wording never implies "trending" without measured growth. */
+export function momentumLabel(o: MomentumLike): string {
+  const pace = o.velocity_per_hour != null ? `${compact(Math.round(o.velocity_per_hour))}/h` : null;
+  switch (o.momentum_state) {
+    case "rising":
+      return o.momentum != null ? `Rising ${o.momentum.toFixed(1)}× usual pace${pace ? ` · ${pace}` : ""}` : `Rising, accelerating${pace ? ` · ${pace}` : ""}`;
+    case "cooling":
+      return `Cooling${pace ? ` · ${pace}` : ""}`;
+    case "steady":
+      return `Steady${pace ? ` · ${pace}` : ""}`;
+    default:
+      return o.snapshot_count <= 1 ? "Measuring · 1 observation so far" : "Measuring · needs a longer interval";
+  }
+}
+
+export function compact(v: number | null | undefined): string {
+  if (v == null) return "—";
+  return new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(v);
+}
+
+export function relativeTime(iso: string | null | undefined, now: number = Date.now()): string {
+  if (!iso) return "—";
+  const t = new Date(iso.endsWith("Z") || /[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`).getTime();
+  if (Number.isNaN(t)) return "—";
+  const mins = Math.round((now - t) / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 48) return `${hours}h ago`;
+  return `${Math.round(hours / 24)}d ago`;
+}
+
+export function broadcastText(status: string, airDate: string | null | undefined): string {
+  const date = airDate ? new Date(airDate).toLocaleDateString("en", { year: "numeric", month: "short", day: "numeric" }) : null;
+  if (status === "aired") return date ? `Aired ${date}` : "Aired";
+  if (status === "scheduled") return date ? `Airs ${date}` : "Scheduled";
+  if (status === "not_aired") return "Not aired";
+  return date ? `Air date ${date}` : "Air status unknown";
+}

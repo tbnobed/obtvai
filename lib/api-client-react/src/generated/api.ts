@@ -86,6 +86,7 @@ import type {
   GetEditorialScopeParams,
   GetEditorialStateParams,
   GetHighlightPreviewParams,
+  GetInstagramTrendsParams,
   GetKeywordHeatmapParams,
   GetMediaFrameParams,
   GetMediaTranscriptParams,
@@ -100,6 +101,14 @@ import type {
   HealthStatus,
   HighlightPreview,
   HighlightRenderIn,
+  IgTrendAccount,
+  IgTrendAccountInput,
+  IgTrendAccountUpdate,
+  IgTrendOpportunity,
+  IgTrendOpportunityUpdate,
+  IgTrendStudioInput,
+  IgTrendStudioResult,
+  IgTrends,
   Invitation,
   InvitationCreate,
   InviteAccept,
@@ -117,6 +126,7 @@ import type {
   ListDeskItemsParams,
   ListEmotionMomentsParams,
   ListGraphicsGenerationsParams,
+  ListInstagramTrendAccountsParams,
   ListJobsParams,
   ListMediaParams,
   ListPeopleParams,
@@ -9978,6 +9988,585 @@ export const useRefreshTrends = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getRefreshTrendsMutationOptions(options), queryClient);
+    }
+
+export const getGetInstagramTrendsUrl = (params?: GetInstagramTrendsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/trends/instagram?${stringifiedParams}` : `/api/trends/instagram`
+}
+
+/**
+ * @summary Instagram trend opportunities matched to finished episodes
+ */
+export const getInstagramTrends = async (params?: GetInstagramTrendsParams, options?: Parameters<typeof customFetch>[1]): Promise<IgTrends> => {
+
+  return customFetch<IgTrends>(getGetInstagramTrendsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetInstagramTrendsQueryKey = (params?: GetInstagramTrendsParams,) => {
+    return [
+    `/api/trends/instagram`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetInstagramTrendsQueryOptions = <TData = Awaited<ReturnType<typeof getInstagramTrends>>, TError = ErrorType<unknown>>(params?: GetInstagramTrendsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInstagramTrends>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetInstagramTrendsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getInstagramTrends>>> = ({ signal }) => getInstagramTrends(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getInstagramTrends>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetInstagramTrendsQueryResult = NonNullable<Awaited<ReturnType<typeof getInstagramTrends>>>
+export type GetInstagramTrendsQueryError = ErrorType<unknown>
+
+
+/** @summary Instagram trend opportunities matched to finished episodes */
+export function useGetInstagramTrends<TData = Awaited<ReturnType<typeof getInstagramTrends>>, TError = ErrorType<unknown>>(
+ params: undefined |  GetInstagramTrendsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInstagramTrends>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getInstagramTrends>>,
+          TError,
+          Awaited<ReturnType<typeof getInstagramTrends>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Instagram trend opportunities matched to finished episodes */
+export function useGetInstagramTrends<TData = Awaited<ReturnType<typeof getInstagramTrends>>, TError = ErrorType<unknown>>(
+ params?: GetInstagramTrendsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInstagramTrends>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getInstagramTrends>>,
+          TError,
+          Awaited<ReturnType<typeof getInstagramTrends>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Instagram trend opportunities matched to finished episodes */
+export function useGetInstagramTrends<TData = Awaited<ReturnType<typeof getInstagramTrends>>, TError = ErrorType<unknown>>(
+ params?: GetInstagramTrendsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInstagramTrends>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Instagram trend opportunities matched to finished episodes */
+export function useGetInstagramTrends<TData = Awaited<ReturnType<typeof getInstagramTrends>>, TError = ErrorType<unknown>>(
+ params?: GetInstagramTrendsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getInstagramTrends>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetInstagramTrendsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRefreshInstagramTrendsUrl = () => {
+
+
+
+
+  return `/api/trends/instagram/refresh`
+}
+
+/**
+ * @summary Queue an Instagram discovery, measurement, and matching run
+ */
+export const refreshInstagramTrends = async ( options?: Parameters<typeof customFetch>[1]): Promise<ProcessingJob> => {
+
+  return customFetch<ProcessingJob>(getRefreshInstagramTrendsUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRefreshInstagramTrendsMutationKey = () => ['refreshInstagramTrends'] as const;
+
+export const getRefreshInstagramTrendsMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof refreshInstagramTrends>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof refreshInstagramTrends>>, TError,void, TContext> => {
+
+const mutationKey = getRefreshInstagramTrendsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof refreshInstagramTrends>>, void> = () => {
+
+
+          return  refreshInstagramTrends(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RefreshInstagramTrendsMutationResult = NonNullable<Awaited<ReturnType<typeof refreshInstagramTrends>>>
+
+    export type RefreshInstagramTrendsMutationError = ErrorType<unknown>
+
+
+    /** @summary Queue an Instagram discovery, measurement, and matching run */
+export const useRefreshInstagramTrends = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof refreshInstagramTrends>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof refreshInstagramTrends>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getRefreshInstagramTrendsMutationOptions(options), queryClient);
+    }
+
+export const getListInstagramTrendAccountsUrl = (params?: ListInstagramTrendAccountsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/trends/instagram/accounts?${stringifiedParams}` : `/api/trends/instagram/accounts`
+}
+
+/**
+ * @summary Accounts found by automatic discovery or added by editors
+ */
+export const listInstagramTrendAccounts = async (params?: ListInstagramTrendAccountsParams, options?: Parameters<typeof customFetch>[1]): Promise<IgTrendAccount[]> => {
+
+  return customFetch<IgTrendAccount[]>(getListInstagramTrendAccountsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListInstagramTrendAccountsQueryKey = (params?: ListInstagramTrendAccountsParams,) => {
+    return [
+    `/api/trends/instagram/accounts`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListInstagramTrendAccountsQueryOptions = <TData = Awaited<ReturnType<typeof listInstagramTrendAccounts>>, TError = ErrorType<unknown>>(params?: ListInstagramTrendAccountsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listInstagramTrendAccounts>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListInstagramTrendAccountsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listInstagramTrendAccounts>>> = ({ signal }) => listInstagramTrendAccounts(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listInstagramTrendAccounts>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListInstagramTrendAccountsQueryResult = NonNullable<Awaited<ReturnType<typeof listInstagramTrendAccounts>>>
+export type ListInstagramTrendAccountsQueryError = ErrorType<unknown>
+
+
+/** @summary Accounts found by automatic discovery or added by editors */
+export function useListInstagramTrendAccounts<TData = Awaited<ReturnType<typeof listInstagramTrendAccounts>>, TError = ErrorType<unknown>>(
+ params: undefined |  ListInstagramTrendAccountsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listInstagramTrendAccounts>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listInstagramTrendAccounts>>,
+          TError,
+          Awaited<ReturnType<typeof listInstagramTrendAccounts>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Accounts found by automatic discovery or added by editors */
+export function useListInstagramTrendAccounts<TData = Awaited<ReturnType<typeof listInstagramTrendAccounts>>, TError = ErrorType<unknown>>(
+ params?: ListInstagramTrendAccountsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listInstagramTrendAccounts>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listInstagramTrendAccounts>>,
+          TError,
+          Awaited<ReturnType<typeof listInstagramTrendAccounts>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Accounts found by automatic discovery or added by editors */
+export function useListInstagramTrendAccounts<TData = Awaited<ReturnType<typeof listInstagramTrendAccounts>>, TError = ErrorType<unknown>>(
+ params?: ListInstagramTrendAccountsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listInstagramTrendAccounts>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Accounts found by automatic discovery or added by editors */
+export function useListInstagramTrendAccounts<TData = Awaited<ReturnType<typeof listInstagramTrendAccounts>>, TError = ErrorType<unknown>>(
+ params?: ListInstagramTrendAccountsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listInstagramTrendAccounts>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListInstagramTrendAccountsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getAddInstagramTrendAccountUrl = () => {
+
+
+
+
+  return `/api/trends/instagram/accounts`
+}
+
+/**
+ * @summary Add an account for verification (optional; discovery is automatic)
+ */
+export const addInstagramTrendAccount = async (igTrendAccountInput: IgTrendAccountInput, options?: Parameters<typeof customFetch>[1]): Promise<IgTrendAccount> => {
+
+  return customFetch<IgTrendAccount>(getAddInstagramTrendAccountUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(igTrendAccountInput)
+  }
+);}
+
+
+
+
+
+export const getAddInstagramTrendAccountMutationKey = () => ['addInstagramTrendAccount'] as const;
+
+export const getAddInstagramTrendAccountMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addInstagramTrendAccount>>, TError,AddInstagramTrendAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof addInstagramTrendAccount>>, TError,AddInstagramTrendAccountMutationVariables, TContext> => {
+
+const mutationKey = getAddInstagramTrendAccountMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof addInstagramTrendAccount>>, AddInstagramTrendAccountMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  addInstagramTrendAccount(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AddInstagramTrendAccountMutationResult = NonNullable<Awaited<ReturnType<typeof addInstagramTrendAccount>>>
+    export type AddInstagramTrendAccountMutationBody = BodyType<IgTrendAccountInput>
+    export type AddInstagramTrendAccountMutationError = ErrorType<unknown>
+    export type AddInstagramTrendAccountMutationVariables = {data: BodyType<IgTrendAccountInput>}
+
+    /** @summary Add an account for verification (optional; discovery is automatic) */
+export const useAddInstagramTrendAccount = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addInstagramTrendAccount>>, TError,AddInstagramTrendAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof addInstagramTrendAccount>>,
+        TError,
+        AddInstagramTrendAccountMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAddInstagramTrendAccountMutationOptions(options), queryClient);
+    }
+
+export const getUpdateInstagramTrendAccountUrl = (id: string,) => {
+
+
+
+
+  return `/api/trends/instagram/accounts/${id}`
+}
+
+/**
+ * @summary Track or exclude an account
+ */
+export const updateInstagramTrendAccount = async (id: string,
+    igTrendAccountUpdate: IgTrendAccountUpdate, options?: Parameters<typeof customFetch>[1]): Promise<IgTrendAccount> => {
+
+  return customFetch<IgTrendAccount>(getUpdateInstagramTrendAccountUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(igTrendAccountUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateInstagramTrendAccountMutationKey = () => ['updateInstagramTrendAccount'] as const;
+
+export const getUpdateInstagramTrendAccountMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateInstagramTrendAccount>>, TError,UpdateInstagramTrendAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateInstagramTrendAccount>>, TError,UpdateInstagramTrendAccountMutationVariables, TContext> => {
+
+const mutationKey = getUpdateInstagramTrendAccountMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateInstagramTrendAccount>>, UpdateInstagramTrendAccountMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateInstagramTrendAccount(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateInstagramTrendAccountMutationResult = NonNullable<Awaited<ReturnType<typeof updateInstagramTrendAccount>>>
+    export type UpdateInstagramTrendAccountMutationBody = BodyType<IgTrendAccountUpdate>
+    export type UpdateInstagramTrendAccountMutationError = ErrorType<unknown>
+    export type UpdateInstagramTrendAccountMutationVariables = {id: string;data: BodyType<IgTrendAccountUpdate>}
+
+    /** @summary Track or exclude an account */
+export const useUpdateInstagramTrendAccount = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateInstagramTrendAccount>>, TError,UpdateInstagramTrendAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateInstagramTrendAccount>>,
+        TError,
+        UpdateInstagramTrendAccountMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateInstagramTrendAccountMutationOptions(options), queryClient);
+    }
+
+export const getUpdateInstagramTrendOpportunityUrl = (id: string,) => {
+
+
+
+
+  return `/api/trends/instagram/opportunities/${id}`
+}
+
+/**
+ * @summary Save, dismiss, or restore an opportunity
+ */
+export const updateInstagramTrendOpportunity = async (id: string,
+    igTrendOpportunityUpdate: IgTrendOpportunityUpdate, options?: Parameters<typeof customFetch>[1]): Promise<IgTrendOpportunity> => {
+
+  return customFetch<IgTrendOpportunity>(getUpdateInstagramTrendOpportunityUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(igTrendOpportunityUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateInstagramTrendOpportunityMutationKey = () => ['updateInstagramTrendOpportunity'] as const;
+
+export const getUpdateInstagramTrendOpportunityMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateInstagramTrendOpportunity>>, TError,UpdateInstagramTrendOpportunityMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateInstagramTrendOpportunity>>, TError,UpdateInstagramTrendOpportunityMutationVariables, TContext> => {
+
+const mutationKey = getUpdateInstagramTrendOpportunityMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateInstagramTrendOpportunity>>, UpdateInstagramTrendOpportunityMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateInstagramTrendOpportunity(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateInstagramTrendOpportunityMutationResult = NonNullable<Awaited<ReturnType<typeof updateInstagramTrendOpportunity>>>
+    export type UpdateInstagramTrendOpportunityMutationBody = BodyType<IgTrendOpportunityUpdate>
+    export type UpdateInstagramTrendOpportunityMutationError = ErrorType<unknown>
+    export type UpdateInstagramTrendOpportunityMutationVariables = {id: string;data: BodyType<IgTrendOpportunityUpdate>}
+
+    /** @summary Save, dismiss, or restore an opportunity */
+export const useUpdateInstagramTrendOpportunity = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateInstagramTrendOpportunity>>, TError,UpdateInstagramTrendOpportunityMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateInstagramTrendOpportunity>>,
+        TError,
+        UpdateInstagramTrendOpportunityMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateInstagramTrendOpportunityMutationOptions(options), queryClient);
+    }
+
+export const getSendInstagramTrendToStudioUrl = (id: string,) => {
+
+
+
+
+  return `/api/trends/instagram/opportunities/${id}/studio`
+}
+
+/**
+ * @summary Create a Studio project from the matched episode passages
+ */
+export const sendInstagramTrendToStudio = async (id: string,
+    igTrendStudioInput: IgTrendStudioInput, options?: Parameters<typeof customFetch>[1]): Promise<IgTrendStudioResult> => {
+
+  return customFetch<IgTrendStudioResult>(getSendInstagramTrendToStudioUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(igTrendStudioInput)
+  }
+);}
+
+
+
+
+
+export const getSendInstagramTrendToStudioMutationKey = () => ['sendInstagramTrendToStudio'] as const;
+
+export const getSendInstagramTrendToStudioMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendInstagramTrendToStudio>>, TError,SendInstagramTrendToStudioMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendInstagramTrendToStudio>>, TError,SendInstagramTrendToStudioMutationVariables, TContext> => {
+
+const mutationKey = getSendInstagramTrendToStudioMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendInstagramTrendToStudio>>, SendInstagramTrendToStudioMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  sendInstagramTrendToStudio(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendInstagramTrendToStudioMutationResult = NonNullable<Awaited<ReturnType<typeof sendInstagramTrendToStudio>>>
+    export type SendInstagramTrendToStudioMutationBody = BodyType<IgTrendStudioInput>
+    export type SendInstagramTrendToStudioMutationError = ErrorType<unknown>
+    export type SendInstagramTrendToStudioMutationVariables = {id: string;data: BodyType<IgTrendStudioInput>}
+
+    /** @summary Create a Studio project from the matched episode passages */
+export const useSendInstagramTrendToStudio = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendInstagramTrendToStudio>>, TError,SendInstagramTrendToStudioMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendInstagramTrendToStudio>>,
+        TError,
+        SendInstagramTrendToStudioMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendInstagramTrendToStudioMutationOptions(options), queryClient);
     }
 
 export const getGetSocialsOverviewUrl = () => {
