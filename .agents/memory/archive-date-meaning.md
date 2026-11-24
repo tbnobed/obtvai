@@ -5,6 +5,12 @@ description: User-confirmed meaning of creation-date requests in the archive ass
 
 Some library assets are raw camera footage. They do not air independently; editors use them to build the final episode.
 
+Praise includes both production source footage and finished aired episodes; the user states there are more than 100 aired finished assets.
+
+**Why:** The user corrected an empty finished-episodes result. A production naming prefix alone is not a complete program collection.
+
+**How to apply:** Validate Praise membership against program/folder metadata as well as source naming conventions. Do not treat counts from a prefix-only collection as totals for the program, or infer finished status solely from that prefix.
+
 **Why:** The user clarified that these assets belong in the shared media library for editing, not because they are awaiting broadcast.
 
 **How to apply:** Distinguish “air date not applicable” for known source footage from a missing date on a finished program. Do not infer asset role from a missing date, transfer the episode's date to its sources, or hide the footage from the full library.
