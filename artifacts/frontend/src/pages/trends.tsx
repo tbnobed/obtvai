@@ -24,12 +24,13 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useCanEdit } from "@/lib/auth";
 import { apiError } from "@/lib/account-links";
 import { formatTimecode, momentHref } from "@/lib/ai-citations";
 import {
-  momentumLabel, relativeTime, compact, broadcastText, STATUS_TABS,
+  momentumLabel, relativeTime, compact, broadcastText, matchCountLabel, STATUS_TABS,
 } from "@/lib/ig-trends";
 
 const STATE_STYLE: Record<string, { icon: typeof TrendingUp; cls: string }> = {
@@ -44,7 +45,44 @@ function useInvalidate() {
   return () => qc.invalidateQueries({ queryKey: ["/api/trends/instagram"] });
 }
 
-function OpportunityCard({ opp, canEdit }: { opp: IgTrendOpportunity; canEdit: boolean }) {
+function PostTile({ opp, onOpen }: { opp: IgTrendOpportunity; onOpen: () => void }) {
+  const style = STATE_STYLE[opp.momentum_state] ?? STATE_STYLE.steady;
+  const StateIcon = style.icon;
+  const count = opp.matches.length;
+  return (
+    <button type="button" onClick={onOpen} data-testid={`post-tile-${opp.id}`}
+            className="group text-left border border-border rounded-2xl bg-card shadow-sm overflow-hidden flex flex-col hover:border-primary/60 hover:shadow-md transition focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <div className="relative aspect-square bg-muted">
+        {opp.thumbnail_url ? (
+          <img src={opp.thumbnail_url} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover"
+               onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+        ) : null}
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+          {!opp.thumbnail_url && <Instagram className="h-8 w-8 text-muted-foreground" />}
+        </div>
+        <span className={`absolute top-2 left-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium shadow-sm backdrop-blur ${count ? "bg-primary text-primary-foreground" : "bg-background/90 text-muted-foreground"}`}
+              data-testid={`match-count-${opp.id}`}>
+          <Film className="h-3 w-3" /> {matchCountLabel(count, !!opp.matched_at)}
+        </span>
+      </div>
+      <div className="p-3 space-y-2 flex-1 flex flex-col">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="font-semibold text-sm truncate">@{opp.account_username}</span>
+          <span className="ml-auto text-xs text-muted-foreground shrink-0">{relativeTime(opp.posted_at)}</span>
+        </div>
+        <p className="text-xs leading-relaxed line-clamp-2 text-muted-foreground">{opp.theme || opp.caption || "No caption"}</p>
+        <div className="mt-auto flex items-center gap-2 flex-wrap">
+          <Badge variant="outline" className={`gap-1 text-[11px] ${style.cls}`}>
+            <StateIcon className="h-3 w-3" /> {opp.momentum_state === "measuring" ? "Measuring" : momentumLabel(opp)}
+          </Badge>
+          <span className="text-[11px] text-muted-foreground">{compact(opp.likes)} likes · {compact(opp.comments)} comments</span>
+        </div>
+      </div>
+    </button>
+  );
+}
+
+function OpportunityDetail({ opp, canEdit }: { opp: IgTrendOpportunity; canEdit: boolean }) {
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const invalidate = useInvalidate();
@@ -67,7 +105,7 @@ function OpportunityCard({ opp, canEdit }: { opp: IgTrendOpportunity; canEdit: b
     });
 
   return (
-    <article className="border border-border rounded-2xl bg-card shadow-sm overflow-hidden" data-testid={`opportunity-${opp.id}`}>
+    <article className="overflow-hidden" data-testid={`opportunity-${opp.id}`}>
       <div className="grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         {/* Instagram side */}
         <div className="p-5 border-b lg:border-b-0 lg:border-r border-border space-y-3">
@@ -92,7 +130,7 @@ function OpportunityCard({ opp, canEdit }: { opp: IgTrendOpportunity; canEdit: b
             {opp.thumbnail_url && (
               <a href={opp.permalink ?? undefined} target="_blank" rel="noreferrer" className="shrink-0">
                 <img src={opp.thumbnail_url} alt="" loading="lazy"
-                     className="h-28 w-20 object-cover rounded-lg border border-border bg-muted"
+                     className="h-40 w-32 object-cover rounded-lg border border-border bg-muted"
                      onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
               </a>
             )}
@@ -280,7 +318,8 @@ export default function TrendsPage() {
   const invalidate = useInvalidate();
   const [status, setStatus] = useState<GetInstagramTrendsStatus>("active");
   const [airedOnly, setAiredOnly] = useState(false);
-  const params = { status, aired_only: airedOnly };
+  const [openId, setOpenId] = useState<string | null>(null);
+  const params = { status, aired_only: airedOnly, limit: 200 };
   const { data, isLoading, error } = useGetInstagramTrends(params, {
     query: {
       queryKey: getGetInstagramTrendsQueryKey(params),
@@ -290,8 +329,10 @@ export default function TrendsPage() {
   const refresh = useRefreshInstagramTrends();
   const run = data?.last_run;
   const running = run && ["pending", "running"].includes(run.status);
+  const openOpp = data?.opportunities.find((o) => o.id === openId) ?? null;
 
   return (
+    <div className="flex-1 min-h-0 overflow-y-auto">
     <div className="p-6 md:p-8 space-y-6 max-w-7xl mx-auto">
       <header className="flex flex-wrap items-start gap-4">
         <div>
@@ -372,12 +413,29 @@ export default function TrendsPage() {
             : "Nothing here."}
         </div>
       ) : (
-        <div className="space-y-4">
-          {data.opportunities.map((o) => <OpportunityCard key={o.id} opp={o} canEdit={canEdit} />)}
-        </div>
+        <>
+          <p className="text-xs text-muted-foreground">
+            {data.opportunities.length} posts · click a post to see its matching episodes
+          </p>
+          <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+            {data.opportunities.map((o) => <PostTile key={o.id} opp={o} onOpen={() => setOpenId(o.id)} />)}
+          </div>
+        </>
       )}
 
       <AccountsPanel canEdit={canEdit} />
+    </div>
+    <Dialog open={!!openOpp} onOpenChange={(o) => { if (!o) setOpenId(null); }}>
+      <DialogContent className="max-w-5xl w-[calc(100vw-2rem)] max-h-[90vh] overflow-y-auto p-0">
+        {openOpp && (
+          <>
+            <DialogTitle className="sr-only">Instagram post by @{openOpp.account_username}</DialogTitle>
+            <DialogDescription className="sr-only">Post details and matching finished episodes</DialogDescription>
+            <OpportunityDetail opp={openOpp} canEdit={canEdit} />
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
     </div>
   );
 }

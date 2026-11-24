@@ -53,3 +53,10 @@ export function broadcastText(status: string, airDate: string | null | undefined
   if (status === "not_aired") return "Not aired";
   return date ? `Air date ${date}` : "Air status unknown";
 }
+
+/** Count-only summary shown on a post tile; episodes stay hidden until opened. */
+export function matchCountLabel(count: number, matched: boolean): string {
+  if (!matched) return "Matching pending";
+  if (count === 0) return "No matching episodes";
+  return `${count} matching episode${count === 1 ? "" : "s"}`;
+}

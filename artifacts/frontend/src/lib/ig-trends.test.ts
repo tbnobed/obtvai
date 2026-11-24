@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { momentumLabel, relativeTime, broadcastText } from "./ig-trends.ts";
+import { momentumLabel, relativeTime, broadcastText, matchCountLabel } from "./ig-trends.ts";
 
 test("momentum wording requires measurement", () => {
   assert.equal(momentumLabel({ momentum_state: "measuring", snapshot_count: 1 }), "Measuring · 1 observation so far");
@@ -18,4 +18,11 @@ test("broadcast wording", () => {
   assert.equal(broadcastText("unknown", null), "Air status unknown");
   assert.equal(broadcastText("not_aired", null), "Not aired");
   assert.match(broadcastText("aired", "2025-03-01T00:00:00"), /^Aired /);
+});
+
+test("match count label never reveals episodes, only the count", () => {
+  assert.equal(matchCountLabel(3, true), "3 matching episodes");
+  assert.equal(matchCountLabel(1, true), "1 matching episode");
+  assert.equal(matchCountLabel(0, true), "No matching episodes");
+  assert.equal(matchCountLabel(0, false), "Matching pending");
 });
