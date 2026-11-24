@@ -74,3 +74,13 @@ test('only 404/410 lookups count as unavailable', () => {
   assert.equal(mediaLookupState({ status: 500 }), 'transient');
   assert.equal(mediaLookupState(new TypeError('Failed to fetch')), 'transient');
 });
+
+test('links both transcript moments and every verified visual range without guessing historical evidence', async () => {
+  const { inlineClipLinks } = await import('./ai-citations.ts');
+  const rows = [c('talk',602),c('talk',659),c('visual',231),c('visual',917)];
+  const text = '[talk.mp4 @ 10:02]\n[talk.mp4 @ 10:59]\n[visual.mp4] scenes at 3:51–3:56, 15:17-15:22\n[talk.mp4 @ 99:00]\n[missing.mp4 @ 10:02]';
+  const parts = inlineClipLinks(text,rows);
+  assert.equal(parts.map(p=>p.text).join(''),text);
+  assert.deepEqual(parts.filter(p=>p.href && /^\d/.test(p.text)).map(p=>p.href),['/library/talk?t=602','/library/talk?t=659','/library/visual?t=231','/library/visual?t=917']);
+  assert.equal(inlineClipLinks('talk.mp4 @ 10:02',[rows[0],{...rows[0],media_id:'different'}]).some(p=>p.href),false);
+});

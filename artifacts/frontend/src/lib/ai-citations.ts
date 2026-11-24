@@ -124,3 +124,38 @@ export function mergeMessages<S extends ChatMessage, P extends ChatMessage>(save
 export function pendingPersisted(saved: ChatMessage[], pending: ChatMessage[], baseline = 0): boolean {
   return mergeMessages(saved, pending, baseline).length === saved.length;
 }
+
+/** Link only verified citations from this saved answer; never resolve by global filename search. */
+export function inlineClipLinks(text: string, citations?: CitationLike[] | null): { text: string; href?: string }[] {
+  const byName = new Map<string, CitationLike[]>();
+  for (const c of citations ?? []) if (c?.filename && c.media_id) {
+    const rows = byName.get(c.filename) ?? []; rows.push(c); byName.set(c.filename, rows);
+  }
+  if (!byName.size) return [{ text }];
+  const names = [...byName.keys()].sort((a,b) => b.length-a.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const namePattern = new RegExp(`(?<![\\w.\\-])(?:${names})(?![\\w\\-]|\\.[\\w])`, 'gu');
+  const spans: {start:number;end:number;href:string}[] = [];
+  // Search within one reference at a time; an unknown filename on another line cannot inherit a source.
+  for (const lineMatch of text.matchAll(/[^\n]+/g)) {
+    const line=lineMatch[0], offset=lineMatch.index!, refs=[...line.matchAll(namePattern)];
+    refs.forEach((ref,i) => {
+      const rows=byName.get(ref[0])!;
+      if (new Set(rows.map(c=>c.media_id)).size!==1) return;
+      const a=ref.index!, b=a+ref[0].length, tail=line.slice(b, refs[i+1]?.index ?? line.length);
+      const times=[...tail.matchAll(/(?<![\w:])(?:\d+:)?\d+:[0-5]\d(?:\s*[-–—]\s*(?:\d+:)?\d+:[0-5]\d)?(?![\w:])/g)];
+      const links: typeof spans=[];
+      for(const time of times){
+        const [start,end]=time[0].split(/\s*[-–—]\s*/).map(tc=>tc.split(':').reduce((n,p)=>n*60+Number(p),0));
+        const c=rows.find(r=>!isAssetLevelCitation(r) && Math.floor(r.start_time)===start && (end===undefined || Math.floor(r.end_time)===end));
+        if(c) links.push({start:offset+b+time.index!,end:offset+b+time.index!+time[0].length,href:citationHref(c.media_id,c)});
+      }
+      const asset=rows[0];
+      // If the answer cites an unverified time, don't suggest a different moment.
+      if(links.length || !times.length) spans.push({start:offset+a,end:offset+b,href:links[0]?.href ?? (rows.length===1 ? citationHref(asset.media_id,asset) : `/library/${encodeURIComponent(asset.media_id)}`)});
+      spans.push(...links);
+    });
+  }
+  let at=0; const parts:{text:string;href?:string}[]=[];
+  for(const s of spans){ if(at<s.start) parts.push({text:text.slice(at,s.start)});parts.push({text:text.slice(s.start,s.end),href:s.href});at=s.end; }
+  if(at<text.length) parts.push({text:text.slice(at)}); return parts;
+}

@@ -3,7 +3,7 @@ import { Link } from "wouter";
 import { VoiceInput } from "@/components/voice-input";
 import { Button } from "@/components/ui/button";
 import { ArrowUp, History, Plus, Trash2, X, Sparkles, FolderKanban, RefreshCw, AlertCircle } from "lucide-react";
-import { groupCitations, latestSourceAnswer } from "@/lib/ai-citations";
+import { groupCitations, inlineClipLinks, isAssetLevelCitation, latestSourceAnswer } from "@/lib/ai-citations";
 import { CitationCard } from "./citation-card";
 import { useArchiveChat } from "./use-archive-chat";
 import type { ChatMessage } from "@/lib/ai-citations";
@@ -186,10 +186,12 @@ export function ArchiveChatPanel({ conversationId, onConversationChange, onClose
               </div>
             );
           }
+          const previous = chat.messages[i - 1];
           const groups = groupCitations(msg.citations);
+          const moments = groups.reduce((n,g) => n + g.moments.filter(m => !isAssetLevelCitation(m)).length, 0);
           return (
             <div key={i} className="space-y-2.5" data-testid={`text-assistant-message-${i}`}>
-              <div className="text-sm leading-relaxed whitespace-pre-wrap text-foreground/90 border-l-2 border-primary/40 pl-3">{msg.content}</div>
+              <div className="text-sm leading-relaxed whitespace-pre-wrap text-foreground/90 border-l-2 border-primary/40 pl-3">{inlineClipLinks(msg.content, msg.citations).map((part, n) => part.href ? <Link key={n} href={part.href} className="text-primary underline underline-offset-2">{part.text}</Link> : part.text)}</div>
               {msg.project_id && (
                 <Link href={`/studio/${msg.project_id}`} className="ml-3 inline-flex items-center gap-2 rounded-md border border-primary/40 bg-primary/10 hover:bg-primary/20 px-3 py-1.5 text-xs font-medium text-primary transition-colors" data-testid="link-open-created-project">
                   <FolderKanban className="h-3.5 w-3.5" />
@@ -199,9 +201,10 @@ export function ArchiveChatPanel({ conversationId, onConversationChange, onClose
               {groups.length > 0 && (
                 <div className="pl-3 space-y-2">
                   <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-                    {groups.length} source{groups.length === 1 ? "" : "s"}
+                    {moments > 0 ? `${moments} clip moment${moments === 1 ? "" : "s"} · ` : ""}{groups.length} source asset{groups.length === 1 ? "" : "s"}
                   </div>
                   {groups.map(g => <CitationCard key={g.mediaId} group={g} />)}
+                  {previous?.role === 'user' && !msg.project_id && <Button size="sm" variant="ghost" disabled={chat.busy} onClick={() => chat.ask(previous.content)}>Run this search again</Button>}
                 </div>
               )}
             </div>

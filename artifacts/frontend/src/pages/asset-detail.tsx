@@ -490,15 +490,15 @@ export default function AssetDetail() {
   }, [lastSentimentStatus, id, queryClient]);
 
   useEffect(() => {
-    if (timeParam && videoRef.current && asset?.status === 'ready') {
-      const t = parseFloat(timeParam);
-      if (!isNaN(t)) {
-        videoRef.current.currentTime = t;
-        // Optionally auto-play
-        // videoRef.current.play().catch(() => {});
-      }
-    }
-  }, [timeParam, asset?.status]);
+    const video = videoRef.current;
+    if (!video || timeParam == null || asset?.status !== 'ready') return;
+    const seconds = Number(timeParam);
+    if (!Number.isFinite(seconds) || seconds < 0) return;
+    const seek = () => { video.currentTime = seconds; };
+    if (video.readyState >= 1) seek();
+    else video.addEventListener('loadedmetadata', seek, {once:true});
+    return () => video.removeEventListener('loadedmetadata', seek);
+  }, [id, timeParam, asset?.status, sourceDown, playerGeneration]);
 
   const similarMoments = useFindSimilarMoments();
   const [similarOpen, setSimilarOpen] = useState(false);

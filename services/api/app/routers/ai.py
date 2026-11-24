@@ -553,21 +553,42 @@ async def _air_date_answer(db: AsyncSession, question: str, media_id: str | None
 
 
 def _referenced_citations(answer: str, candidates: list[AICitationOut]) -> list[AICitationOut]:
-    """Only attach evidence actually named in the answer, deduplicated by asset."""
-    seen: set[str] = set()
-    result = []
-    for citation in candidates:
-        # Substring matching can attribute "Clip.mp4" when the answer only
-        # names "LongClip.mp4". Treat punctuation used in filenames as part of
-        # a filename, while allowing quotes, parentheses and prose boundaries.
-        reference = re.search(
-            r"(?<![\w.\-])" + re.escape(citation.filename) + r"(?![\w.\-])",
-            answer,
-        )
-        if reference and citation.media_id not in seen:
-            result.append(citation)
-            seen.add(citation.media_id)
-    return result[:5]
+    """Resolve named references to retrieved evidence, never a guessed seek time."""
+    by_name = {}
+    for c in candidates:
+        by_name.setdefault(c.filename, []).append(c)
+    if not by_name:
+        return []
+    names = '|'.join(re.escape(n) for n in sorted(by_name, key=len, reverse=True) if n)
+    if not names:
+        return []
+    filename = re.compile(r"(?<![\w.\-])(?:" + names + r")(?![\w\-]|\.[\w])")
+    tc = r"(?:\d+:)?\d+:[0-5]\d"
+    clock = re.compile(rf"(?<![\w:])({tc})(?:\s*[-–—]\s*({tc}))?(?![\w:])")
+    def seconds(token):
+        total = 0
+        for part in token.split(":"):
+            total = 60 * total + int(part)
+        return total
+    result, seen = [], set()
+    for line in answer.splitlines():
+        matches = list(filename.finditer(line))
+        for i, match in enumerate(matches):
+            rows = by_name[match.group()]
+            if len({r.media_id for r in rows}) != 1:
+                continue
+            tail = line[match.end():matches[i+1].start() if i+1 < len(matches) else len(line)]
+            times = {(seconds(t[1]), seconds(t[2]) if t[2] else None) for t in clock.finditer(tail)}
+            selected = ([r for r in rows if r.end_time > 0 and any(
+                int(r.start_time) == start and (end is None or int(r.end_time) == end)
+                for start, end in times)]
+                        if times else [next((r for r in rows if r.start_time == r.end_time == 0), rows[0])])
+            for r in selected:
+                key = (r.media_id, r.start_time, r.end_time)
+                if key not in seen:
+                    result.append(r)
+                    seen.add(key)
+    return result
 
 
 async def _build_library_overview(db: AsyncSession) -> str:
@@ -700,6 +721,7 @@ async def _run_qa(
             for asset in asset_matches
         ] + context_parts
         citations = [_asset_citation(asset) for asset in asset_matches] + citations
+    citations = citations[:12]  # Only the first 12 transcript/metadata rows enter the prompt.
     citations.extend(visual_citations or [])
 
     if not context_parts and not visual_lines and not overview:
@@ -806,7 +828,7 @@ async def _run_qa(
             (
                 f"- {int(seg.start_time // 60):02d}:{int(seg.start_time % 60):02d}: {seg.text[:120]}"
                 if single_asset
-                else f"- {asset.filename} @ {seg.start_time:.0f}s: {seg.text[:120]}"
+                else f"- [{asset.filename} @ {int(seg.start_time)//60}:{int(seg.start_time)%60:02d}] {seg.text[:120]}"
             )
             for seg, asset in context_segments[:3]
         )
@@ -824,7 +846,7 @@ async def _run_qa(
     if not single_asset:
         citations = _referenced_citations(answer, citations)
 
-    return answer, citations[:5]
+    return answer, citations
 
 
 # ── Project creation from chat ───────────────────────────────────────────────
@@ -1130,7 +1152,7 @@ async def ask_ai(body: AIQuestion, db: AsyncSession = Depends(get_db)):
                     f'{len(spans)} distinct segment(s) at '
                     + ", ".join(f"{_fmt_ts(a)}-{_fmt_ts(b)}" for a, b in spans[:12])
                 )
-                for start, end in spans[:5]:
+                for start, end in spans[:12]:
                     visual_citations.append(AICitationOut(
                         media_id=mid, filename=filename,
                         start_time=start, end_time=end,

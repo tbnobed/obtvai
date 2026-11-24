@@ -88,3 +88,9 @@ class CitationTests(unittest.IsolatedAsyncioTestCase):
             ai._referenced_citations("Look at /archive/Clip.mp4", [short]),
             [short],
         )
+    def test_many_clips_visual_ranges_and_repeated_sources(self):
+        rows = [AICitationOut(media_id=str(i//2), filename=f'Asset-{i//2}', start_time=i*60, end_time=i*60+5) for i in range(20)]
+        answer = '\n'.join(f'[{r.filename}] matches at {i}:00-{i}:05' for i,r in enumerate(rows))
+        self.assertEqual(ai._referenced_citations(answer, rows+rows), rows)
+        self.assertEqual(ai._referenced_citations('[Asset-0 @ 9:00]',rows), [])
+        self.assertEqual(ai._referenced_citations('[Asset-0] at 1:00–1:59',rows), [])
