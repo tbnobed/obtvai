@@ -13,7 +13,7 @@ function Thumb({ src, alt }: { src: string | null; alt: string }) {
       </div>
     );
   }
-  return <img src={src} alt={alt} onError={() => setBroken(true)} className="absolute inset-0 h-full w-full object-cover" draggable={false} />;
+  return <img src={src} alt={alt} loading="lazy" onError={() => setBroken(true)} className="absolute inset-0 h-full w-full object-cover" draggable={false} />;
 }
 
 /** One cited asset: real thumbnail resolved from the library, plus its timestamped moments. */
@@ -25,6 +25,7 @@ export function CitationCard({ group }: { group: CitationGroup }) {
   const transient = isError && !unavailable;
   const name = asset?.filename ?? group.filename ?? "Untitled asset";
   const first = group.moments[0];
+  const thumbnail = first && !isAssetLevelCitation(first) ? first.thumbnail_url : asset?.thumbnail_url;
 
   return (
     <div
@@ -38,7 +39,7 @@ export function CitationCard({ group }: { group: CitationGroup }) {
           </div>
         ) : (
           <Link href={first ? citationHref(group.mediaId, first) : `/library/${encodeURIComponent(group.mediaId)}`} className="group relative w-24 aspect-video shrink-0 rounded overflow-hidden bg-muted" data-testid={`link-citation-thumb-${group.mediaId}`}>
-            {isLoading ? <div className="absolute inset-0 animate-pulse bg-muted" /> : <Thumb src={asset?.thumbnail_url ? `/api/thumbnails/${asset.thumbnail_url}` : null} alt={name} />}
+            {isLoading ? <div className="absolute inset-0 animate-pulse bg-muted" /> : <Thumb key={thumbnail ?? "missing"} src={thumbnail ? `/api/thumbnails/${thumbnail}` : null} alt={name} />}
             <span className="absolute inset-0 flex items-center justify-center bg-black/0 group-hover:bg-black/40 transition-colors">
               <Play className="h-4 w-4 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
             </span>

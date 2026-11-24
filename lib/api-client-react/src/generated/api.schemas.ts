@@ -2525,6 +2525,8 @@ export interface AICitation {
   end_time: number;
   /** @nullable */
   snippet?: string | null;
+  /** @nullable */
+  thumbnail_url?: string | null;
 }
 
 export interface AIAnswer {

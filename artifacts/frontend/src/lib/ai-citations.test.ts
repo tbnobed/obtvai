@@ -4,6 +4,13 @@ import { answerSourceResults, citationHref, isAssetLevelCitation, mediaLookupSta
 
 const c = (media_id: string, start_time: number, snippet = '') => ({ media_id, filename: `${media_id}.mp4`, start_time, end_time: start_time + 5, snippet });
 
+test('answer cards preserve moment thumbnails including saved citations', () => {
+  const citations = JSON.parse(JSON.stringify([{ ...c('a', 42), thumbnail_url: 'scene-42.jpg' }, c('b', 9)]));
+  const results = answerSourceResults(citations);
+  assert.equal(results[0].thumbnail_url, 'scene-42.jpg');
+  assert.equal(results[1].thumbnail_url, null);
+});
+
 test('groups duplicate media citations, keeps order and source numbers', () => {
   const g = groupCitations([c('b', 90), c('a', 10), c('b', 12), c('b', 90.4)]);
   assert.deepEqual(g.map(x => x.mediaId), ['b', 'a']);

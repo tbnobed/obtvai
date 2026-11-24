@@ -1252,6 +1252,8 @@ async def _save_ai_answer(
     citations: list[AICitationOut] | None, project_id: str | None = None,
     project_name: str | None = None,
 ) -> AIAnswerOut:
+    from ..search_previews import attach_citation_previews
+    await attach_citation_previews(db, citations)
     assistant_msg = AIMessage(
         id=str(uuid.uuid4()),
         conversation_id=conv_id,
@@ -1287,7 +1289,10 @@ async def get_conversation_messages(id: str, db: AsyncSession = Depends(get_db),
         .where(AIMessage.conversation_id == id)
         .order_by(AIMessage.created_at)
     )
-    return [AIMessageOut.model_validate(m) for m in result.scalars().all()]
+    messages = [AIMessageOut.model_validate(m) for m in result.scalars().all()]
+    from ..search_previews import attach_citation_previews
+    await attach_citation_previews(db, [c for m in messages for c in (m.citations or [])])
+    return messages
 
 
 @router.delete("/conversations/{id}", status_code=204)

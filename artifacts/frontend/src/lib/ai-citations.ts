@@ -7,6 +7,7 @@ export type CitationLike = {
   start_time: number;
   end_time: number;
   snippet?: string | null;
+  thumbnail_url?: string | null;
 };
 
 export type ChatMessage = {
@@ -95,6 +96,7 @@ export function answerSourceResults(citations: CitationLike[] | null | undefined
     score: 1,
     match_type: isAssetLevelCitation(m) ? "metadata" : "source",
     snippet: m.snippet ?? null,
+    thumbnail_url: m.thumbnail_url ?? null,
   })));
 }
 

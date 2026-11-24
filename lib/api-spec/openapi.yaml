@@ -8049,6 +8049,8 @@ components:
           type: number
         snippet:
           type: ["string", "null"]
+        thumbnail_url:
+          type: ["string", "null"]
 
     AIAnswer:
       type: object

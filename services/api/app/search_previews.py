@@ -18,6 +18,33 @@ _cache = OrderedDict()
 _cache_lock = threading.Lock()
 
 
+async def attach_citation_previews(db, citations):
+    """Reuse bounded scene lookup for new answers and historical citations.
+
+    Preview failure must never roll back an answer or substitute a poster.
+    """
+    from types import SimpleNamespace
+    from .routers.search import _is_black_thumbnail
+    rows = []
+    targets = []
+    for citation in citations or []:
+        citation.thumbnail_url = None
+        if citation.end_time > citation.start_time >= 0 and len(rows) < 256:
+            targets.append(citation)
+            rows.append(SimpleNamespace(
+                media_id=citation.media_id, start_time=citation.start_time,
+                end_time=citation.end_time, match_type="transcript", thumbnail_url=None))
+    if not rows:
+        return
+    try:
+        async with db.begin_nested():
+            await asyncio.wait_for(attach_moment_previews(db, rows, _is_black_thumbnail), timeout=3)
+        for citation, row in zip(targets, rows):
+            citation.thumbnail_url = row.thumbnail_url
+    except Exception:
+        logging.getLogger(__name__).warning("Citation previews unavailable; answer preserved")
+
+
 async def unusable_previews(thumbnails, is_unusable):
     """Bound SMB reads per request and retain capacity after thread timeouts.
 
