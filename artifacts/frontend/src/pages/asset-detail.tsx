@@ -1,3 +1,4 @@
+import { broadcastLabel } from "@/lib/broadcast-label";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveVideo } from "@/components/archive-video";
 import { SourceLanguageControl } from "@/components/source-language-control";
@@ -1144,16 +1145,10 @@ export default function AssetDetail() {
                     Clip: <span className="font-mono text-foreground">{asset.curator_id}</span>
                   </span>
                 )}
-                <span className="text-muted-foreground">
-                  Original air: <span className="text-foreground" data-testid="text-curator-original-air-date">
-                    {formatAirDate(asset.curator_original_air_date)}
-                  </span>
-                </span>
-                <span className="text-muted-foreground">
-                  Last air: <span className="text-foreground" data-testid="text-curator-last-air-date">
-                    {formatAirDate(asset.curator_last_air_date)}
-                  </span>
-                </span>
+                <span className="text-muted-foreground" data-testid="text-editorial-broadcast">{broadcastLabel(asset)}</span>
+                {asset.editorial_role !== 'source' && asset.curator_original_air_date && asset.curator_last_air_date && (
+                  <span className="text-muted-foreground">Last air: {formatAirDate(asset.curator_last_air_date)}</span>
+                )}
                 {asset.source_path && (
                   <span className="text-muted-foreground" title="Hi-res source path — NLE exports relink to this file">
                     Source: <span className="font-mono text-foreground break-all">{asset.source_path}</span>

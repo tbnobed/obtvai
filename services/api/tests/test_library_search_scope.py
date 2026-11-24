@@ -67,13 +67,15 @@ def sql_and_params(statement):
 
 class LibrarySearchTests(unittest.IsolatedAsyncioTestCase):
     def test_filters_match_media_list_and_empty_pool(self):
-        body = SearchQuery(query="news", media_ids=[], media_type="images",
+        body = SearchQuery(query="news", media_ids=[], media_type="images", editorial_role="source",
                            status="ready", folder="root", person="person-1", topic="Local_AI-Infrastructure")
         from app.models import MediaAsset
         from sqlalchemy import select
         sql, params = sql_and_params(select(MediaAsset).where(*_search_asset_scope(body)))
         self.assertIn("media_assets.id IN", sql)
         self.assertEqual(params["id_1"], [])
+        self.assertIn("coalesce(media_assets.editorial_role", sql)
+        self.assertIn("source", params.values())
         self.assertIn("media_assets.status =", sql)
         self.assertIn("media_assets.folder_id IS NULL", sql)
         self.assertIn("person_appearances.person_id =", sql)

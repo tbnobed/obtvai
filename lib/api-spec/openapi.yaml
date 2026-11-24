@@ -278,6 +278,9 @@ paths:
       tags: [media]
       summary: List all media assets
       parameters:
+        - name: editorial_role
+          in: query
+          schema: { $ref: '#/components/schemas/AssetEditorialRole' }
         - name: media_type
           in: query
           description: Filter by image type before counting and pagination; unknown types remain visible with hide_images.
@@ -5476,6 +5479,12 @@ components:
         checked_at: {type: [string, "null"]}
         last_available_at: {type: [string, "null"]}
         reason: {type: [string, "null"]}
+    AssetEditorialRole:
+      type: string
+      enum: [source, episode, unclassified]
+    AssetBroadcastStatus:
+      type: string
+      enum: [not_applicable, aired, scheduled, not_aired, unknown]
     MediaAsset:
       type: object
       required: [id, filename, status, created_at]
@@ -5498,6 +5507,8 @@ components:
         curator_folder_path:
           type: ["string", "null"]
           description: Curator library folder path (e.g. Library\TBN-Fast) from the linked asset XML
+        editorial_role: { $ref: '#/components/schemas/AssetEditorialRole' }
+        broadcast_status: { $ref: '#/components/schemas/AssetBroadcastStatus' }
         curator_original_air_date:
           type: ["string", "null"]
           format: date-time
@@ -7599,6 +7610,7 @@ components:
         limit:
           type: integer
           default: 20
+        editorial_role: { $ref: '#/components/schemas/AssetEditorialRole' }
         media_type:
           type: ["string", "null"]
           enum: [all, hide_images, images, null]

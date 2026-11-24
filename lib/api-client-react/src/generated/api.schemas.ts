@@ -501,7 +501,29 @@ export interface KeyMoment {
   description?: string | null;
 }
 
+export type AssetEditorialRole = typeof AssetEditorialRole[keyof typeof AssetEditorialRole];
+
+
+export const AssetEditorialRole = {
+  source: 'source',
+  episode: 'episode',
+  unclassified: 'unclassified',
+} as const;
+
+export type AssetBroadcastStatus = typeof AssetBroadcastStatus[keyof typeof AssetBroadcastStatus];
+
+
+export const AssetBroadcastStatus = {
+  not_applicable: 'not_applicable',
+  aired: 'aired',
+  scheduled: 'scheduled',
+  not_aired: 'not_aired',
+  unknown: 'unknown',
+} as const;
+
 export interface MediaAsset {
+  editorial_role?: AssetEditorialRole;
+  broadcast_status?: AssetBroadcastStatus;
   id: string;
   filename: string;
   /** @nullable */
@@ -2133,6 +2155,7 @@ export const SearchQueryMediaType = {
 } as const;
 
 export interface SearchQuery {
+  editorial_role?: AssetEditorialRole;
   query: string;
   /**
      * Restrict search to a specific asset
@@ -3817,6 +3840,7 @@ partial?: boolean;
 };
 
 export type ListMediaParams = {
+  editorial_role?: AssetEditorialRole;
 /**
  * Filter by image type before counting and pagination; unknown types remain visible with hide_images.
  */

@@ -43,6 +43,7 @@ export function legacySearchRedirect(searchString: string): string {
 }
 
 export type LibrarySearchFilters = {
+  editorial_role?: string;
   media_type?: string;
   status?: string;
   folder?: string;
@@ -56,7 +57,7 @@ export type LibrarySearchFilters = {
 export function buildSearchBody(query: string, scope: SearchScope, f: LibrarySearchFilters) {
   const body: Record<string, unknown> = { query: query.trim(), search_type: scope, limit: SEARCH_LIMIT };
   if (f.media_type && f.media_type !== "all") body.media_type = f.media_type;
-  for (const k of ["status", "folder", "person", "topic", "workspace_id", "collection_id"] as const) if (f[k]) body[k] = f[k];
+  for (const k of ["editorial_role", "status", "folder", "person", "topic", "workspace_id", "collection_id"] as const) if (f[k]) body[k] = f[k];
   return body;
 }
 

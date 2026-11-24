@@ -27,6 +27,8 @@ class MediaAssetOut(BaseModel):
     curator_asset_id: Optional[str] = None
     curator_folder_path: Optional[str] = None
     curator_requested_by: Optional[str] = None
+    editorial_role: Optional[Literal["source", "episode", "unclassified"]] = None
+    broadcast_status: Optional[Literal["not_applicable", "aired", "scheduled", "not_aired", "unknown"]] = None
     curator_original_air_date: Optional[datetime] = None
     curator_last_air_date: Optional[datetime] = None
     proxy_path: Optional[str] = None
@@ -254,6 +256,7 @@ class FaceClusterOut(BaseModel):
 # ── Search ────────────────────────────────────────────────────────────────────
 
 class SearchQuery(BaseModel):
+    editorial_role: Optional[Literal["source", "episode", "unclassified"]] = None
     query: str
     workspace_id: Optional[str] = None
     collection_id: Optional[str] = None

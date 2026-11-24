@@ -9,6 +9,8 @@ import {
   useCreateMediaReport, useGetMediaReport, getDownloadMediaReportUrl, getGetMediaReportQueryKey,
 } from "@workspace/api-client-react";
 import type { MediaAsset, MediaFolder, CuratorFolderOut } from "@workspace/api-client-react";
+import { broadcastLabel, roleLabels } from "@/lib/broadcast-label";
+import type { AssetEditorialRole } from "@workspace/api-client-react";
 import { useIsAdmin } from "@/lib/auth";
 import { ArchiveChatPanel, type ArchiveAnswerState } from "@/components/ai/archive-chat-panel";
 import { ArchiveChatDock } from "@/components/ai/archive-chat-dock";
@@ -178,6 +180,7 @@ export default function Library() {
     : cardSize === "large"
       ? "grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))]"
       : "grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,200px),1fr))]";
+  const [role, setRole] = useState<AssetEditorialRole | "">("");
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [sort, setSort] = useState<string>("air_date_desc");
   const [view, setView] = useState<"grid" | "list">(() => {
@@ -270,7 +273,7 @@ export default function Library() {
     if (url !== window.location.pathname + window.location.search) navigate(url, { replace });
   };
   const librarySearch = useLibrarySearch(searchQuery, searchScope, {
-    media_type: mediaType, status: statusFilter, folder: folderFilter, person: personFilter, topic: topicFilter,
+    editorial_role: role || undefined, media_type: mediaType, status: statusFilter, folder: folderFilter, person: personFilter, topic: topicFilter,
     workspace_id: scope.workspaceId, collection_id: scope.collectionId,
   }, scopeReady);
   const searching = librarySearch.active;
@@ -294,6 +297,7 @@ export default function Library() {
   const searchAssetIds = Array.from(new Set(resultAssetIds));
 
   const listParams = {
+    editorial_role: role || undefined,
     media_type: mediaType,
     status: statusFilter || undefined,
     sort: (sort as any) || undefined,
@@ -312,7 +316,7 @@ export default function Library() {
   const sourceStatus = useBatchSourceAvailability((data?.items ?? []).map((a) => a.id));
   const total = data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const activeFilterCount = (sort !== "air_date_desc" && !searching ? 1 : 0) + (statusFilter ? 1 : 0) + (mediaType !== "all" ? 1 : 0);
+  const activeFilterCount = (sort !== "air_date_desc" && !searching ? 1 : 0) + (role ? 1 : 0) + (statusFilter ? 1 : 0) + (mediaType !== "all" ? 1 : 0);
 
   const setViewPersist = (v: "grid" | "list") => {
     setView(v);
@@ -338,7 +342,7 @@ export default function Library() {
   const backToArchive = () => {
     dismissSources();
     setSearchInput("");
-    setStatusFilter("");
+    setStatusFilter(""); setRole("");
     setMediaType("all");
     saveLibraryPreference("library-media-type", "all");
     setSort("air_date_desc");
@@ -443,7 +447,7 @@ export default function Library() {
     queryClient.invalidateQueries({ queryKey: getListFoldersQueryKey() });
   };
 
-  useEffect(() => { setSelected(new Set()); setSelectedMoments({}); }, [folderFilter, page, statusFilter, searchQuery, searchScope, mediaType, personFilter, topicFilter, askConversation, currentAnswer?.key]);
+  useEffect(() => { setSelected(new Set()); setSelectedMoments({}); }, [folderFilter, page, role, statusFilter, searchQuery, searchScope, mediaType, personFilter, topicFilter, askConversation, currentAnswer?.key]);
 
   const toggleSelected = (id: string) => {
     setSelected(prev => {
@@ -1139,7 +1143,7 @@ export default function Library() {
             <h1 className="text-2xl @3xl:text-3xl font-bold tracking-tight truncate">Media Library</h1>
             <p className="text-xs text-muted-foreground tabular-nums mt-0.5">
               {searching
-                ? <>Searching for <span className="text-foreground" data-testid="text-applied-search">&ldquo;{searchQuery}&rdquo;</span> in {SEARCH_SCOPES.find(s => s.value === searchScope)?.label.toLowerCase()}{scoped ? <> within {scopeCollection?.kind === "manual" ? "assets in " : ""}<span className="text-foreground">{scopeLabel}</span></> : null}{folderFilter || personFilter || topicFilter || statusFilter || mediaType !== "all" ? " · filtered" : ""}</>
+                ? <>Searching for <span className="text-foreground" data-testid="text-applied-search">&ldquo;{searchQuery}&rdquo;</span> in {SEARCH_SCOPES.find(s => s.value === searchScope)?.label.toLowerCase()}{scoped ? <> within {scopeCollection?.kind === "manual" ? "assets in " : ""}<span className="text-foreground">{scopeLabel}</span></> : null}{folderFilter || personFilter || topicFilter || role || statusFilter || mediaType !== "all" ? " · filtered" : ""}</>
                 : showSources ? "Latest assistant answer · sources from the entire archive"
                 : isLoading || !scopeReady ? "Loading..." : `${total.toLocaleString()} item${total === 1 ? "" : "s"}${scoped ? ` in ${scopeLabel}` : ""}`}
               {selected.size > 0 && <span className="text-primary"> · {selected.size} selected</span>}
@@ -1257,8 +1261,15 @@ export default function Library() {
                   <option value="size_desc">Largest first</option>
                   <option value="size_asc">Smallest first</option>
                 </select>
-                <span className="block text-xs text-muted-foreground">Newest and oldest use original air date. “Not aired” includes future dates and assets with no recorded airing.</span>
+                <span className="block text-xs text-muted-foreground">Newest and oldest use original air date. Not aired first prioritizes scheduled or confirmed unaired episodes, not missing dates.</span>
               </label>}
+              <label className="block space-y-1">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Editorial role</span>
+                <select aria-label="Editorial role" data-testid="select-editorial-role" value={role} onChange={e => { setRole(e.target.value as typeof role); setPage(0); }} className="h-8 w-full px-2 rounded-md border border-input bg-background text-sm">
+                  <option value="">All assets</option>
+                  {Object.entries(roleLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
               <label className="block space-y-1">
                 <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Status</span>
                 <select
@@ -1298,7 +1309,7 @@ export default function Library() {
                   variant="ghost" size="sm" className="w-full h-8 text-muted-foreground"
                   data-testid="button-reset-filters"
                   onClick={() => {
-                    setSort("air_date_desc"); setStatusFilter(""); setMediaType("all"); setPage(0);
+                    setSort("air_date_desc"); setStatusFilter(""); setRole(""); setMediaType("all"); setPage(0);
                     saveLibraryPreference("library-media-type", "all");
                   }}
                 >
@@ -1664,13 +1675,14 @@ export default function Library() {
             );
           })}
         </div>
-        {(statusFilter || mediaType !== "all" || folderFilter || personFilter || topicFilter) && (
+        {(role || statusFilter || mediaType !== "all" || folderFilter || personFilter || topicFilter) && (
           <div className="flex items-center gap-1.5 flex-wrap text-xs" data-testid="active-filters">
             <span className="text-[11px] uppercase tracking-wider text-muted-foreground mr-0.5">Filtered by</span>
             {([
               folderFilter && { k: "folder", label: `Folder: ${folderFilter === "root" ? "Unfiled" : (folders ?? []).find(f => f.id === folderFilter)?.name ?? "folder"}`, clear: () => setFolderFilter("") },
               personFilter && { k: "person", label: `Person: ${personName || "selected"}`, clear: () => clearUrlParams("person", "person_name") },
               topicFilter && { k: "topic", label: `Topic: ${topicLabel}`, clear: () => clearUrlParams("topic", "topic_label") },
+              role && { k: "role", label: roleLabels[role], clear: () => { setRole(""); setPage(0); } },
               statusFilter && { k: "status", label: `Status: ${statusFilter}`, clear: () => { setStatusFilter(""); setPage(0); } },
               mediaType !== "all" && { k: "media", label: mediaType === "images" ? "Images only" : "Hide images", clear: () => { setMediaType("all"); saveLibraryPreference("library-media-type", "all"); setPage(0); } },
             ].filter(Boolean) as { k: string; label: string; clear: () => void }[]).map(f => (
@@ -1681,7 +1693,7 @@ export default function Library() {
             ))}
             <button type="button" data-testid="button-clear-all-filters" className="text-muted-foreground hover:text-foreground underline underline-offset-2 ml-1"
               onClick={() => {
-                setStatusFilter(""); setMediaType("all"); saveLibraryPreference("library-media-type", "all"); setPage(0);
+                setStatusFilter(""); setRole(""); setMediaType("all"); saveLibraryPreference("library-media-type", "all"); setPage(0);
                 clearUrlParams("folder", "person", "person_name", "topic", "topic_label");
               }}>Clear all</button>
           </div>
@@ -1831,7 +1843,7 @@ export default function Library() {
                     </div>
                     <div className="p-3 flex-1">
                       <p className="text-sm font-medium truncate" title={asset.filename}>{asset.filename}</p>
-                      <p className="text-xs text-muted-foreground mt-1">Original air date: {asset.curator_original_air_date?.slice(0, 10) ?? "Unknown"}</p>
+                      <p className="text-xs text-muted-foreground mt-1">{broadcastLabel(asset)}</p>
                       {asset.duration_seconds ? (
                         <p className="text-xs text-muted-foreground mt-1">{formatDuration(asset.duration_seconds)}</p>
                       ) : null}
@@ -1852,7 +1864,7 @@ export default function Library() {
                   <th className="px-3 py-2 font-medium w-24">{sortHeader("Duration", "duration", "desc")}</th>
                   <th className="px-3 py-2 font-medium w-24">{sortHeader("Size", "size", "desc")}</th>
                   <th className="px-3 py-2 font-medium w-24">{sortHeader("Codec", "codec", "asc")}</th>
-                  <th className="px-3 py-2 font-medium w-28">{sortHeader("Original air date", "air_date", "desc")}</th>
+                  <th className="px-3 py-2 font-medium w-28">{sortHeader("Role / air date", "air_date", "desc")}</th>
                   <th className="px-3 py-2 font-medium w-28">{sortHeader("Status", "status", "asc")}</th>
                 </tr>
               </thead>
@@ -1893,7 +1905,7 @@ export default function Library() {
                     <td className="px-3 py-1.5 text-muted-foreground tabular-nums">{formatDuration(asset.duration_seconds)}</td>
                     <td className="px-3 py-1.5 text-muted-foreground tabular-nums">{asset.file_size_bytes ? formatSize(asset.file_size_bytes) : "—"}</td>
                     <td className="px-3 py-1.5 text-muted-foreground">{asset.codec || "—"}</td>
-                    <td className="px-3 py-1.5 text-muted-foreground whitespace-nowrap">{asset.curator_original_air_date ? String(asset.curator_original_air_date).slice(0, 10) : "—"}</td>
+                    <td className="px-3 py-1.5 text-muted-foreground whitespace-nowrap">{broadcastLabel(asset)}</td>
                     <td className="px-3 py-1.5">
                       <Badge variant={asset.status === 'ready' ? 'default' : asset.status === 'error' ? 'destructive' : 'secondary'} className="text-xs">
                         {asset.status}
@@ -1911,7 +1923,7 @@ export default function Library() {
       ) : (
         <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground">
           <Upload className="h-12 w-12 mb-4 opacity-50" />
-          <p>{statusFilter || personFilter || topicFilter || mediaType !== "all" ? "No media matches your filters." : "No media assets found."}</p>
+          <p>{role || statusFilter || personFilter || topicFilter || mediaType !== "all" ? "No media matches your filters." : "No media assets found."}</p>
         </div>
       )}
 

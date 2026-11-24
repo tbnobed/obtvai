@@ -129,6 +129,8 @@ _COLUMN_MIGRATIONS = [
     ("media_assets", "curator_folder_path", "VARCHAR"),
     ("media_assets", "curator_web_proxy_path", "VARCHAR"),
     ("media_assets", "curator_requested_by", "VARCHAR"),
+    ("media_assets", "editorial_role", "TEXT"),
+    ("media_assets", "curator_confirmed_not_aired", "BOOLEAN"),
     ("media_assets", "curator_original_air_date", "TIMESTAMP"),
     ("media_assets", "curator_last_air_date", "TIMESTAMP"),
     ("media_assets", "curator_air_info_fetched_at", "TIMESTAMP"),

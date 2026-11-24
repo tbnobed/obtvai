@@ -9,6 +9,8 @@ Some library assets are raw camera footage. They do not air independently; edito
 
 **How to apply:** Distinguish “air date not applicable” for known source footage from a missing date on a finished program. Do not infer asset role from a missing date, transfer the episode's date to its sources, or hide the footage from the full library.
 
+**Curator evidence:** Direct Praise records can contain editorial folder paths (e.g. `Spot Broll`, `B-ROLL`, or camera bins) even when their catalog snapshots omit folders entirely. The generic asset type `Media` is not an editorial role. An episode's `Approved for Air` status describes approval, not transmission. Check exact-ID detail metadata before concluding evidence is absent.
+
 Interpret requests such as “show me all media created in July 2025” as filtering by original air date.
 
 **Why:** The user explicitly chose Original air date over archive-added date and source-file last-modified date. Visual similarity is not evidence of any date.

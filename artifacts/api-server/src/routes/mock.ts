@@ -33,9 +33,17 @@ const now = new Date().toISOString();
 import { createEditorialRouter, resolveEditorialScope } from "./editorial";
 router.use(createEditorialRouter(() => assets, () => projects));
 
+const previewRole = (a: any) => a.editorial_role ?? 'unclassified';
+function previewBroadcast(a: any) {
+  if (previewRole(a) === 'source') return 'not_applicable';
+  if ([a.curator_original_air_date,a.curator_last_air_date].some(d => Date.parse(d) <= Date.now())) return 'aired';
+  if (previewRole(a) === 'episode' && Date.parse(a.curator_original_air_date) > Date.now()) return 'scheduled';
+  if (previewRole(a) === 'episode' && a.curator_confirmed_not_aired) return 'not_aired';
+  return 'unknown';
+}
 const assets = [
   {
-    id: "asset-001",
+    id: "asset-001", editorial_role: "episode",
     curator_original_air_date: "2025-06-18T00:00:00Z",
     filename: "interview_sarah_chen.mp4",
     original_path: "/curator/HD-P260401-101500/HD-P260401-101500_video.mp4",
@@ -180,7 +188,7 @@ const assets = [
     updated_at: new Date(Date.now() - 1800000).toISOString(),
   },
   {
-    id: "asset-003",
+    id: "asset-003", editorial_role: "source",
     filename: "documentary_rough_cut_v3.mkv",
     original_path: "/media/documentary_rough_cut_v3.mkv",
     proxy_path: null,
@@ -201,7 +209,7 @@ const assets = [
     updated_at: null,
   },
   {
-    id: "asset-004",
+    id: "asset-004", editorial_role: "episode", curator_confirmed_not_aired: true,
     filename: "press_conference_may15.mp4",
     original_path: "/media/press_conference_may15.mp4",
     proxy_path: "/artifacts/proxies/asset-004.mp4",
@@ -643,18 +651,21 @@ router.get("/media", (req, res) => {
     );
   }
   const sort = String(req.query.sort ?? "air_date_desc");
-  const now = Date.now();
-  const timestamp = (v?: string | null) => v ? Date.parse(v) : NaN;
-  const aired = (a: any) => [a.curator_original_air_date, a.curator_last_air_date].some(v => timestamp(v) <= now);
+  if (req.query.editorial_role) items = items.filter(a => previewRole(a) === req.query.editorial_role);
+  const rank = (a: any, airedFirst: boolean) => {
+    const state = previewBroadcast(a);
+    return state === 'aired' ? (airedFirst ? 0 : 1) : ['scheduled','not_aired'].includes(state) ? (airedFirst ? 1 : 0) : 2;
+  };
+  const timestamp = (a: any) => previewRole(a) === 'source' ? NaN : Date.parse(a.curator_original_air_date);
   const byAir = (a: any, b: any, dir: number) => {
-    const x = timestamp(a.curator_original_air_date), y = timestamp(b.curator_original_air_date);
+    const x = timestamp(a), y = timestamp(b);
     return Number(!Number.isFinite(x)) - Number(!Number.isFinite(y)) || (x - y) * dir || 0;
   };
   const cmp: Record<string, (a: any, b: any) => number> = {
     air_date_desc: (a, b) => byAir(a, b, -1),
     air_date_asc: (a, b) => byAir(a, b, 1),
-    aired_first: (a,b) => Number(aired(b)) - Number(aired(a)) || byAir(a,b,-1),
-    not_aired_first: (a,b) => Number(aired(a)) - Number(aired(b)) || byAir(a,b,-1),
+    aired_first: (a,b) => rank(a,true) - rank(b,true) || byAir(a,b,-1),
+    not_aired_first: (a,b) => rank(a,false) - rank(b,false) || byAir(a,b,-1),
     created_desc: (a, b) => String(b.created_at).localeCompare(String(a.created_at)),
     created_asc: (a, b) => String(a.created_at).localeCompare(String(b.created_at)),
     name_asc: (a, b) => a.filename.toLowerCase().localeCompare(b.filename.toLowerCase()),
@@ -673,7 +684,7 @@ router.get("/media", (req, res) => {
   const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? "50"), 10) || 50, 1), 200);
   const offset = Math.max(parseInt(String(req.query.offset ?? "0"), 10) || 0, 0);
   res.json({
-    items: items.slice(offset, offset + limit).map((a) => ({ ...a, folder_id: assetFolder[a.id] ?? null })),
+    items: items.slice(offset, offset + limit).map((a) => ({ ...a, editorial_role: previewRole(a), broadcast_status: previewBroadcast(a), folder_id: assetFolder[a.id] ?? null })),
     total,
   });
 });
@@ -1044,7 +1055,7 @@ router.get("/media/:id/availability", (req,res) => {
 router.get("/media/:id", (req, res) => {
   const asset = assets.find((a) => a.id === req.params.id);
   if (!asset) { res.status(404).json({ error: "Not found" }); return; }
-  res.json({ ...asset, folder_id: assetFolder[asset.id] ?? null });
+  res.json({ ...asset, editorial_role: previewRole(asset), broadcast_status: previewBroadcast(asset), folder_id: assetFolder[asset.id] ?? null });
 });
 
 router.put("/media/:id/source-language", (req, res) => {
@@ -1197,6 +1208,7 @@ router.post("/search", (req, res) => {
   const allowed = new Set(assets.filter(a => {
     if (editorialScope.media_ids !== null && !editorialScope.media_ids.includes(a.id)) return false;
     if (mediaIds && !mediaIds.includes(a.id)) return false;
+    if (req.body.editorial_role && previewRole(a) !== req.body.editorial_role) return false;
     if (req.body.media_id && req.body.media_id !== a.id) return false;
     if (req.body.status && req.body.status !== a.status) return false;
     if (req.body.folder === "root" && assetFolder[a.id]) return false;

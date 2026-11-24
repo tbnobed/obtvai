@@ -86,6 +86,8 @@ def _search_asset_scope(body: SearchQuery):
         clauses.append(MediaAsset.id == body.media_id)
     if body.media_ids is not None:
         clauses.append(MediaAsset.id.in_(body.media_ids))
+    if body.editorial_role:
+        clauses.append(sa_func.coalesce(MediaAsset.editorial_role, "unclassified") == body.editorial_role)
     if body.status:
         clauses.append(MediaAsset.status == body.status)
     if body.folder == "root":

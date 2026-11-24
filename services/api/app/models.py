@@ -39,6 +39,8 @@ class MediaAsset(Base):
     # Editor who clicked Curator's SendToOBTV action (user.realname in the
     # manifest). Audit attribution only; authentication remains internal.
     curator_requested_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    editorial_role: Mapped[str | None] = mapped_column(String, nullable=True)
+    curator_confirmed_not_aired: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     curator_original_air_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     curator_last_air_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     curator_air_info_fetched_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

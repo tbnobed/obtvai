@@ -82,7 +82,7 @@ async def _refresh_curator_air_info(asset: MediaAsset, db: AsyncSession) -> None
     if not asset.curator_asset_id:
         return
     if (
-        asset.curator_air_info_fetched_at
+        asset.editorial_role is not None and asset.curator_air_info_fetched_at
         and asset.curator_air_info_fetched_at > datetime.utcnow() - timedelta(hours=6)
     ):
         return
@@ -93,9 +93,8 @@ async def _refresh_curator_air_info(asset: MediaAsset, db: AsyncSession) -> None
     import httpx
     # Keep this separate from CURATOR_GATEWAY_URL, which existing NLE export
     # code may configure as the gateway's /Proxies streaming endpoint.
-    base = os.environ.get(
-        "CURATOR_API_URL", "https://curator.tbn.tv/CuratorGateway"
-    ).rstrip("/")
+    base = (os.environ.get("CURATOR_API_BASE_URL") or os.environ.get("CURATOR_API_URL")
+            or "https://curator.tbn.tv/CuratorGateway").rstrip("/")
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             token_response = await client.post(
@@ -116,6 +115,8 @@ async def _refresh_curator_air_info(asset: MediaAsset, db: AsyncSession) -> None
             payload = asset_response.json()
     except (httpx.HTTPError, KeyError, ValueError):
         return
+    from ..asset_editorial_role import curator_role
+    asset.editorial_role, asset.curator_confirmed_not_aired = curator_role(payload)
     asset.curator_original_air_date = _curator_metadata_datetime(
         payload, "TBN_OriginalAirDate"
     )
@@ -632,6 +633,7 @@ async def delete_marker(id: str, marker_id: str, db: AsyncSession = Depends(get_
 @router.get("", response_model=MediaListResponse)
 async def list_media(
     media_type: Optional[Literal["all", "hide_images", "images"]] = Query(None),
+    editorial_role: Optional[Literal["source", "episode", "unclassified"]] = Query(None),
     status: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
     sort: Optional[str] = Query(None),
@@ -646,11 +648,11 @@ async def list_media(
     db: AsyncSession = Depends(get_db),
     request: Request = None,
 ):
-    from ..library_air_dates import library_air_order
+    from ..library_air_dates import library_air_fields
     from ..catalog_models import CatalogAsset
     from sqlalchemy.orm import aliased
     air_catalog = aliased(CatalogAsset)
-    original_air, air_order = library_air_order(MediaAsset, air_catalog, sort)
+    original_air, role, broadcast, air_order = library_air_fields(MediaAsset, air_catalog, sort)
     sort_map = {
         "created_desc": desc(MediaAsset.created_at),
         "created_asc": MediaAsset.created_at.asc(),
@@ -665,9 +667,11 @@ async def list_media(
         "status_asc": MediaAsset.status.asc(),
         "status_desc": desc(MediaAsset.status),
     }
-    q = select(MediaAsset, original_air).outerjoin(
+    q = select(MediaAsset, original_air, role, broadcast).outerjoin(
         air_catalog, air_catalog.asset_id == MediaAsset.curator_asset_id
     ).order_by(*(air_order or [sort_map.get(sort, original_air.desc().nulls_last())]), MediaAsset.id)
+    if editorial_role:
+        q = q.where(role == editorial_role)
     if workspace_id or collection_id:
         from .editorial import resolve_scope
         scoped_ids, _ = await resolve_scope(db, current_user(request), workspace_id, collection_id)
@@ -722,8 +726,8 @@ async def list_media(
 
     q = q.offset(offset).limit(limit)
     result = await db.execute(q)
-    items = [MediaAssetOut.model_validate(asset).model_copy(update={"curator_original_air_date": air})
-             for asset, air in result.all()]
+    items = [MediaAssetOut.model_validate(asset).model_copy(update={"curator_original_air_date": air, "editorial_role": role_name, "broadcast_status": state})
+             for asset, air, role_name, state in result.all()]
 
     return MediaListResponse(
         items=items,
@@ -1417,7 +1421,13 @@ async def get_media(id: str, db: AsyncSession = Depends(get_db)):
     if not asset:
         raise HTTPException(status_code=404, detail="Media not found")
     await _refresh_curator_air_info(asset, db)
-    return MediaAssetOut.model_validate(asset)
+    from ..library_air_dates import library_air_fields
+    from ..catalog_models import CatalogAsset
+    air, role, status, _ = library_air_fields(MediaAsset, CatalogAsset, None)
+    date, name, state = (await db.execute(select(air, role, status).select_from(MediaAsset).outerjoin(
+        CatalogAsset, CatalogAsset.asset_id == MediaAsset.curator_asset_id).where(MediaAsset.id == id))).one()
+    return MediaAssetOut.model_validate(asset).model_copy(update={"curator_original_air_date": date,
+        "editorial_role": name, "broadcast_status": state})
 
 
 @router.delete("/{id}", status_code=204)
