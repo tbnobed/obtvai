@@ -468,6 +468,7 @@ class AIConversation(Base):
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
     title: Mapped[str | None] = mapped_column(String, nullable=True)
+    archive_scope: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     messages: Mapped[list["AIMessage"]] = relationship("AIMessage", back_populates="conversation", cascade="all, delete-orphan")

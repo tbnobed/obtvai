@@ -25,6 +25,8 @@ const EXAMPLES = [
 ];
 
 type Props = {
+  scope?: {workspace_id?: string | null; collection_id?: string | null};
+  scopeLabel?: string;
   conversationId: string | null;
   onConversationChange: (id: string | null) => void;
   onClose: () => void;
@@ -34,8 +36,8 @@ type Props = {
   onAnswerChange?: (answer: ArchiveAnswerState) => void;
 };
 
-export function ArchiveChatPanel({ conversationId, onConversationChange, onClose, initialQuestion, onInitialQuestionConsumed, onAnswerChange }: Props) {
-  const chat = useArchiveChat(conversationId, onConversationChange);
+export function ArchiveChatPanel({ conversationId, onConversationChange, onClose, initialQuestion, onInitialQuestionConsumed, onAnswerChange, scope, scopeLabel }: Props) {
+  const chat = useArchiveChat(conversationId, onConversationChange, scope);
   const answerRef = useRef(onAnswerChange);
   answerRef.current = onAnswerChange;
   const retryRef = useRef<() => void>(() => {});
@@ -245,7 +247,7 @@ export function ArchiveChatPanel({ conversationId, onConversationChange, onClose
             <ArrowUp className="h-4 w-4" />
           </Button>
         </div>
-        <p className="text-[10px] text-muted-foreground">Searches your entire indexed archive — library filters and folders don't narrow answers.</p>
+        <p className="text-[10px] text-muted-foreground" data-testid="text-assistant-scope">{scopeLabel ? `Searching only ${scopeLabel}. Follow-up questions stay in this selection.` : "Searches your entire indexed archive."} Other filters and folders don't narrow answers.</p>
       </form>
     </div>
   );

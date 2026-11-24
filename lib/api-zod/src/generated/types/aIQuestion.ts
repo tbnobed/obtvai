@@ -7,6 +7,8 @@
  */
 
 export interface AIQuestion {
+  workspace_id?: string | null;
+  collection_id?: string | null;
   question: string;
   /** @nullable */
   conversation_id?: string | null;

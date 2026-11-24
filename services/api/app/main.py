@@ -130,6 +130,7 @@ _COLUMN_MIGRATIONS = [
     ("media_assets", "curator_web_proxy_path", "VARCHAR"),
     ("media_assets", "curator_requested_by", "VARCHAR"),
     ("media_assets", "editorial_role", "TEXT"),
+    ("ai_conversations", "archive_scope", "JSONB"),
     ("media_assets", "curator_confirmed_not_aired", "BOOLEAN"),
     ("media_assets", "curator_original_air_date", "TIMESTAMP"),
     ("media_assets", "curator_last_air_date", "TIMESTAMP"),

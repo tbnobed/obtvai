@@ -69,6 +69,8 @@ async def search_vectors(
     media_id: Optional[str] = None,
     media_ids: Optional[list[str]] = None,
 ):
+    if media_ids == []:
+        return []
     client = get_client()
     query_filter = None
     if media_id:

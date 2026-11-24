@@ -512,6 +512,8 @@ class AIQuestion(BaseModel):
     question: str
     conversation_id: Optional[str] = None
     media_id: Optional[str] = None
+    workspace_id: Optional[str] = None
+    collection_id: Optional[str] = None
 
 
 class AICitationOut(BaseModel):
@@ -536,6 +538,7 @@ class ConversationOut(BaseModel):
     title: Optional[str] = None
     created_at: datetime
     message_count: int = 0
+    archive_scope: Optional[dict] = None
 
     model_config = {"from_attributes": True}
 

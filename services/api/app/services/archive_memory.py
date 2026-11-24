@@ -135,7 +135,7 @@ async def overview(db, builder) -> str:
     return await cached(db, "overview-v1", "shared-library", builder)
 
 
-async def exact_mentions(db, term: str, media_id: str | None) -> int:
+async def exact_mentions(db, term: str, media_id: str | None, media_ids=None) -> int:
     from sqlalchemy import func
 
     async def count():
@@ -144,21 +144,29 @@ async def exact_mentions(db, term: str, media_id: str | None) -> int:
         ).where(TranscriptSegment.text.ilike(literal_pattern(term), escape="\\"))
         if media_id:
             query = query.where(MediaAsset.id == media_id)
+        if media_ids is not None:
+            query = query.where(MediaAsset.id.in_(media_ids))
         return (await db.execute(query)).scalar_one()
 
+    if media_ids is not None:
+        return await count()  # Membership changes must not reuse a global cached count.
     # Python casefold is not PostgreSQL ILIKE equivalence (Straße != STRASSE).
     return await cached(db, "literal-mentions:" + term,
                         f"media:{media_id}" if media_id else "shared-library", count)
 
 
-async def hierarchical_segments(db, vector, media_id=None, limit=4):
+async def hierarchical_segments(db, vector, media_id=None, limit=4, media_ids=None):
     """Augment global segment ANN with summary-routed evidence. Never replace it."""
     from .qdrant_client import search_vectors
-    hits = await search_vectors(collection_name(), vector, limit=8, media_id=media_id)
+    if media_ids == []:
+        return []
+    hits = await search_vectors(collection_name(), vector, limit=8, media_id=media_id, media_ids=media_ids)
     if not hits:
         return []
     ids = [h.payload.get("media_id") for h in hits if h.payload]
     query = select(MediaAsset).where(MediaAsset.id.in_(ids))
+    if media_ids is not None:
+        query = query.where(MediaAsset.id.in_(media_ids))
     if media_id:
         query = query.where(MediaAsset.id == media_id)
     assets = {a.id: a for a in (await db.execute(query)).scalars()}

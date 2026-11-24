@@ -4319,6 +4319,8 @@ export const CancelJobResponse = zod.object({
  * @summary Ask the AI a question about indexed media
  */
 export const AskAIBody = zod.object({
+  "workspace_id": zod.string().nullish(),
+  "collection_id": zod.string().nullish(),
   "question": zod.string(),
   "conversation_id": zod.string().nullish(),
   "media_id": zod.string().nullish()
@@ -4346,7 +4348,8 @@ export const ListConversationsResponseItem = zod.object({
   "id": zod.string(),
   "title": zod.string().nullish(),
   "created_at": zod.string(),
-  "message_count": zod.number()
+  "message_count": zod.number(),
+  "archive_scope": zod.record(zod.string(), zod.string()).nullish()
 })
 export const ListConversationsResponse = zod.array(ListConversationsResponseItem)
 

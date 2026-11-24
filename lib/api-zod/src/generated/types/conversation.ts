@@ -7,6 +7,7 @@
  */
 
 export interface Conversation {
+  archive_scope?: Record<string, string> | null;
   id: string;
   /** @nullable */
   title?: string | null;

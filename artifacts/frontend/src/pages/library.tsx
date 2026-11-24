@@ -237,7 +237,10 @@ export default function Library() {
   const scopeLabel = scopeCollection?.name ?? scopeWorkspace?.name ?? "this scope";
   const setScope = (workspaceId: string | null, collectionId: string | null) => {
     const qs = withScope(window.location.search, workspaceId, collectionId);
-    navigate(`/library${qs ? `?${qs}` : ""}`);
+    const params = new URLSearchParams(qs);
+    params.delete("conv"); params.delete("q");
+    setArchiveAnswer(null);
+    navigate(`/library${params.size ? `?${params}` : ""}`);
     editorialActions.rememberWorkspace(workspaceId);
   };
 
@@ -278,9 +281,8 @@ export default function Library() {
   }, scopeReady);
   const searching = librarySearch.active;
   const currentAnswer = archiveAnswer?.conversationId === askConversation ? archiveAnswer : null;
-  // The assistant can't be reliably constrained to a scope yet, so it is
-  // disabled whenever the library is scoped or the scope is unresolved.
-  const assistantLocked = scoped || !scopeReady;
+  // Never ask before collection membership and permissions have resolved.
+  const assistantLocked = !scopeReady;
   const showSources = askOpen && !assistantLocked && !searching && !!currentAnswer &&
     !!(currentAnswer.key || currentAnswer.loading || currentAnswer.error) &&
     !(dismissedAnswer?.conversationId === askConversation && dismissedAnswer.key === currentAnswer.key);
@@ -1989,13 +1991,16 @@ export default function Library() {
               <p className="text-xs text-muted-foreground leading-relaxed">
                 {scopeBlocked || !scopeReady
                   ? "Your library scope hasn't resolved, so the assistant is paused."
-                  : <>The assistant can't be limited to <span className="text-foreground">{scopeLabel}</span> yet. It only answers across the full archive.</>}
+                  : <>Resolving <span className="text-foreground">{scopeLabel}</span> before searching.</>}
               </p>
               <Button size="sm" className="h-8 gap-1.5" onClick={() => setScope(null, null)} data-testid="button-assistant-all-library">
                 <LibraryIcon className="h-3.5 w-3.5" /> Switch to All Library
               </Button>
             </div>
           ) : <ArchiveChatPanel
+            key={`${scope.workspaceId || ""}:${scope.collectionId || ""}`}
+            scope={{workspace_id: scope.workspaceId, collection_id: scope.collectionId}}
+            scopeLabel={scoped ? scopeLabel : undefined}
             conversationId={askConversation}
             onConversationChange={setAskConversation}
             onClose={() => setAskOpen(false)}

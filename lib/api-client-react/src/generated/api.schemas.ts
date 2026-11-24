@@ -2423,6 +2423,8 @@ export interface JobStats {
 }
 
 export interface AIQuestion {
+  workspace_id?: string | null;
+  collection_id?: string | null;
   question: string;
   /** @nullable */
   conversation_id?: string | null;
@@ -2457,6 +2459,7 @@ export interface AIAnswer {
 }
 
 export interface Conversation {
+  archive_scope?: Record<string, string> | null;
   id: string;
   /** @nullable */
   title?: string | null;

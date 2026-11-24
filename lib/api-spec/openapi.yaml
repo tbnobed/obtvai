@@ -8019,6 +8019,10 @@ components:
       type: object
       required: [question]
       properties:
+        workspace_id:
+          type: ["string", "null"]
+        collection_id:
+          type: ["string", "null"]
         question:
           type: string
         conversation_id:
@@ -8064,6 +8068,10 @@ components:
       type: object
       required: [id, created_at, message_count]
       properties:
+        archive_scope:
+          type: ["object", "null"]
+          additionalProperties:
+            type: string
         id:
           type: string
         title:

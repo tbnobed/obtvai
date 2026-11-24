@@ -368,7 +368,7 @@ const searchHistory = [
   { id: "sh-003", query: "Sarah Chen speaking about cloud", result_count: 3, searched_at: new Date(Date.now() - 86400000).toISOString() },
 ];
 
-const conversations = [
+const conversations: {id:string; title:string; created_at:string; message_count:number; archive_scope?: Record<string,string> | null}[] = [
   { id: "conv-001", title: "What did Sarah Chen say about cloud infrastructure?", created_at: new Date(Date.now() - 3600000).toISOString(), message_count: 4 },
   { id: "conv-002", title: "Housing vote discussion at city council", created_at: new Date(Date.now() - 86400000).toISOString(), message_count: 6 },
 ];
@@ -1874,6 +1874,17 @@ const conversationMessages: Record<string, any[]> = {
 };
 
 router.post("/ai/ask", (req, res) => {
+  const requested = Object.fromEntries(["workspace_id","collection_id","media_id"].filter(k=>req.body[k]).map(k=>[k,String(req.body[k])]));
+  const existing = conversations.find(c=>c.id===req.body.conversation_id);
+  if(req.body.conversation_id && !existing){res.status(404).json({detail:"Conversation not found"});return;}
+  const stored = existing?.archive_scope ?? {};
+  if(existing && Object.keys(requested).length && JSON.stringify(requested)!==JSON.stringify(stored)){
+    res.status(409).json({detail:"Start a new conversation when changing archive scope"});return;
+  }
+  const selectedScope = existing ? stored : requested;
+  const resolved = resolveEditorialScope(req, assets, selectedScope);
+  const scopedIds = resolved.media_ids;
+  const selected = assets.filter(a=>(scopedIds===null || scopedIds.includes(a.id)) && (!selectedScope.media_id || a.id===selectedScope.media_id));
   const convId = req.body.conversation_id || `conv-${Date.now()}`;
   if (!conversations.find(c => c.id === convId)) {
     conversations.unshift({
@@ -1881,16 +1892,19 @@ router.post("/ai/ask", (req, res) => {
       title: String(req.body.question || "").slice(0, 80),
       created_at: new Date().toISOString(),
       message_count: 0,
+      archive_scope: selectedScope,
     });
   }
   const scopedAsset = req.body.media_id
     ? assets.find((a) => a.id === req.body.media_id)
     : null;
-  const citeAsset = scopedAsset ?? assets[0];
-  const answer = scopedAsset
+  const citeAsset = selected[0];
+  const answer = scopedIds !== null
+    ? `Preview only: this selection contains ${selected.length} assets. Real collection-scoped AI answers run on the production server.`
+    : scopedAsset
     ? `Looking only at ${scopedAsset.filename}, here is what I found for: "${req.body.question}"\n\nAround 50 seconds in, the speaker notes: "With modern GPU hardware and the right software architecture, you can build a fully local AI inference stack that outperforms cloud solutions on throughput."\n\nThis is the most relevant passage in this video.`
     : `Based on the indexed transcripts, I found relevant content related to your question: "${req.body.question}"\n\nIn the interview with Sarah Chen (interview_sarah_chen.mp4), she discusses this topic extensively starting around 50 seconds in, noting: "With modern GPU hardware and the right software architecture, you can build a fully local AI inference stack that outperforms cloud solutions on throughput."\n\nThis appears to be the most relevant passage in the current library.`;
-  const citations = [
+  const citations = scopedIds !== null || !citeAsset ? [] : [
     {
       media_id: citeAsset.id,
       filename: citeAsset.filename,
@@ -1911,8 +1925,11 @@ router.post("/ai/ask", (req, res) => {
   }, 800);
 });
 
-router.get("/ai/conversations", (_req, res) => {
-  res.json(conversations);
+router.get("/ai/conversations", (req, res) => {
+  res.json(conversations.filter(c => {
+    try { resolveEditorialScope(req,assets,c.archive_scope ?? {}); return true; }
+    catch { return false; }
+  }));
 });
 
 router.delete("/ai/conversations/:id", (req, res) => {
@@ -1921,12 +1938,15 @@ router.delete("/ai/conversations/:id", (req, res) => {
     res.status(404).json({ detail: "Conversation not found" });
     return;
   }
+  resolveEditorialScope(req,assets,conversations[idx].archive_scope ?? {});
   conversations.splice(idx, 1);
   delete conversationMessages[req.params.id];
   res.status(204).end();
 });
 
 router.get("/ai/conversations/:id/messages", (req, res) => {
+  const conv=conversations.find(c=>c.id===req.params.id);
+  if(conv) resolveEditorialScope(req,assets,conv.archive_scope ?? {});
   const msgs = conversationMessages[req.params.id];
   if (!msgs) {
     res.status(404).json({ detail: "Conversation not found" });

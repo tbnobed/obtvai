@@ -15,7 +15,7 @@ const EMPTY: Pending = { convId: null, baseline: 0, messages: [] };
  * Conversation state for the archive assistant. The active conversation id is
  * owned by the caller (the library keeps it in the URL) so it survives reloads.
  */
-export function useArchiveChat(conversationId: string | null, setConversationId: (id: string | null) => void) {
+export function useArchiveChat(conversationId: string | null, setConversationId: (id: string | null) => void, scope: {workspace_id?: string | null; collection_id?: string | null} = {}) {
   const queryClient = useQueryClient();
   const askMutation = useAskAI();
   const deleteMutation = useDeleteConversation();
@@ -29,10 +29,20 @@ export function useArchiveChat(conversationId: string | null, setConversationId:
   setConvRef.current = setConversationId;
 
   const conversationsQuery = useListConversations({ query: { queryKey: getListConversationsQueryKey() } });
+  const matchingScope = (c: {archive_scope?: Record<string,string> | null}) =>
+    !c.archive_scope?.media_id &&
+    (c.archive_scope?.workspace_id || null) === (scope.workspace_id || null) &&
+    (c.archive_scope?.collection_id || null) === (scope.collection_id || null);
+  const selectedConversation = conversationsQuery.data?.find(c=>c.id===conversationId);
+  const wrongScope = !!selectedConversation && !matchingScope(selectedConversation);
+  useEffect(() => {
+    if (wrongScope) setConvRef.current(null);
+  }, [wrongScope]);
+  useEffect(() => () => { generation.current += 1; }, []);
   const messagesQuery = useGetConversationMessages(conversationId ?? "", {
-    query: { enabled: !!conversationId, queryKey: getGetConversationMessagesQueryKey(conversationId ?? "") },
+    query: { enabled: !!conversationId && !wrongScope, queryKey: getGetConversationMessagesQueryKey(conversationId ?? "") },
   });
-  const saved: ChatMessage[] = conversationId ? (messagesQuery.data ?? []) : [];
+  const saved: ChatMessage[] = conversationId && !wrongScope ? (messagesQuery.data ?? []) : [];
 
   // External conversation change (history pick, back button): drop optimistic state
   // unless it's the id our own ask just adopted.
@@ -67,7 +77,7 @@ export function useArchiveChat(conversationId: string | null, setConversationId:
       messages: [...(p.convId === startConv ? p.messages : []), { role: "user", content: q }],
     }));
     askMutation.mutate(
-      { data: { question: q, conversation_id: startConv ?? undefined } },
+      { data: { question: q, conversation_id: startConv ?? undefined, ...scope } },
       {
         onSuccess: (res) => {
           queryClient.invalidateQueries({ queryKey: getListConversationsQueryKey() });
@@ -91,7 +101,7 @@ export function useArchiveChat(conversationId: string | null, setConversationId:
         },
       },
     );
-  }, [askMutation, conversationId, messagesQuery.data, queryClient]);
+  }, [askMutation, conversationId, messagesQuery.data, queryClient, scope.workspace_id, scope.collection_id]);
 
   const leave = (id: string | null) => {
     if (busy) return;
@@ -113,7 +123,7 @@ export function useArchiveChat(conversationId: string | null, setConversationId:
   };
 
   return {
-    conversations: conversationsQuery.data ?? [],
+    conversations: (conversationsQuery.data ?? []).filter(c => !c.archive_scope?.media_id && (c.archive_scope?.workspace_id || null) === (scope.workspace_id || null) && (c.archive_scope?.collection_id || null) === (scope.collection_id || null)),
     conversationsLoading: conversationsQuery.isLoading,
     conversationsError: conversationsQuery.isError,
     refetchConversations: conversationsQuery.refetch,

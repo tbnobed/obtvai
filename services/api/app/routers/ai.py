@@ -2,7 +2,7 @@ import re
 import uuid
 import calendar
 from datetime import datetime, timedelta
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc, delete, or_, cast, String
 from ..database import get_db
@@ -42,7 +42,7 @@ def _question_keywords(question: str) -> list[str]:
     return [w for w in words if len(w) > 2 and w not in _STOPWORDS][:6]
 
 
-async def _keyword_segments(db: AsyncSession, question: str, media_id: str | None, limit: int = 8):
+async def _keyword_segments(db: AsyncSession, question: str, media_id: str | None, limit: int = 8, media_ids=None):
     """Keyword match over transcript text. Runs alongside vector search:
     embeddings miss first-person answers (question names a person, the answer
     says "my wife and I..."), while exact words like "children" still match."""
@@ -56,6 +56,8 @@ async def _keyword_segments(db: AsyncSession, question: str, media_id: str | Non
     ).where(or_(*[TranscriptSegment.text.ilike(literal_pattern(kw), escape="\\") for kw in keywords]))
     if media_id:
         q = q.where(TranscriptSegment.media_id == media_id)
+    if media_ids is not None:
+        q = q.where(TranscriptSegment.media_id.in_(media_ids))
     return list((await db.execute(q.limit(limit))).all())
 
 
@@ -74,7 +76,7 @@ async def _speaker_names(db: AsyncSession, media_ids: set[str]) -> dict[tuple[st
     return {(mid, label): name for mid, label, name in rows.all() if label}
 
 
-async def _conversation_history(db: AsyncSession, conv_id: str, limit: int = 8) -> list[dict]:
+async def _conversation_history(db: AsyncSession, conv_id: str, limit: int = 8, allowed_ids=None) -> list[dict]:
     """Last N messages of the conversation as chat history for the LLM."""
     rows = (
         await db.execute(
@@ -84,6 +86,10 @@ async def _conversation_history(db: AsyncSession, conv_id: str, limit: int = 8) 
             .limit(limit)
         )
     ).scalars().all()
+    if allowed_ids is not None and any(
+        c.get("media_id") not in allowed_ids for m in rows for c in (m.citations or [])
+    ):
+        return []  # Removed sources must not leak through previous answer text.
     # Cap per-message length so long chats can't blow up the LLM context
     # window or latency; recent turns matter most, full detail rarely does.
     return [
@@ -95,7 +101,8 @@ async def _conversation_history(db: AsyncSession, conv_id: str, limit: int = 8) 
 
 _SCOPE_FACTS = (
     "I search the indexed assets in this archive, not the entire Curator catalog. "
-    "Library UI filters and folders do not constrain my searches; selecting a single "
+    "Selected collections and workspaces constrain searches. Other library UI filters "
+    "and folders do not constrain searches; selecting a single "
     "asset (media_id) does. An original-air-date request filters stored Curator original "
     "air date metadata only, excludes assets with unknown dates, and does not search "
     "spoken dates or guarantee coverage of the full Curator catalog."
@@ -273,11 +280,11 @@ async def _route_turn(question: str, history: list[dict]) -> tuple[str, str]:
     return "clarify", ""
 
 
-async def _conversation_answer(question: str, history: list[dict], media_id: str | None) -> str:
+async def _conversation_answer(question: str, history: list[dict], media_id: str | None, scoped=False) -> str:
     """Reply using the dialog and documented behavior only; never consult the archive."""
     from ..services.llm import generate_response
 
-    scope = "This turn is restricted to the selected asset (media_id)." if media_id else (
+    scope = "This conversation is restricted to the selected collection/workspace." if scoped else "This turn is restricted to the selected asset (media_id)." if media_id else (
         "There is no selected-asset (media_id) restriction on this turn."
     )
     try:
@@ -354,7 +361,7 @@ _ASSET_LOOKUP_RE = re.compile(
 )
 
 
-async def _structured_assets(db: AsyncSession, question: str) -> list[MediaAsset]:
+async def _structured_assets(db: AsyncSession, question: str, media_ids=None) -> list[MediaAsset]:
     """Find real assets from library metadata for explicit asset-list requests.
 
     An asset need not have a transcript to be discoverable. Do not mistake a
@@ -373,7 +380,7 @@ async def _structured_assets(db: AsyncSession, question: str) -> list[MediaAsset
             MediaAsset.filename.ilike(pattern, escape="\\"),
             MediaAsset.synopsis.ilike(pattern, escape="\\"),
             cast(MediaAsset.topics, String).ilike(pattern, escape="\\"),
-        )).order_by(MediaAsset.filename, MediaAsset.id).limit(12)
+        )).where(MediaAsset.id.in_(media_ids) if media_ids is not None else True).order_by(MediaAsset.filename, MediaAsset.id).limit(12)
     )
     return list(rows.scalars().all())
 
@@ -514,7 +521,7 @@ def _air_date_range(question: str) -> tuple[datetime, datetime, str] | None:
     return start, end, f"{start.date().isoformat()} through {(end - timedelta(days=1)).date().isoformat()}"
 
 
-async def _air_date_answer(db: AsyncSession, question: str, media_id: str | None):
+async def _air_date_answer(db: AsyncSession, question: str, media_id: str | None, media_ids=None):
     period = _air_date_range(question)
     if period is None:
         return (
@@ -531,6 +538,8 @@ async def _air_date_answer(db: AsyncSession, question: str, media_id: str | None
     )
     if media_id:
         query = query.where(MediaAsset.id == media_id)
+    if media_ids is not None:
+        query = query.where(MediaAsset.id.in_(media_ids))
     assets = (await db.execute(query.order_by(MediaAsset.curator_original_air_date, MediaAsset.filename, MediaAsset.id))).scalars().all()
     citations = [
         AICitationOut(
@@ -683,6 +692,7 @@ async def _run_qa(
     overview: str | None = None,
     asset_matches: list[MediaAsset] | None = None,
     visual_citations: list[AICitationOut] | None = None,
+    scoped: bool = False,
 ) -> tuple[str, list[AICitationOut]]:
     """Run local LLM QA over retrieved context segments.
 
@@ -818,10 +828,18 @@ async def _run_qa(
                 "no markdown."
             )
         from ..services.web_search import generate_with_web
-        answer = await generate_with_web(
-            generate_response, prompt, history=history, max_new_tokens=1500,
-            system=system, user_text=question,
-        )
+        if scoped:
+            answer = await generate_response(
+                "Use ONLY the selected collection/workspace evidence below. "
+                "All totals refer to that selection, not the full archive. "
+                "Do not use external information or claim to search outside it.\n\n" + prompt,
+                history=history, max_new_tokens=1500, system=system,
+            )
+        else:
+            answer = await generate_with_web(
+                generate_response, prompt, history=history, max_new_tokens=1500,
+                system=system, user_text=question,
+            )
         answer = _strip_markdown(answer)
     except Exception as e:
         transcript_summary = "\n".join(
@@ -884,7 +902,7 @@ _CREATE_SYSTEM = (
 
 async def _maybe_create_project(
     db: AsyncSession, question: str, retrieval_question: str,
-    context_segments: list, history: list,
+    context_segments: list, history: list, media_ids=None,
 ) -> tuple[str, str, str, list[AICitationOut]] | None:
     """If the question asks to build a project, create it (pool + draft cut v1)
     and return (answer, project_id, project_name, selected assets). None = not an action turn."""
@@ -901,7 +919,9 @@ async def _maybe_create_project(
             "thumb": asset.thumbnail_url,
         })
     try:
-        for _q, mid, fname, segs in await _visual_segments([retrieval_question], None, db):
+        for _q, mid, fname, segs in await _visual_segments([retrieval_question], media_ids, db):
+            if media_ids is not None and mid not in media_ids:
+                continue
             for a, b in segs[:8]:
                 candidates.append({
                     "media_id": mid, "filename": fname,
@@ -986,17 +1006,20 @@ async def _maybe_create_project(
     ]
     # The created project's own selected clips are the evidence, not other
     # candidates the planner considered.
-    return answer, project.id, name, selected[:5]
+    return answer, project.id, name, selected
 
 
 @router.post("/ask", response_model=AIAnswerOut)
-async def ask_ai(body: AIQuestion, db: AsyncSession = Depends(get_db)):
+async def ask_ai(body: AIQuestion, db: AsyncSession = Depends(get_db), request: Request = None):
+    from ..services import archive_scope
+    requested_scope = archive_scope.scope_fields(body)
     conv_id = body.conversation_id
     if not conv_id:
         conv = AIConversation(
             id=str(uuid.uuid4()),
             title=body.question[:80],
             created_at=datetime.utcnow(),
+            archive_scope=requested_scope or None,
         )
         db.add(conv)
         await db.flush()
@@ -1006,10 +1029,19 @@ async def ask_ai(body: AIQuestion, db: AsyncSession = Depends(get_db)):
         conv = conv_result.scalar_one_or_none()
         if not conv:
             raise HTTPException(status_code=404, detail="Conversation not found")
+        stored_scope = getattr(conv, "archive_scope", None) or {}
+        if requested_scope and requested_scope != stored_scope:
+            raise HTTPException(409, "Start a new conversation when changing archive scope")
+        requested_scope = stored_scope
+        body.media_id = stored_scope.get("media_id", body.media_id)
+
+    scope_ids = await archive_scope.resolve(db, request, requested_scope)
+    scoped = bool(requested_scope.get("workspace_id") or requested_scope.get("collection_id"))
+    scoped_args = {"media_ids": scope_ids} if scoped else {}
 
     # Load conversation history BEFORE inserting the new user message so the
     # history reflects prior turns only.
-    history = await _conversation_history(db, conv_id) if body.conversation_id else []
+    history = await _conversation_history(db, conv_id, **({"allowed_ids": set(scope_ids)} if scoped else {})) if body.conversation_id else []
 
     user_msg = AIMessage(
         id=str(uuid.uuid4()),
@@ -1019,24 +1051,36 @@ async def ask_ai(body: AIQuestion, db: AsyncSession = Depends(get_db)):
         created_at=datetime.utcnow(),
     )
     db.add(user_msg)
+    if scope_ids == []:
+        return await _save_ai_answer(db, conv_id, "This collection currently contains no assets. No full-archive search was performed.", [])
+    if scoped and re.fullmatch(
+        r"\s*(?:how many|count(?: all)?|total)\s+(?:assets|videos|clips|files)"
+        r"(?:\s+(?:are\s+)?(?:in|within)\s+(?:this|the|my|selected)\s+(?:collection|workspace))?\s*[?.!]*\s*",
+        body.question, re.I,
+    ):
+        return await _save_ai_answer(
+            db, conv_id, f"The selected collection/workspace contains {len(scope_ids)} assets. "
+            "This is the current collection membership, not a count of matching transcript moments.", [])
 
     if _air_date_intent(body.question):
-        answer_text, citations = await _air_date_answer(db, body.question, body.media_id)
+        answer_text, citations = await _air_date_answer(db, body.question, body.media_id, **scoped_args)
         return await _save_ai_answer(db, conv_id, answer_text, citations)
 
     intent, routed_value = await _route_turn(body.question, history)
     if intent == "conversation":
         if routed_value == "scope":
             answer = _SCOPE_FACTS
+            if scoped:
+                answer += f" This conversation is limited to the selected collection/workspace ({len(scope_ids)} assets)."
             if body.media_id:
                 answer += " This request is scoped to the selected asset."
         else:
-            answer = await _conversation_answer(body.question, history, body.media_id)
+            answer = await _conversation_answer(body.question, history, body.media_id, **({"scoped": True} if scoped else {}))
         return await _save_ai_answer(db, conv_id, answer, None)
     if intent == "clarify":
         return await _save_ai_answer(db, conv_id, _ROUTE_CLARIFICATION, None)
     if intent == "date":
-        answer_text, citations = await _air_date_answer(db, routed_value, body.media_id)
+        answer_text, citations = await _air_date_answer(db, routed_value, body.media_id, **scoped_args)
         return await _save_ai_answer(db, conv_id, answer_text, citations)
 
     # Follow-ups like "dive deeper" or "what about her?" are useless as
@@ -1048,8 +1092,8 @@ async def ask_ai(body: AIQuestion, db: AsyncSession = Depends(get_db)):
     count_term = mention_term(body.question)
     exact_answer = None
     if count_term is not None:
-        count = await exact_mentions(db, count_term, body.media_id)
-        scope = "this asset" if body.media_id else "the library"
+        count = await exact_mentions(db, count_term, body.media_id, **scoped_args)
+        scope = "the selected collection/workspace" if scoped else "this asset" if body.media_id else "the library"
         exact_answer = (
             f'{count} distinct asset(s) in {scope} have an indexed transcript containing '
             f'"{count_term}" (case-insensitive literal text match). '
@@ -1084,6 +1128,7 @@ async def ask_ai(body: AIQuestion, db: AsyncSession = Depends(get_db)):
             vector=q_vec,
             limit=8,
             media_id=body.media_id,
+            **scoped_args,
         ) if q_vec is not None else []
         for hit in hits:
             seg_id = hit.payload.get("segment_id")
@@ -1096,6 +1141,8 @@ async def ask_ai(body: AIQuestion, db: AsyncSession = Depends(get_db)):
             )
             if body.media_id:
                 query = query.where(MediaAsset.id == body.media_id)
+            if scope_ids is not None:
+                query = query.where(MediaAsset.id.in_(scope_ids))
             row = (await db.execute(query)).first()
             if row:
                 context_segments.append(row)
@@ -1105,7 +1152,7 @@ async def ask_ai(body: AIQuestion, db: AsyncSession = Depends(get_db)):
 
     keyword_start = len(context_segments)
     try:
-        keyword_rows = await _keyword_segments(db, retrieval_question, body.media_id) if exact_answer is None else []
+        keyword_rows = await _keyword_segments(db, retrieval_question, body.media_id, **scoped_args) if exact_answer is None else []
         for row in keyword_rows:
             seg = row[0]
             if seg.id not in seen_ids:
@@ -1118,7 +1165,7 @@ async def ask_ai(body: AIQuestion, db: AsyncSession = Depends(get_db)):
     if q_vec is not None:
         try:
             from ..services.archive_memory import hierarchical_segments
-            routed = await hierarchical_segments(db, q_vec, body.media_id)
+            routed = await hierarchical_segments(db, q_vec, body.media_id, **scoped_args)
         except Exception:
             import logging
             logging.getLogger("obtv.ai").warning(
@@ -1134,7 +1181,7 @@ async def ask_ai(body: AIQuestion, db: AsyncSession = Depends(get_db)):
             if row is not None and row[0].id not in merged_ids:
                 merged.append(row)
                 merged_ids.add(row[0].id)
-    context_segments = merged[:12]
+    context_segments = [row for row in merged if scope_ids is None or row[1].id in scope_ids][:12]
 
     visual_lines: list[str] = []
     visual_citations: list[AICitationOut] = []
@@ -1142,9 +1189,11 @@ async def ask_ai(body: AIQuestion, db: AsyncSession = Depends(get_db)):
         from .project_chat import _visual_segments, _fmt_ts
         if exact_answer is None:
             visual_matches = await _visual_segments(
-                [retrieval_question], [body.media_id] if body.media_id else None, db,
+                [retrieval_question], scope_ids, db,
             )
             for query, mid, filename, spans in visual_matches:
+                if scope_ids is not None and mid not in scope_ids:
+                    continue
                 if len(visual_lines) >= 12:
                     break
                 visual_lines.append(
@@ -1161,8 +1210,9 @@ async def ask_ai(body: AIQuestion, db: AsyncSession = Depends(get_db)):
     except Exception:
         pass  # visual retrieval unavailable — transcript answer still works
 
-    asset_matches = await _structured_assets(db, retrieval_question) if exact_answer is None and not body.media_id else []
-    overview = None if body.media_id or exact_answer is not None else await _library_overview(db)
+    asset_matches = await _structured_assets(db, retrieval_question, **scoped_args) if exact_answer is None and not body.media_id else []
+    overview = None if body.media_id or exact_answer is not None else (
+        await archive_scope.overview(db, scope_ids) if scoped else await _library_overview(db))
 
     # Action turn: "combine these into a project / make a story" creates the
     # project + draft cut instead of just describing one.
@@ -1176,6 +1226,7 @@ async def ask_ai(body: AIQuestion, db: AsyncSession = Depends(get_db)):
             async with db.begin_nested():
                 created = await _maybe_create_project(
                     db, body.question, retrieval_question, context_segments, history,
+                    media_ids=scope_ids,
                 )
             if created:
                 answer_text, project_id, project_name, citations = created
@@ -1190,6 +1241,7 @@ async def ask_ai(body: AIQuestion, db: AsyncSession = Depends(get_db)):
             single_asset=bool(body.media_id), history=history,
             visual_lines=visual_lines, overview=overview,
             asset_matches=asset_matches, visual_citations=visual_citations,
+            scoped=scoped,
         )
 
     return await _save_ai_answer(db, conv_id, answer_text, citations, project_id, project_name)
@@ -1223,10 +1275,13 @@ async def _save_ai_answer(
 
 
 @router.get("/conversations/{id}/messages", response_model=list[AIMessageOut])
-async def get_conversation_messages(id: str, db: AsyncSession = Depends(get_db)):
+async def get_conversation_messages(id: str, db: AsyncSession = Depends(get_db), request: Request = None):
     conv_result = await db.execute(select(AIConversation).where(AIConversation.id == id))
-    if not conv_result.scalar_one_or_none():
+    conv = conv_result.scalar_one_or_none()
+    if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
+    from ..services.archive_scope import resolve
+    await resolve(db, request, getattr(conv, "archive_scope", None) or {})
     result = await db.execute(
         select(AIMessage)
         .where(AIMessage.conversation_id == id)
@@ -1236,18 +1291,20 @@ async def get_conversation_messages(id: str, db: AsyncSession = Depends(get_db))
 
 
 @router.delete("/conversations/{id}", status_code=204)
-async def delete_conversation(id: str, db: AsyncSession = Depends(get_db)):
+async def delete_conversation(id: str, db: AsyncSession = Depends(get_db), request: Request = None):
     conv_result = await db.execute(select(AIConversation).where(AIConversation.id == id))
     conv = conv_result.scalar_one_or_none()
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
+    from ..services.archive_scope import resolve
+    await resolve(db, request, getattr(conv, "archive_scope", None) or {})
     await db.execute(delete(AIMessage).where(AIMessage.conversation_id == id))
     await db.delete(conv)
     await db.commit()
 
 
 @router.get("/conversations", response_model=list[ConversationOut])
-async def list_conversations(db: AsyncSession = Depends(get_db)):
+async def list_conversations(db: AsyncSession = Depends(get_db), request: Request = None):
     result = await db.execute(
         select(
             AIConversation,
@@ -1260,10 +1317,18 @@ async def list_conversations(db: AsyncSession = Depends(get_db)):
     )
     out = []
     for conv, count in result.all():
+        from ..services.archive_scope import resolve
+        try:
+            await resolve(db, request, getattr(conv, "archive_scope", None) or {})
+        except HTTPException as error:
+            if error.status_code not in (401, 403, 404):
+                raise
+            continue
         out.append(ConversationOut(
             id=conv.id,
             title=conv.title,
             created_at=conv.created_at,
             message_count=count,
+            archive_scope=getattr(conv, "archive_scope", None),
         ))
     return out
