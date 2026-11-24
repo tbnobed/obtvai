@@ -14,3 +14,8 @@ The AI should discover relevant Instagram accounts itself; do not require the us
 **Why:** The user explicitly said, “The ai should be able to find these.”
 
 **How to apply:** Design ongoing account discovery and relevance checks around the Christian-values and entertainment brief. Manual account additions and exclusions are optional controls, not prerequisites.
+
+## Instagram data access (2026-11-24)
+Live Instagram metrics come only through Meta Business Discovery (needs META_ACCESS_TOKEN + META_IG_USER_ID of an OBTV IG business account linked to a FB Page). Without them, discovery still collects candidate accounts and runs end in an explicit error.
+**Why:** no authorized self-hosted alternative exposes per-post likes/comments over time; scraping was rejected.
+**How to apply:** when credentials arrive, add both to the api and worker-cpu env in Dell compose.json (stop service → edit → start), then trigger a run.
