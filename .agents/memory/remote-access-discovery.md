@@ -47,6 +47,12 @@ Match replacement-host network roles by permanent MAC address rather than PCI-de
 
 Check real CIFS mount readiness before restarting production containers after a host reboot.
 
+Dell production containers must be replaced through the owning systemd service, not an independent `docker compose up --no-deps`.
+
+**Why:** Independently replacing a managed container triggered the service's whole-stack shutdown and interrupted a metadata refresh, even though the first health probe passed.
+
+**How to apply:** Stage images first, then stop the owning service, update its compose configuration, and start the service once. Run metadata repairs only after the managed stack is stable; keep backups and rollback configuration.
+
 **Why:** Docker attempted to start API/workers before archive bind-mount paths existed; restart policies did not bring those failed starts back automatically once storage mounted.
 
 **How to apply:** Verify the path resolves to the intended CIFS mount, not a local directory. Restore affected containers after storage is ready; treat persistent boot ordering as separate work rather than claiming a manual restart fixes it.

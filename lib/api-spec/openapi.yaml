@@ -5178,6 +5178,11 @@ components:
     EditorialRules:
       type: object
       properties:
+        text_any:
+          type: array
+          maxItems: 20
+          items:
+            type: string
         text:
           type: ["string", "null"]
         air_year:

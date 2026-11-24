@@ -19,6 +19,7 @@ router = APIRouter(prefix="/editorial", tags=["editorial"])
 class Rules(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str | None = Field(None, max_length=200)
+    text_any: list[str] | None = Field(None, max_length=20)
     air_year: int | None = Field(None, ge=1900, le=2200)
     status: str | None = Field(None, max_length=50)
     media_type: Literal["all", "hide_images", "images"] | None = None
@@ -285,6 +286,14 @@ async def delete_workspace(id: str, db: AsyncSession = Depends(get_db), user: Us
 
 def rule_condition(rules, empty_matches=False):
     clauses = []
+    alternatives = []
+    for value in rules.get("text_any") or []:
+        if value.strip():
+            needle = "%" + value.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            alternatives.extend(c.ilike(needle, escape="\\") for c in (
+                MediaAsset.filename, MediaAsset.original_path, MediaAsset.curator_folder_path))
+    if alternatives:
+        clauses.append(or_(*alternatives))
     if (value := (rules.get("text") or "").strip()):
         # Literal substring, not SQL wildcard input.
         needle = "%" + value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"

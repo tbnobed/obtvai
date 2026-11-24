@@ -36,6 +36,10 @@ export function RulesFields({ value, onChange, hint }: { value: EditorialRules; 
           <Label className="text-xs">Filename / path contains</Label>
           <Input className={fieldCls} value={value.text ?? ""} onChange={(e) => set("text", e.target.value)} placeholder="e.g. praise" data-testid="input-rule-text" />
         </div>
+        <div className="col-span-2 space-y-1">
+          <Label className="text-xs">Match any of these names / paths (one per line)</Label>
+          <Textarea value={(value.text_any ?? []).join("\n")} onChange={(e) => onChange({ ...value, text_any: e.target.value.split("\n") })} placeholder={"PRS_\nPraise"} data-testid="input-rule-text-any" />
+        </div>
         <div className="space-y-1">
           <Label className="text-xs">Original air year</Label>
           <Input className={fieldCls} type="number" min={1900} max={2100} value={value.air_year ?? ""} onChange={(e) => set("air_year", e.target.value)} placeholder="Any" data-testid="input-rule-year" />

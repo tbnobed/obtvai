@@ -60,6 +60,7 @@ export * from './collectionVisibility';
 export * from './coMoment';
 export * from './coMoments';
 export * from './conversation';
+export * from './conversationArchiveScope';
 export * from './coverageGap';
 export * from './creativeAnalysis';
 export * from './curatorCatalogAssetItem';

@@ -44,6 +44,7 @@ export function withScope(searchString: string, workspaceId: string | null, coll
 
 export function cleanRules(r: EditorialRules): EditorialRules {
   const out: EditorialRules = {};
+  if (r.text_any?.some(v => v.trim())) out.text_any = r.text_any.map(v => v.trim()).filter(Boolean);
   if (r.text && r.text.trim()) out.text = r.text.trim();
   if (r.air_year != null && Number.isFinite(Number(r.air_year))) out.air_year = Math.trunc(Number(r.air_year));
   if (r.status && r.status.trim()) out.status = r.status.trim();
@@ -56,6 +57,7 @@ export function rulesSummary(r: EditorialRules | null | undefined): string {
   if (!r) return "";
   const parts: string[] = [];
   if (r.text) parts.push(`“${r.text}” in name/path`);
+  if (r.text_any?.length) parts.push(`${r.text_any.map(v => `“${v}”`).join(" or ")} in name/path`);
   if (r.air_year != null) parts.push(`aired ${r.air_year}`);
   if (r.status) parts.push(`status ${r.status}`);
   if (r.media_type && r.media_type !== "all") parts.push(r.media_type === "images" ? "images only" : "no images");

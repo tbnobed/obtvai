@@ -44,6 +44,14 @@ class ValidationTests(unittest.TestCase):
         params = e.rule_condition({"text": "100%_test"}).compile(dialect=postgresql.dialect()).params
         self.assertIn("%100\\%\\_test%", params.values())
 
+    def test_alternative_program_membership(self):
+        rules = e.Rules(text_any=["PRS_", "Praise"]).model_dump()
+        compiled = e.rule_condition(rules).compile(dialect=postgresql.dialect())
+        self.assertIn("%PRS\\_%", compiled.params.values())
+        self.assertIn("%Praise%", compiled.params.values())
+        self.assertIn(" OR ", str(compiled))
+        self.assertEqual(str(e.rule_condition({"text_any": [" "]})), "false")
+
     def test_empty_workspace_does_not_match_entire_library(self):
         self.assertEqual(str(e.rule_condition({})), "false")
         self.assertNotEqual(str(e.rule_condition({}, empty_matches=True)), "false")

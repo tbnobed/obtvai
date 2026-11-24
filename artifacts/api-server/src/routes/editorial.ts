@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 
 type Asset = {id:string; filename:string; thumbnail_url?:string|null; original_path?:string|null; curator_folder_path?:string|null;
   curator_original_air_date?:string|null; status:string; topics?:string[]|null; duration_seconds?:number|null};
-type Rules = {text?:string|null; air_year?:number|null; status?:string|null; media_type?:string|null; topic?:string|null};
+type Rules = {text?:string|null; text_any?:string[]; air_year?:number|null; status?:string|null; media_type?:string|null; topic?:string|null};
 type Item = {id:string;media_id:string;start:number|null;end:number|null;note:string};
 type RecordData = {id:string; name:string; description:string; rules:Rules; created_by:string|null; updated_at?:string;
   media_ids?:string[]; workspace_id?:string|null;kind?:"manual"|"smart";visibility?:"personal"|"team";items?:Item[]};
@@ -30,8 +30,10 @@ function fault(status:number, detail:string):never {throw Object.assign(new Erro
 function workspace(id:string) {const r=state.workspaces.find(r=>r.id===id);if(!r)fault(404,"Workspace not found");return r;}
 function collection(id:string,uid:string) {const r=state.collections.find(r=>r.id===id&&visible(r,uid));if(!r)fault(404,"Collection not found");return r;}
 function matches(a:Asset,r:Rules,empty:boolean) {
-  const active=Object.values(r).some(v=>v!=null&&v!==""&&v!=="all");
+  const active=Object.values(r).some(v=>Array.isArray(v)?v.some(s=>s.trim()):v!=null&&v!==""&&v!=="all");
   if(!active)return empty;
+  const alternatives=(r.text_any??[]).map(v=>v.trim().toLowerCase()).filter(Boolean);
+  if(alternatives.length&&!alternatives.some(v=>[a.filename,a.original_path,a.curator_folder_path].some(s=>s?.toLowerCase().includes(v))))return false;
   if(r.text && ![a.filename,a.original_path,a.curator_folder_path].some(s=>s?.toLowerCase().includes(r.text!.trim().toLowerCase())))return false;
   if(r.air_year && (!a.curator_original_air_date || new Date(a.curator_original_air_date).getUTCFullYear()!==r.air_year))return false;
   if(r.status && a.status!==r.status)return false;
@@ -63,7 +65,8 @@ const strings=(value:unknown,max:number):string[]=>{
 function validateRules(value:unknown):Rules {
   if(!value||typeof value!=="object"||Array.isArray(value))fault(422,"Invalid smart rules");
   const r=value as Rules;
-  if(Object.keys(r).some(k=>!["text","air_year","status","media_type","topic"].includes(k)))fault(422,"Unknown rule");
+  if(Object.keys(r).some(k=>!["text","text_any","air_year","status","media_type","topic"].includes(k)))fault(422,"Unknown rule");
+  if(r.text_any!=null&&(!Array.isArray(r.text_any)||r.text_any.length>20||r.text_any.some(v=>typeof v!=="string"||v.length>200)))fault(422,"Invalid alternative text");
   for(const k of ["text","status","topic"] as const)if(r[k]!=null&&(typeof r[k]!=="string"||r[k]!.length>200))fault(422,"Invalid rule text");
   if(r.air_year!=null&&(!Number.isInteger(r.air_year)||r.air_year<1900||r.air_year>2200))fault(422,"Invalid original air year");
   if(r.media_type!=null&&!["all","hide_images","images"].includes(r.media_type))fault(422,"Invalid media type");
