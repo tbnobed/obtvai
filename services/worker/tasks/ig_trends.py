@@ -38,7 +38,7 @@ from config import (
 from tasks.base import update_job, append_log
 from tasks import ig_trend_logic as logic
 
-GRAPH = "https://graph.facebook.com/v21.0"
+GRAPH = "https://graph.facebook.com/v25.0"  # v21 is retired by Meta on 2027-01-21
 HTTP_TIMEOUT = 20.0
 POSTS_PER_ACCOUNT = 12
 RECENT_DAYS = 7
