@@ -637,7 +637,7 @@ class TrendOpportunity(Base):
     """A relevant recent post matched to finished library episodes.
 
     status: new | saved | dismissed | sent (a Studio project was created).
-    momentum_state: measuring | rising | steady | cooling — measured from
+    momentum_state: measuring | rising | steady | cooling | older — measured from
     snapshots only, never from lifetime totals.
     """
     __tablename__ = "trend_opportunities"

@@ -14,4 +14,5 @@ export const IgTrendOpportunityMomentumState = {
   rising: 'rising',
   steady: 'steady',
   cooling: 'cooling',
+  older: 'older',
 } as const;

@@ -22,6 +22,8 @@ export function momentumLabel(o: MomentumLike): string {
       return o.momentum != null ? `Rising ${o.momentum.toFixed(1)}× usual pace${pace ? ` · ${pace}` : ""}` : `Rising, accelerating${pace ? ` · ${pace}` : ""}`;
     case "cooling":
       return `Cooling${pace ? ` · ${pace}` : ""}`;
+    case "older":
+      return "Older than 7 days · momentum not tracked";
     case "steady":
       return `Steady${pace ? ` · ${pace}` : ""}`;
     default:
@@ -63,15 +65,15 @@ export function matchCountLabel(count: number, matched: boolean): string {
 
 /** Why a tracked account's post has no episode matches. */
 export function unmatchedReasonLabel(reason: string): string {
-  if (reason === "older") return "Older than 7 days";
   if (reason === "pending") return "Scoring pending";
+  if (reason === "no_caption") return "No caption";
   return "Off-topic";
 }
 
 export function unmatchedReasonDetail(reason: string, relevance?: number | null): string {
-  if (reason === "older")
-    return "Not matched: only posts from the past 7 days are scored and matched against the library.";
   if (reason === "pending")
-    return "Not matched yet: this post will be scored for relevance on the next run, then matched if it fits.";
+    return "Not matched yet: this post will be scored for relevance on an upcoming run, then matched if it fits.";
+  if (reason === "no_caption")
+    return "Not matched: the post has no caption, so there is nothing to judge or match against the library.";
   return `Not matched: judged off-topic for Christian values and entertainment${relevance != null ? ` (fit ${Math.round(relevance)}/100)` : ""}.`;
 }

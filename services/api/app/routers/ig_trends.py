@@ -9,7 +9,7 @@ goes to Studio, and Studio works only with OBTV's own episodes.
 import os
 import re
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime
 from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -38,10 +38,8 @@ _STATUS_SETS = {
     "sent": ("sent",),
     "dismissed": ("dismissed",),
 }
-_STATE_ORDER = {"rising": 0, "steady": 1, "measuring": 2, "cooling": 3}
-# Mirror the worker: only posts this recent are scored and matched.
-_RECENT_DAYS = 7
-_OTHER_POSTS_LIMIT = 400
+_STATE_ORDER = {"rising": 0, "steady": 1, "measuring": 2, "cooling": 3, "older": 4}
+_OTHER_POSTS_LIMIT = 1000
 
 
 def _username(value: str) -> str:
@@ -122,11 +120,10 @@ async def _other_posts(db: AsyncSession) -> list[IgTrendPostOut]:
         SELECT post_id, COUNT(*) FROM ig_trend_post_snapshots
         WHERE post_id = ANY(:ids) GROUP BY post_id
     """), {"ids": [p.id for p, _ in rows]})).all())
-    cutoff = datetime.utcnow() - timedelta(days=_RECENT_DAYS)
     out = []
     for post, account in rows:
-        if post.posted_at is None or post.posted_at < cutoff:
-            reason = "older"
+        if not (post.caption or "").strip():
+            reason = "no_caption"
         elif post.relevance is None:
             reason = "pending"
         else:
@@ -163,7 +160,7 @@ async def _load_opportunity(db: AsyncSession, opp_id: str):
 async def get_instagram_trends(
     status: str = Query("active", pattern="^(active|new|saved|sent|dismissed)$"),
     aired_only: bool = Query(False),
-    limit: int = Query(60, ge=1, le=200),
+    limit: int = Query(60, ge=1, le=1000),
     db: AsyncSession = Depends(get_db),
 ):
     counts = dict((await db.execute(
@@ -175,7 +172,7 @@ async def get_instagram_trends(
     )).scalars().first()
     rows = (await db.execute(
         _opp_query().where(TrendOpportunity.status.in_(_STATUS_SETS[status]))
-        .order_by(IgTrendPost.posted_at.desc()).limit(400)
+        .order_by(IgTrendPost.posted_at.desc()).limit(1000)
     )).all()
     rows = sorted(rows, key=lambda r: (
         _STATE_ORDER.get(r[0].momentum_state, 9),

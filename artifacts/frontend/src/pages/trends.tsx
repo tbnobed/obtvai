@@ -18,7 +18,7 @@ import {
 } from "@workspace/api-client-react";
 import {
   Instagram, RefreshCw, TrendingUp, TrendingDown, Minus, Hourglass, Send, Bookmark,
-  X, Undo2, ExternalLink, AlertTriangle, Film, Users, ChevronDown, ChevronUp, Plus,
+  X, Undo2, ExternalLink, History, AlertTriangle, Film, Users, ChevronDown, ChevronUp, Plus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +38,7 @@ const STATE_STYLE: Record<string, { icon: typeof TrendingUp; cls: string }> = {
   rising: { icon: TrendingUp, cls: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30" },
   steady: { icon: Minus, cls: "bg-muted text-muted-foreground border-border" },
   cooling: { icon: TrendingDown, cls: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30" },
+  older: { icon: History, cls: "bg-muted text-muted-foreground border-border" },
   measuring: { icon: Hourglass, cls: "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/30" },
 };
 
@@ -102,7 +103,7 @@ function OpportunityTile({ opp, onOpen }: { opp: IgTrendOpportunity; onOpen: () 
               onOpen={onOpen}
               status={
                 <Badge variant="outline" className={`gap-1 text-[11px] ${style.cls}`}>
-                  <StateIcon className="h-3 w-3" /> {opp.momentum_state === "measuring" ? "Measuring" : momentumLabel(opp)}
+                  <StateIcon className="h-3 w-3" /> {opp.momentum_state === "measuring" ? "Measuring" : opp.momentum_state === "older" ? "Older than 7 days" : momentumLabel(opp)}
                 </Badge>
               } />
   );
@@ -404,7 +405,7 @@ export default function TrendsPage() {
   const [airedOnly, setAiredOnly] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [openPostId, setOpenPostId] = useState<string | null>(null);
-  const params = { status, aired_only: airedOnly, limit: 200 };
+  const params = { status, aired_only: airedOnly, limit: 1000 };
   const { data, isLoading, error } = useGetInstagramTrends(params, {
     query: {
       queryKey: getGetInstagramTrendsQueryKey(params),

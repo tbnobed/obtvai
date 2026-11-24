@@ -3400,7 +3400,7 @@ export const GetInstagramTrendsResponse = zod.object({
   "opportunities": zod.array(zod.object({
   "id": zod.string(),
   "status": zod.enum(['new', 'saved', 'dismissed', 'sent']),
-  "momentum_state": zod.enum(['measuring', 'rising', 'steady', 'cooling']),
+  "momentum_state": zod.enum(['measuring', 'rising', 'steady', 'cooling', 'older']),
   "momentum": zod.number().nullish(),
   "velocity_per_hour": zod.number().nullish(),
   "baseline_per_hour": zod.number().nullish(),
@@ -3438,7 +3438,7 @@ export const GetInstagramTrendsResponse = zod.object({
 })),
   "other_posts": zod.array(zod.object({
   "post_id": zod.string(),
-  "unmatched_reason": zod.enum(['older', 'pending', 'off_topic']),
+  "unmatched_reason": zod.enum(['pending', 'no_caption', 'off_topic']),
   "snapshot_count": zod.int(),
   "permalink": zod.string().nullish(),
   "caption": zod.string().nullish(),
@@ -3574,7 +3574,7 @@ export const UpdateInstagramTrendOpportunityBody = zod.object({
 export const UpdateInstagramTrendOpportunityResponse = zod.object({
   "id": zod.string(),
   "status": zod.enum(['new', 'saved', 'dismissed', 'sent']),
-  "momentum_state": zod.enum(['measuring', 'rising', 'steady', 'cooling']),
+  "momentum_state": zod.enum(['measuring', 'rising', 'steady', 'cooling', 'older']),
   "momentum": zod.number().nullish(),
   "velocity_per_hour": zod.number().nullish(),
   "baseline_per_hour": zod.number().nullish(),
@@ -3628,7 +3628,7 @@ export const SendInstagramTrendToStudioResponse = zod.object({
   "opportunity": zod.object({
   "id": zod.string(),
   "status": zod.enum(['new', 'saved', 'dismissed', 'sent']),
-  "momentum_state": zod.enum(['measuring', 'rising', 'steady', 'cooling']),
+  "momentum_state": zod.enum(['measuring', 'rising', 'steady', 'cooling', 'older']),
   "momentum": zod.number().nullish(),
   "velocity_per_hour": zod.number().nullish(),
   "baseline_per_hour": zod.number().nullish(),

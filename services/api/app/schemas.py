@@ -1099,7 +1099,7 @@ class IgTrendAccountOut(BaseModel):
 class IgTrendOpportunityOut(BaseModel):
     id: str
     status: Literal["new", "saved", "dismissed", "sent"]
-    momentum_state: Literal["measuring", "rising", "steady", "cooling"]
+    momentum_state: Literal["measuring", "rising", "steady", "cooling", "older"]
     momentum: Optional[float] = None
     velocity_per_hour: Optional[float] = None
     baseline_per_hour: Optional[float] = None
@@ -1129,7 +1129,7 @@ class IgTrendOpportunityOut(BaseModel):
 class IgTrendPostOut(BaseModel):
     """A tracked account's post that has no episode matches (not an opportunity)."""
     post_id: str
-    unmatched_reason: Literal["older", "pending", "off_topic"]
+    unmatched_reason: Literal["pending", "no_caption", "off_topic"]
     snapshot_count: int = 0
     permalink: Optional[str] = None
     caption: Optional[str] = None

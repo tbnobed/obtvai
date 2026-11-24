@@ -2140,6 +2140,7 @@ export const IgTrendOpportunityMomentumState = {
   rising: 'rising',
   steady: 'steady',
   cooling: 'cooling',
+  older: 'older',
 } as const;
 
 export interface IgTrendOpportunity {
@@ -2219,8 +2220,8 @@ export type IgTrendPostUnmatchedReason = typeof IgTrendPostUnmatchedReason[keyof
 
 
 export const IgTrendPostUnmatchedReason = {
-  older: 'older',
   pending: 'pending',
+  no_caption: 'no_caption',
   off_topic: 'off_topic',
 } as const;
 

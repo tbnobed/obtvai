@@ -28,8 +28,12 @@ test("match count label never reveals episodes, only the count", () => {
 });
 
 test("unmatched posts explain why they have no episodes", () => {
-  assert.equal(unmatchedReasonLabel("older"), "Older than 7 days");
+  assert.equal(unmatchedReasonLabel("no_caption"), "No caption");
   assert.equal(unmatchedReasonLabel("pending"), "Scoring pending");
   assert.equal(unmatchedReasonLabel("off_topic"), "Off-topic");
   assert.match(unmatchedReasonDetail("off_topic", 42.4), /fit 42\/100/);
+});
+
+test("older posts never claim to be measuring", () => {
+  assert.equal(momentumLabel({ momentum_state: "older", snapshot_count: 0 }), "Older than 7 days · momentum not tracked");
 });

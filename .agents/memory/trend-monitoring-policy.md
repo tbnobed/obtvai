@@ -19,3 +19,7 @@ The AI should discover relevant Instagram accounts itself; do not require the us
 Live Instagram metrics come only through Meta Business Discovery (needs META_ACCESS_TOKEN + META_IG_USER_ID of an OBTV IG business account linked to a FB Page). Without them, discovery still collects candidate accounts and runs end in an explicit error.
 **Why:** no authorized self-hosted alternative exposes per-post likes/comments over time; scraping was rejected.
 **How to apply:** when credentials arrive, add both to the api and worker-cpu env in Dell compose.json (stop service → edit → start), then trigger a run.
+
+- User wants every stored post of tracked accounts listed, including zero-match ones, and older-than-7-day posts scored and matched too (2026-11-24). Older posts carry momentum_state "older" — never "measuring" — because snapshots exist only inside the window.
+  **Why:** the user asked; evergreen content still yields episode clips.
+  **How to apply:** keep page/API caps high enough that nothing is silently truncated; per-run scoring/matching caps must keep pace with tracked-account growth.

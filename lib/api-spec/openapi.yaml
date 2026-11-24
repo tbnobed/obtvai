@@ -7623,7 +7623,7 @@ components:
           enum: [new, saved, dismissed, sent]
         momentum_state:
           type: string
-          enum: [measuring, rising, steady, cooling]
+          enum: [measuring, rising, steady, cooling, older]
         momentum: { type: ["number", "null"] }
         velocity_per_hour: { type: ["number", "null"] }
         baseline_per_hour: { type: ["number", "null"] }
@@ -7682,7 +7682,7 @@ components:
         post_id: { type: string }
         unmatched_reason:
           type: string
-          enum: [older, pending, off_topic]
+          enum: [pending, no_caption, off_topic]
         snapshot_count: { type: integer }
         permalink: { type: ["string", "null"] }
         caption: { type: ["string", "null"] }

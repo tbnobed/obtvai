@@ -13,8 +13,10 @@ One run (every 2 h on beat, or POST /trends/instagram/refresh):
 4. Poll tracked accounts and snapshot every recent post's engagement, so
    momentum is measured between observations rather than inferred from
    lifetime totals.
-5. Score recent post captions for relevance and a short theme.
-6. Relevant recent posts become opportunities, matched against finished
+5. Score every stored post caption of tracked accounts (newest first) for
+   relevance and a short theme.
+6. Relevant posts become opportunities (posts older than the snapshot
+   window are labelled "older" — no momentum), matched against finished
    library episodes through the local transcript index (bge-m3 + Qdrant).
 
 Privacy boundary: only niche search phrases and Instagram usernames leave
@@ -50,8 +52,8 @@ UNAVAILABLE_RECHECK_DAYS = 14
 ACCOUNT_TRACK_THRESHOLD = 60.0
 POST_RELEVANT_THRESHOLD = 60.0
 POST_SCORE_BATCH = 8
-POSTS_SCORED_PER_RUN = 120
-MATCHES_PER_RUN = 60
+POSTS_SCORED_PER_RUN = 240
+MATCHES_PER_RUN = 150
 MATCH_REFRESH_HOURS = 24
 MATCH_MIN_SCORE = 0.5
 MATCH_EPISODES = 3
@@ -415,15 +417,16 @@ def _poll_tracked(db, client, job_id, now) -> dict:
 
 
 def _score_recent_posts(db, job_id, now) -> int:
+    # Every stored post of a tracked account is scored (older ones still
+    # surface evergreen episode matches); newest first so trends stay fresh.
     rows = db.execute(text("""
         SELECT p.id, p.caption, a.username
         FROM ig_trend_posts p JOIN ig_trend_accounts a ON a.id = p.account_id
         WHERE a.status = 'tracked' AND p.scored_at IS NULL
-          AND p.posted_at >= :cutoff
           AND COALESCE(btrim(p.caption), '') <> ''
-        ORDER BY p.posted_at DESC
+        ORDER BY p.posted_at DESC NULLS LAST
         LIMIT :lim
-    """), {"cutoff": now - timedelta(days=RECENT_DAYS), "lim": POSTS_SCORED_PER_RUN}).fetchall()
+    """), {"lim": POSTS_SCORED_PER_RUN}).fetchall()
     posts = [{"id": r[0], "caption": r[1], "username": r[2]} for r in rows]
     scored = 0
     for i in range(0, len(posts), POST_SCORE_BATCH):
@@ -444,14 +447,27 @@ def _score_recent_posts(db, job_id, now) -> int:
 def _update_opportunities(db, now) -> dict:
     cutoff = now - timedelta(days=RECENT_DAYS)
     posts = db.execute(text("""
-        SELECT p.id, p.account_id FROM ig_trend_posts p
+        SELECT p.id, p.account_id, p.posted_at FROM ig_trend_posts p
         JOIN ig_trend_accounts a ON a.id = p.account_id
-        WHERE a.status = 'tracked' AND p.posted_at >= :cutoff
-          AND p.relevance >= :thr
-    """), {"cutoff": cutoff, "thr": POST_RELEVANT_THRESHOLD}).fetchall()
+        WHERE a.status = 'tracked' AND p.relevance >= :thr
+    """), {"thr": POST_RELEVANT_THRESHOLD}).fetchall()
     baselines: dict[str, float | None] = {}
-    counts = {"rising": 0, "steady": 0, "cooling": 0, "measuring": 0}
-    for post_id, account_id in posts:
+    counts = {"rising": 0, "steady": 0, "cooling": 0, "measuring": 0, "older": 0}
+    for post_id, account_id, posted_at in posts:
+        if posted_at is None or posted_at < cutoff:
+            # Outside the snapshot window: momentum is never measured, so the
+            # post is labelled as older rather than left "measuring" forever.
+            counts["older"] += 1
+            db.execute(text("""
+                INSERT INTO trend_opportunities
+                    (id, post_id, status, momentum_state, momentum, velocity_per_hour,
+                     baseline_per_hour, accelerating, created_at, updated_at)
+                VALUES (:id, :pid, 'new', 'older', NULL, NULL, NULL, NULL, :now, :now)
+                ON CONFLICT (post_id) DO UPDATE SET
+                    momentum_state = 'older', momentum = NULL, velocity_per_hour = NULL,
+                    baseline_per_hour = NULL, accelerating = NULL
+            """), {"id": str(uuid.uuid4()), "pid": post_id, "now": now})
+            continue
         if account_id not in baselines:
             hist = db.execute(text("""
                 SELECT posted_at, COALESCE(likes,0) + COALESCE(comments,0)
