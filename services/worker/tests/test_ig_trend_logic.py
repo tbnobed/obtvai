@@ -98,3 +98,18 @@ class MatchingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ViewMomentumTests(unittest.TestCase):
+    def test_view_scale_floor_ignores_small_view_growth(self):
+        now = datetime(2026, 11, 24, 12, 0)
+        h = lambda x: now - timedelta(hours=x)
+        snaps = [(h(4), 300_000), (h(0), 302_000)]  # 500 views/h
+        engagement = logic.measure_momentum(snaps, baseline=100.0)
+        views = logic.measure_momentum(snaps, baseline=100.0, min_velocity=logic.MIN_RISING_VIEW_VELOCITY)
+        self.assertEqual(engagement["state"], "rising")
+        self.assertEqual(views["state"], "steady")
+        fast = logic.measure_momentum([(h(4), 300_000), (h(0), 340_000)], baseline=1_000.0,
+                                      min_velocity=logic.MIN_RISING_VIEW_VELOCITY)
+        self.assertEqual(fast["state"], "rising")
+        self.assertEqual(fast["velocity"], 10_000.0)

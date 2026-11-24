@@ -38,6 +38,8 @@ export interface IgTrendOpportunity {
   /** @nullable */
   comments?: number | null;
   /** @nullable */
+  views?: number | null;
+  /** @nullable */
   relevance?: number | null;
   /** @nullable */
   relevance_reason?: string | null;

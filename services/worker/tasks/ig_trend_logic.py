@@ -36,6 +36,7 @@ MAX_WINDOW_HOURS = 30.0        # older comparisons no longer describe "now"
 RISING_RATIO = 1.5             # recent pace vs the account's normal pace
 COOLING_RATIO = 0.5
 MIN_RISING_VELOCITY = 3.0      # likes+comments per hour; ignores tiny numbers
+MIN_RISING_VIEW_VELOCITY = 1000.0  # views per hour; the metric production uses
 BASELINE_MIN_AGE_HOURS = 24.0  # posts younger than this skew the baseline
 
 
@@ -138,7 +139,8 @@ def _window_velocity(snaps: list[tuple[datetime, int]], end_index: int):
     return None, None
 
 
-def measure_momentum(snapshots: list[tuple[datetime, int | None]], baseline: float | None) -> dict:
+def measure_momentum(snapshots: list[tuple[datetime, int | None]], baseline: float | None,
+                     min_velocity: float = MIN_RISING_VELOCITY) -> dict:
     """Classify a post from its own snapshots.
 
     Returns {state, velocity, momentum, accelerating}. state is one of
@@ -159,7 +161,7 @@ def measure_momentum(snapshots: list[tuple[datetime, int | None]], baseline: flo
     ratio = velocity / max(baseline, 1.0) if baseline is not None else None
 
     if ratio is not None:
-        if velocity >= MIN_RISING_VELOCITY and ratio >= RISING_RATIO:
+        if velocity >= min_velocity and ratio >= RISING_RATIO:
             state = "rising"
         elif ratio < COOLING_RATIO:
             state = "cooling"
@@ -168,7 +170,7 @@ def measure_momentum(snapshots: list[tuple[datetime, int | None]], baseline: flo
     else:
         # No settled history for this account: only acceleration between two
         # measured windows can show the post is picking up.
-        if velocity >= MIN_RISING_VELOCITY and accelerating:
+        if velocity >= min_velocity and accelerating:
             state = "rising"
         elif previous is not None and velocity < previous * COOLING_RATIO:
             state = "cooling"

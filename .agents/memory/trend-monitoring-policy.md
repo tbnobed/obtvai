@@ -23,3 +23,9 @@ Live Instagram metrics come only through Meta Business Discovery (needs META_ACC
 - User wants every stored post of tracked accounts listed, including zero-match ones, and older-than-7-day posts scored and matched too (2026-11-24). Older posts carry momentum_state "older" — never "measuring" — because snapshots exist only inside the window.
   **Why:** the user asked; evergreen content still yields episode clips.
   **How to apply:** keep page/API caps high enough that nothing is silently truncated; per-run scoring/matching caps must keep pace with tracked-account growth.
+
+- Only viral videos are shown: media_type VIDEO with 250K+ views (user rule, 2026-11-24). Views come from Business Discovery `view_count`; images/carousels are excluded; saved items stay visible.
+  **Why:** the user asked for viral videos only.
+  **How to apply:** scoring and matching are gated on the same bar to save LLM/embedding work; posts without view data are hidden, not guessed.
+
+- Momentum (rising/steady/cooling) is measured from view-count snapshots, not likes+comments (user approved, 2026-11-24). Never mix view and engagement series; rising needs 1,000+ views/hour.

@@ -7637,6 +7637,7 @@ components:
         posted_at: { type: ["string", "null"], format: date-time }
         likes: { type: ["integer", "null"] }
         comments: { type: ["integer", "null"] }
+        views: { type: ["integer", "null"] }
         relevance: { type: ["number", "null"] }
         relevance_reason: { type: ["string", "null"] }
         theme: { type: ["string", "null"] }
@@ -7691,6 +7692,7 @@ components:
         posted_at: { type: ["string", "null"], format: date-time }
         likes: { type: ["integer", "null"] }
         comments: { type: ["integer", "null"] }
+        views: { type: ["integer", "null"] }
         relevance: { type: ["number", "null"] }
         relevance_reason: { type: ["string", "null"] }
         theme: { type: ["string", "null"] }
@@ -7726,11 +7728,12 @@ components:
 
     IgTrends:
       type: object
-      required: [instagram_configured, discovery_configured, llm_configured, accounts, opportunities]
+      required: [instagram_configured, discovery_configured, llm_configured, min_views, accounts, opportunities]
       properties:
         instagram_configured: { type: boolean }
         discovery_configured: { type: boolean }
         llm_configured: { type: boolean }
+        min_views: { type: integer }
         accounts:
           $ref: "#/components/schemas/IgTrendAccountCounts"
         last_run:

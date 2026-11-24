@@ -1113,6 +1113,7 @@ class IgTrendOpportunityOut(BaseModel):
     posted_at: Optional[datetime] = None
     likes: Optional[int] = None
     comments: Optional[int] = None
+    views: Optional[int] = None
     relevance: Optional[float] = None
     relevance_reason: Optional[str] = None
     theme: Optional[str] = None
@@ -1138,6 +1139,7 @@ class IgTrendPostOut(BaseModel):
     posted_at: Optional[datetime] = None
     likes: Optional[int] = None
     comments: Optional[int] = None
+    views: Optional[int] = None
     relevance: Optional[float] = None
     relevance_reason: Optional[str] = None
     theme: Optional[str] = None
@@ -1170,6 +1172,7 @@ class IgTrendsOut(BaseModel):
     instagram_configured: bool
     discovery_configured: bool
     llm_configured: bool
+    min_views: int
     accounts: IgTrendAccountCounts
     last_run: Optional[IgTrendRunOut] = None
     opportunities: List[IgTrendOpportunityOut] = []

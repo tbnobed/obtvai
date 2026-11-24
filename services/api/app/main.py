@@ -138,6 +138,9 @@ _COLUMN_MIGRATIONS = [
     ("curator_asset_records", "requested_by", "VARCHAR"),
     # BAGEL-generated natural-language description of representative keyframe.
     ("scenes", "description", "TEXT"),
+    # Instagram view counts (viral filter).
+    ("ig_trend_posts", "views", "BIGINT"),
+    ("ig_trend_post_snapshots", "views", "BIGINT"),
 ]
 
 

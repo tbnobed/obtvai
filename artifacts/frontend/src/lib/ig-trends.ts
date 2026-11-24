@@ -16,7 +16,7 @@ type MomentumLike = {
 
 /** Momentum wording never implies "trending" without measured growth. */
 export function momentumLabel(o: MomentumLike): string {
-  const pace = o.velocity_per_hour != null ? `${compact(Math.round(o.velocity_per_hour))}/h` : null;
+  const pace = o.velocity_per_hour != null ? `${compact(Math.round(o.velocity_per_hour))} views/h` : null;
   switch (o.momentum_state) {
     case "rising":
       return o.momentum != null ? `Rising ${o.momentum.toFixed(1)}× usual pace${pace ? ` · ${pace}` : ""}` : `Rising, accelerating${pace ? ` · ${pace}` : ""}`;

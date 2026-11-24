@@ -4,7 +4,7 @@ import { momentumLabel, relativeTime, broadcastText, matchCountLabel, unmatchedR
 
 test("momentum wording requires measurement", () => {
   assert.equal(momentumLabel({ momentum_state: "measuring", snapshot_count: 1 }), "Measuring · 1 observation so far");
-  assert.match(momentumLabel({ momentum_state: "rising", momentum: 2.34, velocity_per_hour: 150, snapshot_count: 3 }), /^Rising 2\.3× usual pace · 150\/h$/);
+  assert.match(momentumLabel({ momentum_state: "rising", momentum: 2.34, velocity_per_hour: 150, snapshot_count: 3 }), /^Rising 2\.3× usual pace · 150 views\/h$/);
   assert.match(momentumLabel({ momentum_state: "rising", momentum: null, velocity_per_hour: 12, snapshot_count: 3 }), /accelerating/);
 });
 

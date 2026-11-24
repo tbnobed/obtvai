@@ -40,6 +40,12 @@ _STATUS_SETS = {
 }
 _STATE_ORDER = {"rising": 0, "steady": 1, "measuring": 2, "cooling": 3, "older": 4}
 _OTHER_POSTS_LIMIT = 1000
+# Mirror of the worker's VIRAL_MIN_VIEWS: the Open view lists viral videos only.
+_MIN_VIEWS = 250_000
+
+
+def _viral():
+    return (IgTrendPost.media_type == "VIDEO") & (IgTrendPost.views >= _MIN_VIEWS)
 
 
 def _username(value: str) -> str:
@@ -93,7 +99,7 @@ async def _serialize(db: AsyncSession, rows, aired_only: bool) -> list[IgTrendOp
             snapshot_count=int(snap_counts.get(post.id, 0)),
             post_id=post.id, permalink=post.permalink, caption=post.caption,
             media_product_type=post.media_product_type, thumbnail_url=post.thumbnail_url,
-            posted_at=post.posted_at, likes=post.likes, comments=post.comments,
+            posted_at=post.posted_at, likes=post.likes, comments=post.comments, views=post.views,
             relevance=post.relevance, relevance_reason=post.relevance_reason, theme=post.theme,
             account_username=account.username, account_name=account.name,
             account_followers=account.followers, account_picture_url=account.profile_picture_url,
@@ -110,7 +116,7 @@ async def _other_posts(db: AsyncSession) -> list[IgTrendPostOut]:
     rows = (await db.execute(
         select(IgTrendPost, IgTrendAccount)
         .join(IgTrendAccount, IgTrendAccount.id == IgTrendPost.account_id)
-        .where(IgTrendAccount.status == "tracked", ~has_opp)
+        .where(IgTrendAccount.status == "tracked", ~has_opp, _viral())
         .order_by(IgTrendPost.posted_at.desc().nulls_last())
         .limit(_OTHER_POSTS_LIMIT)
     )).all()
@@ -133,7 +139,7 @@ async def _other_posts(db: AsyncSession) -> list[IgTrendPostOut]:
             snapshot_count=int(snap_counts.get(post.id, 0)),
             permalink=post.permalink, caption=post.caption,
             media_product_type=post.media_product_type, thumbnail_url=post.thumbnail_url,
-            posted_at=post.posted_at, likes=post.likes, comments=post.comments,
+            posted_at=post.posted_at, likes=post.likes, comments=post.comments, views=post.views,
             relevance=post.relevance, relevance_reason=post.relevance_reason, theme=post.theme,
             account_username=account.username, account_name=account.name,
             account_followers=account.followers, account_picture_url=account.profile_picture_url,
@@ -170,8 +176,12 @@ async def get_instagram_trends(
         select(ProcessingJob).where(ProcessingJob.job_type == "ig_trends")
         .order_by(ProcessingJob.created_at.desc()).limit(1)
     )).scalars().first()
+    opp_filter = TrendOpportunity.status.in_(_STATUS_SETS[status])
+    if status in ("active", "new"):
+        # Saved posts stay visible; editors already chose them.
+        opp_filter = opp_filter & ((TrendOpportunity.status == "saved") | _viral())
     rows = (await db.execute(
-        _opp_query().where(TrendOpportunity.status.in_(_STATUS_SETS[status]))
+        _opp_query().where(opp_filter)
         .order_by(IgTrendPost.posted_at.desc()).limit(1000)
     )).all()
     rows = sorted(rows, key=lambda r: (
@@ -184,6 +194,7 @@ async def get_instagram_trends(
         instagram_configured=bool(os.getenv("META_ACCESS_TOKEN") and os.getenv("META_IG_USER_ID")),
         discovery_configured=bool(os.getenv("SEARXNG_URL")),
         llm_configured=bool((os.getenv("LLM_BASE_URL") or "").strip()),
+        min_views=_MIN_VIEWS,
         accounts=IgTrendAccountCounts(**{k: int(v) for k, v in counts.items()
                                          if k in IgTrendAccountCounts.model_fields}),
         last_run=IgTrendRunOut(
@@ -293,7 +304,7 @@ async def send_instagram_opportunity_to_studio(opp_id: str, body: IgTrendStudioI
     if post.relevance_reason:
         lines.append(f"Why it fits: {post.relevance_reason}")
     if opp.momentum_state == "rising" and opp.velocity_per_hour is not None:
-        lines.append(f"Momentum: rising, {opp.velocity_per_hour:.0f} likes+comments per hour at last measurement.")
+        lines.append(f"Momentum: rising, {opp.velocity_per_hour:.0f} views per hour at last measurement.")
     lines.append("")
     lines.append("Use OBTV's own episodes below; do not reuse the creator's post.")
     for m in matches:

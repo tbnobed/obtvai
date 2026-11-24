@@ -56,6 +56,7 @@ type TileProps = {
   matchLabel: string;
   hasMatches: boolean;
   status: ReactNode;
+  views?: number | null;
   likes?: number | null;
   comments?: number | null;
   onOpen: () => void;
@@ -86,7 +87,7 @@ function PostTile(p: TileProps) {
         <p className="text-xs leading-relaxed line-clamp-2 text-muted-foreground">{p.summary}</p>
         <div className="mt-auto flex items-center gap-2 flex-wrap">
           {p.status}
-          <span className="text-[11px] text-muted-foreground">{compact(p.likes)} likes · {compact(p.comments)} comments</span>
+          <span className="text-[11px] text-muted-foreground"><b className="text-foreground">{compact(p.views)} views</b> · {compact(p.likes)} likes</span>
         </div>
       </div>
     </button>
@@ -98,7 +99,7 @@ function OpportunityTile({ opp, onOpen }: { opp: IgTrendOpportunity; onOpen: () 
   const StateIcon = style.icon;
   return (
     <PostTile testId={opp.id} thumbnailUrl={opp.thumbnail_url} username={opp.account_username} postedAt={opp.posted_at}
-              summary={opp.theme || opp.caption || "No caption"} likes={opp.likes} comments={opp.comments}
+              summary={opp.theme || opp.caption || "No caption"} views={opp.views} likes={opp.likes} comments={opp.comments}
               matchLabel={matchCountLabel(opp.matches.length, !!opp.matched_at)} hasMatches={opp.matches.length > 0}
               onOpen={onOpen}
               status={
@@ -112,7 +113,7 @@ function OpportunityTile({ opp, onOpen }: { opp: IgTrendOpportunity; onOpen: () 
 function OtherPostTile({ post, onOpen }: { post: IgTrendPost; onOpen: () => void }) {
   return (
     <PostTile testId={post.post_id} thumbnailUrl={post.thumbnail_url} username={post.account_username} postedAt={post.posted_at}
-              summary={post.theme || post.caption || "No caption"} likes={post.likes} comments={post.comments}
+              summary={post.theme || post.caption || "No caption"} views={post.views} likes={post.likes} comments={post.comments}
               matchLabel={matchCountLabel(0, true)} hasMatches={false} onOpen={onOpen}
               status={<Badge variant="outline" className="text-[11px] text-muted-foreground">{unmatchedReasonLabel(post.unmatched_reason)}</Badge>} />
   );
@@ -148,7 +149,7 @@ function OtherPostDetail({ post }: { post: IgTrendPost }) {
           <p className="text-sm leading-relaxed line-clamp-6 whitespace-pre-line">{post.caption || "No caption"}</p>
         </div>
         <div className="flex flex-wrap gap-2 items-center">
-          <span className="text-xs text-muted-foreground">{compact(post.likes)} likes · {compact(post.comments)} comments</span>
+          <span className="text-xs text-muted-foreground">{compact(post.views)} views · {compact(post.likes)} likes · {compact(post.comments)} comments</span>
           {post.permalink && (
             <a href={post.permalink} target="_blank" rel="noreferrer" className="text-xs inline-flex items-center gap-1 text-primary hover:underline">
               Open post <ExternalLink className="h-3 w-3" />
@@ -223,7 +224,7 @@ function OpportunityDetail({ opp, canEdit }: { opp: IgTrendOpportunity; canEdit:
           </div>
 
           <div className="flex flex-wrap gap-2 items-center">
-            <Badge variant="outline" className={`gap-1 ${style.cls}`} title="Measured from repeated engagement snapshots of this post">
+            <Badge variant="outline" className={`gap-1 ${style.cls}`} title="Measured from repeated view-count snapshots of this post">
               <StateIcon className="h-3.5 w-3.5" /> {momentumLabel(opp)}
             </Badge>
             {opp.relevance != null && (
@@ -232,7 +233,7 @@ function OpportunityDetail({ opp, canEdit }: { opp: IgTrendOpportunity; canEdit:
               </Badge>
             )}
             <span className="text-xs text-muted-foreground">
-              {compact(opp.likes)} likes · {compact(opp.comments)} comments
+              {compact(opp.views)} views · {compact(opp.likes)} likes · {compact(opp.comments)} comments
             </span>
             {opp.permalink && (
               <a href={opp.permalink} target="_blank" rel="noreferrer" className="text-xs inline-flex items-center gap-1 text-primary hover:underline">
@@ -498,13 +499,13 @@ export default function TrendsPage() {
       ) : !totalPosts ? (
         <div className="rounded-2xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
           {status === "active"
-            ? "No relevant Instagram posts from the past week yet. Opportunities appear after accounts are verified and their posts are measured."
+            ? `No viral videos yet. Only Instagram videos with ${compact(data?.min_views)}+ views are shown; they appear after tracked accounts are polled.`
             : "Nothing here."}
         </div>
       ) : (
         <>
           <p className="text-xs text-muted-foreground">
-            {totalPosts} posts · {data?.opportunities.length ?? 0} with matching episodes · click a post to see details
+            {totalPosts} viral videos ({compact(data?.min_views)}+ views) · {data?.opportunities.length ?? 0} with matching episodes · click a video to see details
           </p>
           <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {(data?.opportunities ?? []).map((o) => <OpportunityTile key={o.id} opp={o} onOpen={() => setOpenId(o.id)} />)}

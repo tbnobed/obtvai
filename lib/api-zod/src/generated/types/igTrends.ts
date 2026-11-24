@@ -14,6 +14,7 @@ export interface IgTrends {
   instagram_configured: boolean;
   discovery_configured: boolean;
   llm_configured: boolean;
+  min_views: number;
   accounts: IgTrendAccountCounts;
   last_run?: IgTrendRun | null;
   opportunities: IgTrendOpportunity[];

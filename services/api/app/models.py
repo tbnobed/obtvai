@@ -612,6 +612,7 @@ class IgTrendPost(Base):
     posted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     likes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     comments: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    views: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     last_fetched_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     relevance: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -631,6 +632,7 @@ class IgTrendPostSnapshot(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     likes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     comments: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    views: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
 class TrendOpportunity(Base):

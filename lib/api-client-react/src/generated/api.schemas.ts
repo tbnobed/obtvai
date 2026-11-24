@@ -2172,6 +2172,8 @@ export interface IgTrendOpportunity {
   /** @nullable */
   comments?: number | null;
   /** @nullable */
+  views?: number | null;
+  /** @nullable */
   relevance?: number | null;
   /** @nullable */
   relevance_reason?: string | null;
@@ -2244,6 +2246,8 @@ export interface IgTrendPost {
   /** @nullable */
   comments?: number | null;
   /** @nullable */
+  views?: number | null;
+  /** @nullable */
   relevance?: number | null;
   /** @nullable */
   relevance_reason?: string | null;
@@ -2286,6 +2290,7 @@ export interface IgTrends {
   instagram_configured: boolean;
   discovery_configured: boolean;
   llm_configured: boolean;
+  min_views: number;
   accounts: IgTrendAccountCounts;
   last_run?: IgTrendRun | null;
   opportunities: IgTrendOpportunity[];

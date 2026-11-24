@@ -13,8 +13,8 @@ One run (every 2 h on beat, or POST /trends/instagram/refresh):
 4. Poll tracked accounts and snapshot every recent post's engagement, so
    momentum is measured between observations rather than inferred from
    lifetime totals.
-5. Score every stored post caption of tracked accounts (newest first) for
-   relevance and a short theme.
+5. Score viral videos (VIRAL_MIN_VIEWS+ views) of tracked accounts, newest
+   first, for relevance and a short theme. Nothing below the bar is shown.
 6. Relevant posts become opportunities (posts older than the snapshot
    window are labelled "older" — no momentum), matched against finished
    library episodes through the local transcript index (bge-m3 + Qdrant).
@@ -55,6 +55,8 @@ POST_SCORE_BATCH = 8
 POSTS_SCORED_PER_RUN = 240
 MATCHES_PER_RUN = 150
 MATCH_REFRESH_HOURS = 24
+# Only viral videos are scored, matched and shown (user rule, 2026-11-24).
+VIRAL_MIN_VIEWS = 250_000
 MATCH_MIN_SCORE = 0.5
 MATCH_EPISODES = 3
 QDRANT_CANDIDATES = 300
@@ -186,7 +188,7 @@ def _graph_discovery(client, username: str) -> dict | None:
         "{id,username,name,biography,profile_picture_url,followers_count,media_count,"
         f"media.limit({POSTS_PER_ACCOUNT})"
         "{id,caption,permalink,media_type,media_product_type,media_url,thumbnail_url,"
-        "timestamp,like_count,comments_count}}"
+        "timestamp,like_count,comments_count,view_count}}"
     )
     r = client.get(f"{GRAPH}/{META_IG_USER_ID}",
                    params={"fields": fields, "access_token": META_ACCESS_TOKEN})
@@ -227,12 +229,13 @@ def _store_posts(db, account_id: str, bd: dict, now: datetime) -> list[dict]:
     for m in media:
         posted = _parse_ts(m.get("timestamp"))
         likes, comments = m.get("like_count"), m.get("comments_count")
+        views = m.get("view_count")
         db.execute(text("""
             INSERT INTO ig_trend_posts
                 (id, account_id, permalink, caption, media_type, media_product_type,
-                 thumbnail_url, posted_at, likes, comments, first_seen_at, last_fetched_at)
+                 thumbnail_url, posted_at, likes, comments, views, first_seen_at, last_fetched_at)
             VALUES (:id, :aid, :link, :cap, :mt, :mpt, :thumb, :posted, :likes,
-                    :comments, :now, :now)
+                    :comments, :views, :now, :now)
             ON CONFLICT (id) DO UPDATE SET
                 permalink = EXCLUDED.permalink,
                 caption = EXCLUDED.caption,
@@ -241,6 +244,7 @@ def _store_posts(db, account_id: str, bd: dict, now: datetime) -> list[dict]:
                 thumbnail_url = EXCLUDED.thumbnail_url,
                 likes = EXCLUDED.likes,
                 comments = EXCLUDED.comments,
+                views = EXCLUDED.views,
                 last_fetched_at = EXCLUDED.last_fetched_at,
                 scored_at = CASE WHEN ig_trend_posts.caption IS DISTINCT FROM EXCLUDED.caption
                                  THEN NULL ELSE ig_trend_posts.scored_at END
@@ -248,13 +252,14 @@ def _store_posts(db, account_id: str, bd: dict, now: datetime) -> list[dict]:
                "cap": m.get("caption"), "mt": m.get("media_type"),
                "mpt": m.get("media_product_type"),
                "thumb": m.get("thumbnail_url") or m.get("media_url"),
-               "posted": posted, "likes": likes, "comments": comments, "now": now})
-        if posted and posted >= cutoff and (likes is not None or comments is not None):
+               "posted": posted, "likes": likes, "comments": comments,
+               "views": views, "now": now})
+        if posted and posted >= cutoff and (likes is not None or comments is not None or views is not None):
             db.execute(text("""
-                INSERT INTO ig_trend_post_snapshots (id, post_id, fetched_at, likes, comments)
-                VALUES (:id, :pid, :now, :likes, :comments)
+                INSERT INTO ig_trend_post_snapshots (id, post_id, fetched_at, likes, comments, views)
+                VALUES (:id, :pid, :now, :likes, :comments, :views)
             """), {"id": str(uuid.uuid4()), "pid": str(m["id"]), "now": now,
-                   "likes": likes, "comments": comments})
+                   "likes": likes, "comments": comments, "views": views})
     return media
 
 
@@ -424,9 +429,10 @@ def _score_recent_posts(db, job_id, now) -> int:
         FROM ig_trend_posts p JOIN ig_trend_accounts a ON a.id = p.account_id
         WHERE a.status = 'tracked' AND p.scored_at IS NULL
           AND COALESCE(btrim(p.caption), '') <> ''
+          AND p.media_type = 'VIDEO' AND p.views >= :min_views
         ORDER BY p.posted_at DESC NULLS LAST
         LIMIT :lim
-    """), {"lim": POSTS_SCORED_PER_RUN}).fetchall()
+    """), {"lim": POSTS_SCORED_PER_RUN, "min_views": VIRAL_MIN_VIEWS}).fetchall()
     posts = [{"id": r[0], "caption": r[1], "username": r[2]} for r in rows]
     scored = 0
     for i in range(0, len(posts), POST_SCORE_BATCH):
@@ -450,7 +456,8 @@ def _update_opportunities(db, now) -> dict:
         SELECT p.id, p.account_id, p.posted_at FROM ig_trend_posts p
         JOIN ig_trend_accounts a ON a.id = p.account_id
         WHERE a.status = 'tracked' AND p.relevance >= :thr
-    """), {"thr": POST_RELEVANT_THRESHOLD}).fetchall()
+          AND p.media_type = 'VIDEO' AND p.views >= :min_views
+    """), {"thr": POST_RELEVANT_THRESHOLD, "min_views": VIRAL_MIN_VIEWS}).fetchall()
     baselines: dict[str, float | None] = {}
     counts = {"rising": 0, "steady": 0, "cooling": 0, "measuring": 0, "older": 0}
     for post_id, account_id, posted_at in posts:
@@ -469,18 +476,20 @@ def _update_opportunities(db, now) -> dict:
             """), {"id": str(uuid.uuid4()), "pid": post_id, "now": now})
             continue
         if account_id not in baselines:
+            # Momentum is measured in views (the viral signal); posts and
+            # snapshots without a view count are left out, never mixed in.
             hist = db.execute(text("""
-                SELECT posted_at, COALESCE(likes,0) + COALESCE(comments,0)
-                FROM ig_trend_posts WHERE account_id = :aid
-                  AND (likes IS NOT NULL OR comments IS NOT NULL)
+                SELECT posted_at, views FROM ig_trend_posts
+                WHERE account_id = :aid AND media_type = 'VIDEO' AND views IS NOT NULL
             """), {"aid": account_id}).fetchall()
             baselines[account_id] = logic.account_baseline([(r[0], r[1]) for r in hist], now)
         snaps = db.execute(text("""
-            SELECT fetched_at, COALESCE(likes,0) + COALESCE(comments,0)
-            FROM ig_trend_post_snapshots WHERE post_id = :pid
+            SELECT fetched_at, views
+            FROM ig_trend_post_snapshots WHERE post_id = :pid AND views IS NOT NULL
               AND fetched_at >= :since ORDER BY fetched_at
         """), {"pid": post_id, "since": now - timedelta(hours=72)}).fetchall()
-        m = logic.measure_momentum([(r[0], r[1]) for r in snaps], baselines[account_id])
+        m = logic.measure_momentum([(r[0], r[1]) for r in snaps], baselines[account_id],
+                                   min_velocity=logic.MIN_RISING_VIEW_VELOCITY)
         counts[m["state"]] += 1
         db.execute(text("""
             INSERT INTO trend_opportunities
@@ -523,11 +532,13 @@ def _match_opportunities(db, job_id, now) -> int:
         SELECT o.id, p.theme, p.caption
         FROM trend_opportunities o JOIN ig_trend_posts p ON p.id = o.post_id
         WHERE o.status IN ('new', 'saved') AND p.theme IS NOT NULL
+          AND (o.status = 'saved' OR (p.media_type = 'VIDEO' AND p.views >= :min_views))
           AND (o.matched_at IS NULL OR o.matched_theme IS DISTINCT FROM p.theme
                OR o.matched_at < :stale)
         ORDER BY o.matched_at NULLS FIRST
         LIMIT :lim
-    """), {"stale": now - timedelta(hours=MATCH_REFRESH_HOURS), "lim": MATCHES_PER_RUN}).fetchall()
+    """), {"stale": now - timedelta(hours=MATCH_REFRESH_HOURS), "lim": MATCHES_PER_RUN,
+           "min_views": VIRAL_MIN_VIEWS}).fetchall()
     if not rows:
         return 0
     from tasks.qdrant_util import get_qdrant, qdrant_retry
