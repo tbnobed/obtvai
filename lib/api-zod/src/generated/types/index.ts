@@ -152,6 +152,8 @@ export * from './igTrendOpportunityMomentumState';
 export * from './igTrendOpportunityStatus';
 export * from './igTrendOpportunityUpdate';
 export * from './igTrendOpportunityUpdateStatus';
+export * from './igTrendPost';
+export * from './igTrendPostUnmatchedReason';
 export * from './igTrendRun';
 export * from './igTrends';
 export * from './igTrendStudioInput';

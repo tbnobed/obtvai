@@ -1126,6 +1126,27 @@ class IgTrendOpportunityOut(BaseModel):
     updated_at: Optional[datetime] = None
 
 
+class IgTrendPostOut(BaseModel):
+    """A tracked account's post that has no episode matches (not an opportunity)."""
+    post_id: str
+    unmatched_reason: Literal["older", "pending", "off_topic"]
+    snapshot_count: int = 0
+    permalink: Optional[str] = None
+    caption: Optional[str] = None
+    media_product_type: Optional[str] = None
+    thumbnail_url: Optional[str] = None
+    posted_at: Optional[datetime] = None
+    likes: Optional[int] = None
+    comments: Optional[int] = None
+    relevance: Optional[float] = None
+    relevance_reason: Optional[str] = None
+    theme: Optional[str] = None
+    account_username: str
+    account_name: Optional[str] = None
+    account_followers: Optional[int] = None
+    account_picture_url: Optional[str] = None
+
+
 class IgTrendRunOut(BaseModel):
     id: str
     status: str
@@ -1152,6 +1173,7 @@ class IgTrendsOut(BaseModel):
     accounts: IgTrendAccountCounts
     last_run: Optional[IgTrendRunOut] = None
     opportunities: List[IgTrendOpportunityOut] = []
+    other_posts: List[IgTrendPostOut] = []
 
 
 class IgTrendAccountIn(BaseModel):

@@ -9,7 +9,7 @@ goes to Studio, and Studio works only with OBTV's own episodes.
 import os
 import re
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -24,7 +24,7 @@ from ..models import (
 )
 from ..schemas import (
     IgTrendAccountCounts, IgTrendAccountIn, IgTrendAccountOut, IgTrendAccountUpdate,
-    IgTrendMatchOut, IgTrendOpportunityOut, IgTrendOpportunityUpdate, IgTrendRunOut,
+    IgTrendMatchOut, IgTrendOpportunityOut, IgTrendPostOut, IgTrendOpportunityUpdate, IgTrendRunOut,
     IgTrendStudioIn, IgTrendStudioOut, IgTrendsOut, ProcessingJobOut,
 )
 
@@ -39,6 +39,9 @@ _STATUS_SETS = {
     "dismissed": ("dismissed",),
 }
 _STATE_ORDER = {"rising": 0, "steady": 1, "measuring": 2, "cooling": 3}
+# Mirror the worker: only posts this recent are scored and matched.
+_RECENT_DAYS = 7
+_OTHER_POSTS_LIMIT = 400
 
 
 def _username(value: str) -> str:
@@ -103,6 +106,44 @@ async def _serialize(db: AsyncSession, rows, aired_only: bool) -> list[IgTrendOp
     return out
 
 
+async def _other_posts(db: AsyncSession) -> list[IgTrendPostOut]:
+    """Tracked accounts' posts without an opportunity, i.e. zero episode matches."""
+    has_opp = select(TrendOpportunity.post_id).where(TrendOpportunity.post_id == IgTrendPost.id).exists()
+    rows = (await db.execute(
+        select(IgTrendPost, IgTrendAccount)
+        .join(IgTrendAccount, IgTrendAccount.id == IgTrendPost.account_id)
+        .where(IgTrendAccount.status == "tracked", ~has_opp)
+        .order_by(IgTrendPost.posted_at.desc().nulls_last())
+        .limit(_OTHER_POSTS_LIMIT)
+    )).all()
+    if not rows:
+        return []
+    snap_counts = dict((await db.execute(text("""
+        SELECT post_id, COUNT(*) FROM ig_trend_post_snapshots
+        WHERE post_id = ANY(:ids) GROUP BY post_id
+    """), {"ids": [p.id for p, _ in rows]})).all())
+    cutoff = datetime.utcnow() - timedelta(days=_RECENT_DAYS)
+    out = []
+    for post, account in rows:
+        if post.posted_at is None or post.posted_at < cutoff:
+            reason = "older"
+        elif post.relevance is None:
+            reason = "pending"
+        else:
+            reason = "off_topic"
+        out.append(IgTrendPostOut(
+            post_id=post.id, unmatched_reason=reason,
+            snapshot_count=int(snap_counts.get(post.id, 0)),
+            permalink=post.permalink, caption=post.caption,
+            media_product_type=post.media_product_type, thumbnail_url=post.thumbnail_url,
+            posted_at=post.posted_at, likes=post.likes, comments=post.comments,
+            relevance=post.relevance, relevance_reason=post.relevance_reason, theme=post.theme,
+            account_username=account.username, account_name=account.name,
+            account_followers=account.followers, account_picture_url=account.profile_picture_url,
+        ))
+    return out
+
+
 def _opp_query():
     return (
         select(TrendOpportunity, IgTrendPost, IgTrendAccount)
@@ -155,6 +196,7 @@ async def get_instagram_trends(
             logs=[str(x) for x in (job.logs or [])][-12:],
         ) if job else None,
         opportunities=opportunities,
+        other_posts=await _other_posts(db) if status == "active" else [],
     )
 
 

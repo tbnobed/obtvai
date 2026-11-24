@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -13,6 +13,7 @@ import {
   useSendInstagramTrendToStudio,
   type IgTrendOpportunity,
   type IgTrendAccount,
+  type IgTrendPost,
   type GetInstagramTrendsStatus,
 } from "@workspace/api-client-react";
 import {
@@ -30,7 +31,7 @@ import { useCanEdit } from "@/lib/auth";
 import { apiError } from "@/lib/account-links";
 import { formatTimecode, momentHref } from "@/lib/ai-citations";
 import {
-  momentumLabel, relativeTime, compact, broadcastText, matchCountLabel, STATUS_TABS,
+  momentumLabel, relativeTime, compact, broadcastText, matchCountLabel, unmatchedReasonLabel, unmatchedReasonDetail, STATUS_TABS,
 } from "@/lib/ig-trends";
 
 const STATE_STYLE: Record<string, { icon: typeof TrendingUp; cls: string }> = {
@@ -45,40 +46,123 @@ function useInvalidate() {
   return () => qc.invalidateQueries({ queryKey: ["/api/trends/instagram"] });
 }
 
-function PostTile({ opp, onOpen }: { opp: IgTrendOpportunity; onOpen: () => void }) {
-  const style = STATE_STYLE[opp.momentum_state] ?? STATE_STYLE.steady;
-  const StateIcon = style.icon;
-  const count = opp.matches.length;
+type TileProps = {
+  testId: string;
+  thumbnailUrl?: string | null;
+  username: string;
+  postedAt?: string | null;
+  summary: string;
+  matchLabel: string;
+  hasMatches: boolean;
+  status: ReactNode;
+  likes?: number | null;
+  comments?: number | null;
+  onOpen: () => void;
+};
+
+function PostTile(p: TileProps) {
   return (
-    <button type="button" onClick={onOpen} data-testid={`post-tile-${opp.id}`}
+    <button type="button" onClick={p.onOpen} data-testid={`post-tile-${p.testId}`}
             className="group text-left border border-border rounded-2xl bg-card shadow-sm overflow-hidden flex flex-col hover:border-primary/60 hover:shadow-md transition focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <div className="relative aspect-square bg-muted">
-        {opp.thumbnail_url ? (
-          <img src={opp.thumbnail_url} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover"
+        {!p.thumbnailUrl && (
+          <div className="absolute inset-0 flex items-center justify-center"><Instagram className="h-8 w-8 text-muted-foreground" /></div>
+        )}
+        {p.thumbnailUrl && (
+          <img src={p.thumbnailUrl} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover"
                onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
-        ) : null}
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          {!opp.thumbnail_url && <Instagram className="h-8 w-8 text-muted-foreground" />}
-        </div>
-        <span className={`absolute top-2 left-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium shadow-sm backdrop-blur ${count ? "bg-primary text-primary-foreground" : "bg-background/90 text-muted-foreground"}`}
-              data-testid={`match-count-${opp.id}`}>
-          <Film className="h-3 w-3" /> {matchCountLabel(count, !!opp.matched_at)}
+        )}
+        <span className={`absolute top-2 left-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium shadow-sm backdrop-blur ${p.hasMatches ? "bg-primary text-primary-foreground" : "bg-background/90 text-muted-foreground"}`}
+              data-testid={`match-count-${p.testId}`}>
+          <Film className="h-3 w-3" /> {p.matchLabel}
         </span>
       </div>
       <div className="p-3 space-y-2 flex-1 flex flex-col">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="font-semibold text-sm truncate">@{opp.account_username}</span>
-          <span className="ml-auto text-xs text-muted-foreground shrink-0">{relativeTime(opp.posted_at)}</span>
+          <span className="font-semibold text-sm truncate">@{p.username}</span>
+          <span className="ml-auto text-xs text-muted-foreground shrink-0">{relativeTime(p.postedAt)}</span>
         </div>
-        <p className="text-xs leading-relaxed line-clamp-2 text-muted-foreground">{opp.theme || opp.caption || "No caption"}</p>
+        <p className="text-xs leading-relaxed line-clamp-2 text-muted-foreground">{p.summary}</p>
         <div className="mt-auto flex items-center gap-2 flex-wrap">
-          <Badge variant="outline" className={`gap-1 text-[11px] ${style.cls}`}>
-            <StateIcon className="h-3 w-3" /> {opp.momentum_state === "measuring" ? "Measuring" : momentumLabel(opp)}
-          </Badge>
-          <span className="text-[11px] text-muted-foreground">{compact(opp.likes)} likes · {compact(opp.comments)} comments</span>
+          {p.status}
+          <span className="text-[11px] text-muted-foreground">{compact(p.likes)} likes · {compact(p.comments)} comments</span>
         </div>
       </div>
     </button>
+  );
+}
+
+function OpportunityTile({ opp, onOpen }: { opp: IgTrendOpportunity; onOpen: () => void }) {
+  const style = STATE_STYLE[opp.momentum_state] ?? STATE_STYLE.steady;
+  const StateIcon = style.icon;
+  return (
+    <PostTile testId={opp.id} thumbnailUrl={opp.thumbnail_url} username={opp.account_username} postedAt={opp.posted_at}
+              summary={opp.theme || opp.caption || "No caption"} likes={opp.likes} comments={opp.comments}
+              matchLabel={matchCountLabel(opp.matches.length, !!opp.matched_at)} hasMatches={opp.matches.length > 0}
+              onOpen={onOpen}
+              status={
+                <Badge variant="outline" className={`gap-1 text-[11px] ${style.cls}`}>
+                  <StateIcon className="h-3 w-3" /> {opp.momentum_state === "measuring" ? "Measuring" : momentumLabel(opp)}
+                </Badge>
+              } />
+  );
+}
+
+function OtherPostTile({ post, onOpen }: { post: IgTrendPost; onOpen: () => void }) {
+  return (
+    <PostTile testId={post.post_id} thumbnailUrl={post.thumbnail_url} username={post.account_username} postedAt={post.posted_at}
+              summary={post.theme || post.caption || "No caption"} likes={post.likes} comments={post.comments}
+              matchLabel={matchCountLabel(0, true)} hasMatches={false} onOpen={onOpen}
+              status={<Badge variant="outline" className="text-[11px] text-muted-foreground">{unmatchedReasonLabel(post.unmatched_reason)}</Badge>} />
+  );
+}
+
+function OtherPostDetail({ post }: { post: IgTrendPost }) {
+  return (
+    <article className="grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]" data-testid={`other-post-${post.post_id}`}>
+      <div className="p-5 border-b lg:border-b-0 lg:border-r border-border space-y-3">
+        <div className="flex items-center gap-3 min-w-0">
+          {post.account_picture_url ? (
+            <img src={post.account_picture_url} alt="" className="h-9 w-9 rounded-full object-cover border border-border"
+                 onError={(e) => { (e.target as HTMLImageElement).style.visibility = "hidden"; }} />
+          ) : (
+            <div className="h-9 w-9 rounded-full bg-muted flex items-center justify-center"><Instagram className="h-4 w-4" /></div>
+          )}
+          <div className="min-w-0">
+            <a href={`https://www.instagram.com/${post.account_username}/`} target="_blank" rel="noreferrer"
+               className="font-semibold text-sm hover:underline truncate block">@{post.account_username}</a>
+            <p className="text-xs text-muted-foreground truncate">
+              {post.account_name ?? ""}{post.account_followers != null ? ` · ${compact(post.account_followers)} followers` : ""}
+            </p>
+          </div>
+          <span className="ml-auto text-xs text-muted-foreground shrink-0">{relativeTime(post.posted_at)}</span>
+        </div>
+        <div className="flex gap-3">
+          {post.thumbnail_url && (
+            <a href={post.permalink ?? undefined} target="_blank" rel="noreferrer" className="shrink-0">
+              <img src={post.thumbnail_url} alt="" loading="lazy" className="h-40 w-32 object-cover rounded-lg border border-border bg-muted"
+                   onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+            </a>
+          )}
+          <p className="text-sm leading-relaxed line-clamp-6 whitespace-pre-line">{post.caption || "No caption"}</p>
+        </div>
+        <div className="flex flex-wrap gap-2 items-center">
+          <span className="text-xs text-muted-foreground">{compact(post.likes)} likes · {compact(post.comments)} comments</span>
+          {post.permalink && (
+            <a href={post.permalink} target="_blank" rel="noreferrer" className="text-xs inline-flex items-center gap-1 text-primary hover:underline">
+              Open post <ExternalLink className="h-3 w-3" />
+            </a>
+          )}
+        </div>
+      </div>
+      <div className="p-5 space-y-3">
+        <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground flex items-center gap-2">
+          <Film className="h-3.5 w-3.5" /> Matching finished episodes
+        </h3>
+        <p className="text-sm text-muted-foreground">{unmatchedReasonDetail(post.unmatched_reason, post.relevance)}</p>
+        {post.relevance_reason && <p className="text-xs text-muted-foreground"><span className="font-semibold">AI judgement:</span> {post.relevance_reason}</p>}
+      </div>
+    </article>
   );
 }
 
@@ -319,6 +403,7 @@ export default function TrendsPage() {
   const [status, setStatus] = useState<GetInstagramTrendsStatus>("active");
   const [airedOnly, setAiredOnly] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [openPostId, setOpenPostId] = useState<string | null>(null);
   const params = { status, aired_only: airedOnly, limit: 200 };
   const { data, isLoading, error } = useGetInstagramTrends(params, {
     query: {
@@ -330,6 +415,9 @@ export default function TrendsPage() {
   const run = data?.last_run;
   const running = run && ["pending", "running"].includes(run.status);
   const openOpp = data?.opportunities.find((o) => o.id === openId) ?? null;
+  const otherPosts = data?.other_posts ?? [];
+  const openPost = otherPosts.find((p) => p.post_id === openPostId) ?? null;
+  const totalPosts = (data?.opportunities.length ?? 0) + otherPosts.length;
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto">
@@ -406,7 +494,7 @@ export default function TrendsPage() {
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : error ? (
         <p className="text-sm text-destructive">Could not load trends: {apiError(error)}</p>
-      ) : !data?.opportunities.length ? (
+      ) : !totalPosts ? (
         <div className="rounded-2xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
           {status === "active"
             ? "No relevant Instagram posts from the past week yet. Opportunities appear after accounts are verified and their posts are measured."
@@ -415,10 +503,11 @@ export default function TrendsPage() {
       ) : (
         <>
           <p className="text-xs text-muted-foreground">
-            {data.opportunities.length} posts · click a post to see its matching episodes
+            {totalPosts} posts · {data?.opportunities.length ?? 0} with matching episodes · click a post to see details
           </p>
           <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-            {data.opportunities.map((o) => <PostTile key={o.id} opp={o} onOpen={() => setOpenId(o.id)} />)}
+            {(data?.opportunities ?? []).map((o) => <OpportunityTile key={o.id} opp={o} onOpen={() => setOpenId(o.id)} />)}
+            {otherPosts.map((p) => <OtherPostTile key={p.post_id} post={p} onOpen={() => setOpenPostId(p.post_id)} />)}
           </div>
         </>
       )}
@@ -432,6 +521,17 @@ export default function TrendsPage() {
             <DialogTitle className="sr-only">Instagram post by @{openOpp.account_username}</DialogTitle>
             <DialogDescription className="sr-only">Post details and matching finished episodes</DialogDescription>
             <OpportunityDetail opp={openOpp} canEdit={canEdit} />
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+    <Dialog open={!!openPost} onOpenChange={(o) => { if (!o) setOpenPostId(null); }}>
+      <DialogContent className="max-w-5xl w-[calc(100vw-2rem)] max-h-[90vh] overflow-y-auto p-0">
+        {openPost && (
+          <>
+            <DialogTitle className="sr-only">Instagram post by @{openPost.account_username}</DialogTitle>
+            <DialogDescription className="sr-only">Post details; no matching finished episodes</DialogDescription>
+            <OtherPostDetail post={openPost} />
           </>
         )}
       </DialogContent>

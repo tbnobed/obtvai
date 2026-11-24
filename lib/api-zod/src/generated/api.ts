@@ -3435,7 +3435,26 @@ export const GetInstagramTrendsResponse = zod.object({
   "matched_at": zod.coerce.date().nullish(),
   "project_id": zod.string().nullish(),
   "updated_at": zod.coerce.date().nullish()
-}))
+})),
+  "other_posts": zod.array(zod.object({
+  "post_id": zod.string(),
+  "unmatched_reason": zod.enum(['older', 'pending', 'off_topic']),
+  "snapshot_count": zod.int(),
+  "permalink": zod.string().nullish(),
+  "caption": zod.string().nullish(),
+  "media_product_type": zod.string().nullish(),
+  "thumbnail_url": zod.string().nullish(),
+  "posted_at": zod.coerce.date().nullish(),
+  "likes": zod.int().nullish(),
+  "comments": zod.int().nullish(),
+  "relevance": zod.number().nullish(),
+  "relevance_reason": zod.string().nullish(),
+  "theme": zod.string().nullish(),
+  "account_username": zod.string(),
+  "account_name": zod.string().nullish(),
+  "account_followers": zod.int().nullish(),
+  "account_picture_url": zod.string().nullish()
+})).optional()
 })
 
 

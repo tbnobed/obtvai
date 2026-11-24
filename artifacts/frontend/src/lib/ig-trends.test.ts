@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { momentumLabel, relativeTime, broadcastText, matchCountLabel } from "./ig-trends.ts";
+import { momentumLabel, relativeTime, broadcastText, matchCountLabel, unmatchedReasonLabel, unmatchedReasonDetail } from "./ig-trends.ts";
 
 test("momentum wording requires measurement", () => {
   assert.equal(momentumLabel({ momentum_state: "measuring", snapshot_count: 1 }), "Measuring · 1 observation so far");
@@ -25,4 +25,11 @@ test("match count label never reveals episodes, only the count", () => {
   assert.equal(matchCountLabel(1, true), "1 matching episode");
   assert.equal(matchCountLabel(0, true), "No matching episodes");
   assert.equal(matchCountLabel(0, false), "Matching pending");
+});
+
+test("unmatched posts explain why they have no episodes", () => {
+  assert.equal(unmatchedReasonLabel("older"), "Older than 7 days");
+  assert.equal(unmatchedReasonLabel("pending"), "Scoring pending");
+  assert.equal(unmatchedReasonLabel("off_topic"), "Off-topic");
+  assert.match(unmatchedReasonDetail("off_topic", 42.4), /fit 42\/100/);
 });

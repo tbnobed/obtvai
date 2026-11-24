@@ -7,6 +7,7 @@
  */
 import type { IgTrendAccountCounts } from './igTrendAccountCounts';
 import type { IgTrendOpportunity } from './igTrendOpportunity';
+import type { IgTrendPost } from './igTrendPost';
 import type { IgTrendRun } from './igTrendRun';
 
 export interface IgTrends {
@@ -16,4 +17,5 @@ export interface IgTrends {
   accounts: IgTrendAccountCounts;
   last_run?: IgTrendRun | null;
   opportunities: IgTrendOpportunity[];
+  other_posts?: IgTrendPost[];
 }

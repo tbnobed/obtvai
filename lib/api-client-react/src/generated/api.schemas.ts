@@ -2215,6 +2215,48 @@ export interface IgTrendStudioResult {
   opportunity: IgTrendOpportunity;
 }
 
+export type IgTrendPostUnmatchedReason = typeof IgTrendPostUnmatchedReason[keyof typeof IgTrendPostUnmatchedReason];
+
+
+export const IgTrendPostUnmatchedReason = {
+  older: 'older',
+  pending: 'pending',
+  off_topic: 'off_topic',
+} as const;
+
+export interface IgTrendPost {
+  post_id: string;
+  unmatched_reason: IgTrendPostUnmatchedReason;
+  snapshot_count: number;
+  /** @nullable */
+  permalink?: string | null;
+  /** @nullable */
+  caption?: string | null;
+  /** @nullable */
+  media_product_type?: string | null;
+  /** @nullable */
+  thumbnail_url?: string | null;
+  /** @nullable */
+  posted_at?: string | null;
+  /** @nullable */
+  likes?: number | null;
+  /** @nullable */
+  comments?: number | null;
+  /** @nullable */
+  relevance?: number | null;
+  /** @nullable */
+  relevance_reason?: string | null;
+  /** @nullable */
+  theme?: string | null;
+  account_username: string;
+  /** @nullable */
+  account_name?: string | null;
+  /** @nullable */
+  account_followers?: number | null;
+  /** @nullable */
+  account_picture_url?: string | null;
+}
+
 export interface IgTrendRun {
   id: string;
   status: string;
@@ -2246,6 +2288,7 @@ export interface IgTrends {
   accounts: IgTrendAccountCounts;
   last_run?: IgTrendRun | null;
   opportunities: IgTrendOpportunity[];
+  other_posts?: IgTrendPost[];
 }
 
 /**

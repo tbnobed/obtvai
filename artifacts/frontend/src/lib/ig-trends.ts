@@ -60,3 +60,18 @@ export function matchCountLabel(count: number, matched: boolean): string {
   if (count === 0) return "No matching episodes";
   return `${count} matching episode${count === 1 ? "" : "s"}`;
 }
+
+/** Why a tracked account's post has no episode matches. */
+export function unmatchedReasonLabel(reason: string): string {
+  if (reason === "older") return "Older than 7 days";
+  if (reason === "pending") return "Scoring pending";
+  return "Off-topic";
+}
+
+export function unmatchedReasonDetail(reason: string, relevance?: number | null): string {
+  if (reason === "older")
+    return "Not matched: only posts from the past 7 days are scored and matched against the library.";
+  if (reason === "pending")
+    return "Not matched yet: this post will be scored for relevance on the next run, then matched if it fits.";
+  return `Not matched: judged off-topic for Christian values and entertainment${relevance != null ? ` (fit ${Math.round(relevance)}/100)` : ""}.`;
+}

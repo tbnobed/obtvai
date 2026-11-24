@@ -7675,6 +7675,30 @@ components:
         opportunity:
           $ref: "#/components/schemas/IgTrendOpportunity"
 
+    IgTrendPost:
+      type: object
+      required: [post_id, unmatched_reason, snapshot_count, account_username]
+      properties:
+        post_id: { type: string }
+        unmatched_reason:
+          type: string
+          enum: [older, pending, off_topic]
+        snapshot_count: { type: integer }
+        permalink: { type: ["string", "null"] }
+        caption: { type: ["string", "null"] }
+        media_product_type: { type: ["string", "null"] }
+        thumbnail_url: { type: ["string", "null"] }
+        posted_at: { type: ["string", "null"], format: date-time }
+        likes: { type: ["integer", "null"] }
+        comments: { type: ["integer", "null"] }
+        relevance: { type: ["number", "null"] }
+        relevance_reason: { type: ["string", "null"] }
+        theme: { type: ["string", "null"] }
+        account_username: { type: string }
+        account_name: { type: ["string", "null"] }
+        account_followers: { type: ["integer", "null"] }
+        account_picture_url: { type: ["string", "null"] }
+
     IgTrendRun:
       type: object
       required: [id, status, logs]
@@ -7717,6 +7741,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/IgTrendOpportunity"
+        other_posts:
+          type: array
+          items:
+            $ref: "#/components/schemas/IgTrendPost"
 
     # ── Ratings ───────────────────────────────────────────────────────────────
     RatingRecord:
