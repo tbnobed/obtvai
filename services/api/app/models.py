@@ -168,6 +168,7 @@ class Marker(Base):
 
 class Scene(Base):
     __tablename__ = "scenes"
+    __table_args__ = (Index("ix_scenes_media_time", "media_id", "start_time", "end_time"),)
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
     media_id: Mapped[str] = mapped_column(String, ForeignKey("media_assets.id"), nullable=False)

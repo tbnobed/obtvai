@@ -12,3 +12,9 @@ Search previews must represent the selected moment's scene when available, not a
 **Why:** Asset posters were misleadingly paired with timestamps far into the program. An unavailable preview does not prove unavailable source media.
 
 **How to apply:** Preserve literal-first lookup, scope filters, and truthful related-result labels in future search changes. Do not alter historical transcripts merely because they ranked badly; verify audio before any transcript repair.
+
+Verify scene-preview lookup latency with a realistic batch against production-scale scene data, not just small mocked tests.
+
+**Why:** The optional-preview timeout concealed repeated scene-table scans: a small request worked but a larger citation batch returned no previews. Increasing the timeout would slow the whole answer instead of fixing the lookup.
+
+**How to apply:** Inspect query plans and indexes when batch previews time out. Build missing indexes concurrently outside application startup, retain bounded image checks, and test returned image URLs through the serving endpoint.
