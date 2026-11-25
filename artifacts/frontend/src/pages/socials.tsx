@@ -61,6 +61,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useCanEdit } from "@/lib/auth";
 import { ChannelAnalysis } from "@/components/social-channel-analysis";
+import { percent, perWeek, rollup, signedCompact } from "@/lib/social-stats";
 
 const PLATFORM_META: Record<string, { label: string; icon: typeof Youtube; color: string }> = {
   youtube: { label: "YouTube", icon: Youtube, color: "text-red-500" },
@@ -91,6 +92,70 @@ function useCountUp(target: number, duration = 900): number {
     return () => cancelAnimationFrame(raf);
   }, [target, duration]);
   return value;
+}
+
+function Delta({ value, suffix }: { value: number | null | undefined; suffix: string }) {
+  if (value == null) return <span className="text-muted-foreground">— {suffix}</span>;
+  const cls = value > 0 ? "text-emerald-400" : value < 0 ? "text-red-400" : "text-muted-foreground";
+  return <span className={cls}>{signedCompact(value)} {suffix}</span>;
+}
+
+/** Compact metric for the channel row. */
+function RowStat({ value, label, sub, className }: { value: string; label: string; sub?: React.ReactNode; className?: string }) {
+  return (
+    <div className={`text-left md:text-right min-w-[5.5rem] ${className ?? ""}`}>
+      <div className="text-2xl font-bold tabular-nums tracking-tight">{value}</div>
+      <div className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mt-1 whitespace-nowrap">{label}</div>
+      {sub && <div className="text-[11px] font-semibold tabular-nums mt-0.5 whitespace-nowrap">{sub}</div>}
+    </div>
+  );
+}
+
+function StatCard({ label, value, hint }: { label: string; value: React.ReactNode; hint?: string }) {
+  return (
+    <div className="rounded-xl border border-border bg-card px-4 py-3 shadow-sm min-w-0">
+      <div className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground truncate">{label}</div>
+      <div className="text-xl font-bold tabular-nums tracking-tight mt-1 truncate">{value}</div>
+      {hint && <div className="text-[11px] text-muted-foreground mt-0.5 truncate">{hint}</div>}
+    </div>
+  );
+}
+
+function ChannelStatsGrid({ channel }: { channel: SocialChannelOverview }) {
+  const st = channel.stats;
+  const lastPost = st.last_post_at ? new Date(st.last_post_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "—";
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
+        <StatCard label="Followers · 7 days" value={<Delta value={st.followers_change_7d} suffix="" />} />
+        <StatCard label="Followers · 30 days" value={<Delta value={st.followers_change_30d} suffix="" />} />
+        <StatCard label="Posts · 30 days" value={st.posts_30d} hint={`${perWeek(st.posts_per_week)} per week · last ${lastPost}`} />
+        <StatCard label="Views · 30-day posts" value={fmt(st.views_30d)} hint={`avg ${fmt(st.avg_views_per_post)} per post`} />
+        <StatCard label="Avg likes / post" value={fmt(st.avg_likes_per_post)} hint={`${fmt(st.likes_30d)} total`} />
+        <StatCard label="Avg comments / post" value={fmt(st.avg_comments_per_post)} hint={`${fmt(st.comments_30d)} total`} />
+        <StatCard label="Engagement rate" value={percent(st.engagement_rate)} hint="likes + comments ÷ views" />
+        <StatCard label="Lifetime views" value={fmt(channel.latest?.total_views)} hint={channel.latest?.total_views == null ? "not reported by platform" : undefined} />
+        <StatCard label="Total posts" value={fmt(channel.latest?.posts_count)} />
+      </div>
+      {st.top_post && (
+        <a href={st.top_post.url ?? undefined} target="_blank" rel="noreferrer"
+           className="flex items-center gap-4 rounded-xl border border-border bg-card px-4 py-3 shadow-sm hover:border-primary/50 transition-colors min-w-0">
+          {st.top_post.thumbnail_url && (
+            <img src={st.top_post.thumbnail_url} alt="" loading="lazy" className="h-12 w-20 rounded-lg object-cover shrink-0 border border-border/50"
+                 onError={(e) => { (e.target as HTMLImageElement).style.visibility = "hidden"; }} />
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Top post · last 30 days</div>
+            <div className="font-semibold truncate">{st.top_post.title ?? "Untitled"}</div>
+          </div>
+          <div className="text-right shrink-0">
+            <div className="text-lg font-bold tabular-nums">{fmt(st.top_post.views)}</div>
+            <div className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">views</div>
+          </div>
+        </a>
+      )}
+    </div>
+  );
 }
 
 type PostSortKey = "views" | "likes" | "comments" | "published_at";
@@ -138,6 +203,7 @@ function ChannelDetail({ channel }: { channel: SocialChannelOverview }) {
 
   return (
     <div className="space-y-8">
+      <ChannelStatsGrid channel={channel} />
       {channel.platform === "youtube" && <ChannelAnalysis channel={channel} />}
       
       {chartData.length > 1 && (
@@ -332,6 +398,9 @@ export default function Socials() {
     sum + p.channels.reduce((cs, c) => cs + (c.latest?.total_views ?? 0), 0)
   , 0) ?? 0;
 
+  const allStats = overview?.programs.flatMap((p) => p.channels.map((c) => c.stats)) ?? [];
+  const totals = rollup(allStats);
+
   const animFollowers = useCountUp(totalFollowers);
   const animViews = useCountUp(totalViews);
 
@@ -353,6 +422,21 @@ export default function Socials() {
             <p className="mt-3 text-muted-foreground text-lg font-medium" data-testid="text-hero-stats">
               <strong className="text-foreground tabular-nums">{fmt(animFollowers)}</strong> total audience · <strong className="text-foreground tabular-nums">{fmt(animViews)}</strong> total views
             </p>
+            {overview && (
+              <div className="mt-5 flex flex-wrap gap-x-8 gap-y-3" data-testid="hero-stat-strip">
+                {[
+                  { label: "Followers · 7 days", value: <Delta value={totals.followersChange7d} suffix="" /> },
+                  { label: "Views · 30-day posts", value: fmt(totals.views30d) },
+                  { label: "Posts · 30 days", value: totals.posts30d },
+                  { label: "Engagement rate", value: percent(totals.engagementRate) },
+                ].map((x) => (
+                  <div key={x.label}>
+                    <div className="text-xl font-bold tabular-nums">{x.value}</div>
+                    <div className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">{x.label}</div>
+                  </div>
+                ))}
+              </div>
+            )}
             {overview?.last_synced_at && (
               <p className="text-[11px] font-bold tracking-widest uppercase text-muted-foreground mt-3">
                 Last synced {new Date(overview.last_synced_at).toLocaleString()}
@@ -492,6 +576,15 @@ export default function Socials() {
                     <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20 rounded-full px-3 font-bold tracking-wide">
                       {program.channels.length} channel{program.channels.length === 1 ? "" : "s"}
                     </Badge>
+                    {(() => {
+                      const r = rollup(program.channels.map((c) => c.stats));
+                      const followers = program.channels.reduce((a, c) => a + (c.latest?.followers ?? 0), 0);
+                      return (
+                        <span className="hidden md:inline text-sm font-medium text-muted-foreground tabular-nums">
+                          {fmt(followers)} followers · <Delta value={r.followersChange7d} suffix="this week" /> · {fmt(r.views30d)} views on {r.posts30d} posts (30d)
+                        </span>
+                      );
+                    })()}
                   </div>
                   <div className="flex items-center gap-2">
                     {canEdit && (
@@ -547,15 +640,14 @@ export default function Socials() {
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-8 md:gap-12 pl-[84px] md:pl-0">
-                              <div className="text-left md:text-right">
-                                <div className="text-2xl font-bold tabular-nums tracking-tight">{fmt(channel.latest?.followers)}</div>
-                                <div className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mt-1">followers</div>
-                              </div>
-                              <div className="text-left md:text-right hidden sm:block">
-                                <div className="text-2xl font-bold tabular-nums tracking-tight">{fmt(channel.latest?.total_views)}</div>
-                                <div className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mt-1">total views</div>
-                              </div>
+                            <div className="flex flex-wrap items-center gap-x-8 gap-y-4 xl:gap-x-10 pl-[84px] md:pl-0">
+                              <RowStat value={fmt(channel.latest?.followers)} label="followers"
+                                       sub={<Delta value={channel.stats.followers_change_7d} suffix="7d" />} />
+                              <RowStat value={fmt(channel.stats.views_30d)} label="views · 30d posts"
+                                       sub={<span className="text-muted-foreground">{channel.stats.posts_30d} posts</span>} className="hidden sm:block" />
+                              <RowStat value={fmt(channel.stats.avg_views_per_post)} label="avg views/post" className="hidden lg:block" />
+                              <RowStat value={percent(channel.stats.engagement_rate)} label="engagement" className="hidden lg:block" />
+                              <RowStat value={fmt(channel.latest?.total_views)} label="lifetime views" className="hidden xl:block" />
                               
                               <div className="flex items-center gap-3 ml-auto md:ml-0">
                                 {canEdit && (

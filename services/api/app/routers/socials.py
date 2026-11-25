@@ -30,6 +30,8 @@ from ..schemas import (
     SocialChannelUpdateIn,
     SocialChannelOut,
     SocialChannelOverviewOut,
+    SocialChannelStatsOut,
+    SocialTopPostOut,
     SocialProgramOverviewOut,
     SocialSnapshotOut,
     SocialPostOut,
@@ -53,6 +55,52 @@ def _snap_out(s: SocialChannelSnapshot | None) -> SocialSnapshotOut | None:
     )
 
 
+STATS_DAYS = 30
+
+
+def _channel_stats(posts, latest, week_ago, month_ago, now: datetime) -> SocialChannelStatsOut:
+    """Stats over posts published within STATS_DAYS; sums only count known values."""
+    since = now - timedelta(days=STATS_DAYS)
+    recent = [p for p in posts if p.published_at is not None and p.published_at >= since]
+
+    def total(attr):
+        vals = [getattr(p, attr) for p in recent if getattr(p, attr) is not None]
+        return (sum(vals), len(vals)) if vals else (None, 0)
+
+    views, n_views = total("views")
+    likes, n_likes = total("likes")
+    comments, n_comments = total("comments")
+    with_views = [p for p in recent if p.views]
+    engagement = None
+    if with_views:
+        eng = sum((p.likes or 0) + (p.comments or 0) for p in with_views)
+        engagement = round(eng / sum(p.views for p in with_views), 5)
+    top = max(with_views, key=lambda p: p.views, default=None)
+
+    def change(before):
+        if latest is None or before is None or latest.followers is None or before.followers is None:
+            return None
+        return latest.followers - before.followers
+
+    dated = [p.published_at for p in posts if p.published_at is not None]
+    return SocialChannelStatsOut(
+        posts_30d=len(recent),
+        posts_per_week=round(len(recent) / STATS_DAYS * 7, 2) if recent else (0.0 if posts else None),
+        views_30d=views, likes_30d=likes, comments_30d=comments,
+        avg_views_per_post=round(views / n_views, 1) if n_views else None,
+        avg_likes_per_post=round(likes / n_likes, 1) if n_likes else None,
+        avg_comments_per_post=round(comments / n_comments, 1) if n_comments else None,
+        engagement_rate=engagement,
+        followers_change_7d=change(week_ago),
+        followers_change_30d=change(month_ago),
+        last_post_at=max(dated, default=None),
+        top_post=SocialTopPostOut(
+            title=top.title, url=top.url, thumbnail_url=top.thumbnail_url,
+            views=top.views, likes=top.likes, published_at=top.published_at,
+        ) if top else None,
+    )
+
+
 @router.get("", response_model=SocialsOverviewOut)
 async def get_socials_overview(db: AsyncSession = Depends(get_db)):
     programs = (
@@ -62,9 +110,12 @@ async def get_socials_overview(db: AsyncSession = Depends(get_db)):
         await db.execute(select(SocialChannel).order_by(SocialChannel.created_at))
     ).scalars().all()
 
-    week_ago_ts = datetime.utcnow() - timedelta(days=7)
+    now = datetime.utcnow()
+    week_ago_ts = now - timedelta(days=7)
+    month_ago_ts = now - timedelta(days=STATS_DAYS)
     latest_by_channel: dict[str, SocialChannelSnapshot] = {}
     week_by_channel: dict[str, SocialChannelSnapshot] = {}
+    month_by_channel: dict[str, SocialChannelSnapshot] = {}
     if channels:
         snaps = (
             await db.execute(
@@ -78,6 +129,15 @@ async def get_socials_overview(db: AsyncSession = Depends(get_db)):
             # Closest snapshot at-or-before 7 days ago; ordered scan keeps the last one.
             if s.fetched_at <= week_ago_ts:
                 week_by_channel[s.channel_id] = s
+            if s.fetched_at <= month_ago_ts:
+                month_by_channel[s.channel_id] = s
+
+    posts_by_channel: dict[str, list[SocialPost]] = {}
+    if channels:
+        for p in (await db.execute(
+            select(SocialPost).where(SocialPost.channel_id.in_([c.id for c in channels]))
+        )).scalars().all():
+            posts_by_channel.setdefault(p.channel_id, []).append(p)
 
     thumb_by_channel: dict[str, str] = {}
     if channels:
@@ -111,6 +171,8 @@ async def get_socials_overview(db: AsyncSession = Depends(get_db)):
             latest=_snap_out(latest_by_channel.get(c.id)),
             week_ago=_snap_out(week_by_channel.get(c.id)),
             latest_post_thumbnail=thumb_by_channel.get(c.id),
+            stats=_channel_stats(posts_by_channel.get(c.id, []), latest_by_channel.get(c.id),
+                                 week_by_channel.get(c.id), month_by_channel.get(c.id), now),
         )
 
     last_synced = max(

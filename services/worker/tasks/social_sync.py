@@ -29,9 +29,11 @@ from db import get_session
 from config import YOUTUBE_API_KEY, META_ACCESS_TOKEN, META_IG_USER_ID, TIKTOK_ACCESS_TOKEN
 from tasks.base import update_job, append_log
 
-POSTS_PER_CHANNEL = 12
+POSTS_PER_CHANNEL = 50  # YouTube's per-request max; covers a month for daily posters
 HTTP_TIMEOUT = 15.0
 GRAPH = "https://graph.facebook.com/v21.0"
+# Instagram media view_count (Reels/video views) needs a current Graph version.
+GRAPH_IG = "https://graph.facebook.com/v25.0"
 
 # Credentials travel in URLs (YouTube ?key=, Graph ?access_token=) and httpx
 # exception text includes the full URL — scrub before anything is persisted
@@ -181,9 +183,9 @@ def _sync_youtube(db, client, ch, now):
 
 # ── Meta (Instagram + Facebook) ──────────────────────────────────────────────
 
-def _graph_get(client, path, **params):
+def _graph_get(client, path, base=GRAPH, **params):
     params["access_token"] = META_ACCESS_TOKEN
-    r = client.get(f"{GRAPH}/{path}", params=params)
+    r = client.get(f"{base}/{path}", params=params)
     body = r.json()
     if "error" in body:
         raise RuntimeError(body["error"].get("message") or "Graph API error")
@@ -200,9 +202,9 @@ def _sync_instagram(db, client, ch, now):
         f"business_discovery.username({handle})"
         "{id,username,name,profile_picture_url,followers_count,media_count,"
         f"media.limit({POSTS_PER_CHANNEL})"
-        "{id,caption,permalink,media_url,thumbnail_url,timestamp,like_count,comments_count}}"
+        "{id,caption,permalink,media_url,thumbnail_url,timestamp,like_count,comments_count,view_count}}"
     )
-    data = _graph_get(client, META_IG_USER_ID, fields=fields)
+    data = _graph_get(client, META_IG_USER_ID, base=GRAPH_IG, fields=fields)
     bd = data.get("business_discovery") or {}
     if not bd:
         raise RuntimeError(f"Instagram account @{handle} not discoverable (must be a business/creator account)")
@@ -220,6 +222,7 @@ def _sync_instagram(db, client, ch, now):
             "url": m.get("permalink"),
             "thumbnail_url": m.get("thumbnail_url") or m.get("media_url"),
             "published_at": m.get("timestamp"),
+            "views": m.get("view_count"),
             "likes": m.get("like_count"),
             "comments": m.get("comments_count"),
         }, now)

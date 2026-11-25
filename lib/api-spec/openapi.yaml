@@ -7263,6 +7263,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/SocialChannel"
         - type: object
+          required: [stats]
           properties:
             latest:
               oneOf:
@@ -7277,6 +7278,42 @@ components:
             latest_post_thumbnail:
               type: ["string", "null"]
               description: Thumbnail URL of the most recent post that has one — card cover preview
+            stats:
+              $ref: "#/components/schemas/SocialChannelStats"
+
+    SocialTopPost:
+      type: object
+      properties:
+        title: { type: ["string", "null"] }
+        url: { type: ["string", "null"] }
+        thumbnail_url: { type: ["string", "null"] }
+        views: { type: ["integer", "null"] }
+        likes: { type: ["integer", "null"] }
+        published_at: { type: ["string", "null"], format: date-time }
+
+    SocialChannelStats:
+      type: object
+      description: Stats over posts published in the last 30 days, using their current counts
+      required: [posts_30d]
+      properties:
+        posts_30d: { type: integer }
+        posts_per_week: { type: ["number", "null"] }
+        views_30d: { type: ["integer", "null"] }
+        likes_30d: { type: ["integer", "null"] }
+        comments_30d: { type: ["integer", "null"] }
+        avg_views_per_post: { type: ["number", "null"] }
+        avg_likes_per_post: { type: ["number", "null"] }
+        avg_comments_per_post: { type: ["number", "null"] }
+        engagement_rate:
+          type: ["number", "null"]
+          description: (likes + comments) / views over posts with view counts
+        followers_change_7d: { type: ["integer", "null"] }
+        followers_change_30d: { type: ["integer", "null"] }
+        last_post_at: { type: ["string", "null"], format: date-time }
+        top_post:
+          oneOf:
+            - $ref: "#/components/schemas/SocialTopPost"
+            - type: "null"
 
     SocialProgramOverview:
       type: object

@@ -1801,6 +1801,54 @@ export interface SocialPost {
   fetched_at: string;
 }
 
+export interface SocialTopPost {
+  /** @nullable */
+  title?: string | null;
+  /** @nullable */
+  url?: string | null;
+  /** @nullable */
+  thumbnail_url?: string | null;
+  /** @nullable */
+  views?: number | null;
+  /** @nullable */
+  likes?: number | null;
+  /** @nullable */
+  published_at?: string | null;
+}
+
+/**
+ * Stats over posts published in the last 30 days, using their current counts
+ */
+export interface SocialChannelStats {
+  posts_30d: number;
+  /** @nullable */
+  posts_per_week?: number | null;
+  /** @nullable */
+  views_30d?: number | null;
+  /** @nullable */
+  likes_30d?: number | null;
+  /** @nullable */
+  comments_30d?: number | null;
+  /** @nullable */
+  avg_views_per_post?: number | null;
+  /** @nullable */
+  avg_likes_per_post?: number | null;
+  /** @nullable */
+  avg_comments_per_post?: number | null;
+  /**
+     * (likes + comments) / views over posts with view counts
+     * @nullable
+     */
+  engagement_rate?: number | null;
+  /** @nullable */
+  followers_change_7d?: number | null;
+  /** @nullable */
+  followers_change_30d?: number | null;
+  /** @nullable */
+  last_post_at?: string | null;
+  top_post?: SocialTopPost | null;
+}
+
 export type SocialChannelOverview = SocialChannel & ({
   /** Most recent metrics snapshot */
   latest?: SocialSnapshot | null;
@@ -1811,6 +1859,7 @@ export type SocialChannelOverview = SocialChannel & ({
      * @nullable
      */
   latest_post_thumbnail?: string | null;
+  stats: SocialChannelStats;
 });
 
 export interface SocialProgramOverview {

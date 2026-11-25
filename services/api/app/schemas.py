@@ -1261,10 +1261,37 @@ class SocialPostOut(BaseModel):
     fetched_at: datetime
 
 
+class SocialTopPostOut(BaseModel):
+    title: Optional[str] = None
+    url: Optional[str] = None
+    thumbnail_url: Optional[str] = None
+    views: Optional[int] = None
+    likes: Optional[int] = None
+    published_at: Optional[datetime] = None
+
+
+class SocialChannelStatsOut(BaseModel):
+    """Read-time stats over posts published in the last 30 days (current counts)."""
+    posts_30d: int = 0
+    posts_per_week: Optional[float] = None
+    views_30d: Optional[int] = None
+    likes_30d: Optional[int] = None
+    comments_30d: Optional[int] = None
+    avg_views_per_post: Optional[float] = None
+    avg_likes_per_post: Optional[float] = None
+    avg_comments_per_post: Optional[float] = None
+    engagement_rate: Optional[float] = None  # (likes+comments)/views, posts with views only
+    followers_change_7d: Optional[int] = None
+    followers_change_30d: Optional[int] = None
+    last_post_at: Optional[datetime] = None
+    top_post: Optional[SocialTopPostOut] = None
+
+
 class SocialChannelOverviewOut(SocialChannelOut):
     latest: Optional[SocialSnapshotOut] = None
     week_ago: Optional[SocialSnapshotOut] = None
     latest_post_thumbnail: Optional[str] = None
+    stats: SocialChannelStatsOut = SocialChannelStatsOut()
 
 
 class SocialProgramOverviewOut(BaseModel):

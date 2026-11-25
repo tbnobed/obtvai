@@ -3705,7 +3705,29 @@ export const GetSocialsOverviewResponse = zod.object({
   "total_views": zod.int().nullish().describe('Lifetime channel views where the platform exposes it'),
   "posts_count": zod.int().nullish()
 }),zod.null()]).optional().describe('Closest snapshot from ~7 days ago, for growth deltas'),
-  "latest_post_thumbnail": zod.string().nullish().describe('Thumbnail URL of the most recent post that has one — card cover preview')
+  "latest_post_thumbnail": zod.string().nullish().describe('Thumbnail URL of the most recent post that has one — card cover preview'),
+  "stats": zod.object({
+  "posts_30d": zod.int(),
+  "posts_per_week": zod.number().nullish(),
+  "views_30d": zod.int().nullish(),
+  "likes_30d": zod.int().nullish(),
+  "comments_30d": zod.int().nullish(),
+  "avg_views_per_post": zod.number().nullish(),
+  "avg_likes_per_post": zod.number().nullish(),
+  "avg_comments_per_post": zod.number().nullish(),
+  "engagement_rate": zod.number().nullish().describe('(likes + comments) / views over posts with view counts'),
+  "followers_change_7d": zod.int().nullish(),
+  "followers_change_30d": zod.int().nullish(),
+  "last_post_at": zod.coerce.date().nullish(),
+  "top_post": zod.union([zod.object({
+  "title": zod.string().nullish(),
+  "url": zod.string().nullish(),
+  "thumbnail_url": zod.string().nullish(),
+  "views": zod.int().nullish(),
+  "likes": zod.int().nullish(),
+  "published_at": zod.coerce.date().nullish()
+}),zod.null()]).optional()
+}).describe('Stats over posts published in the last 30 days, using their current counts')
 })))
 })),
   "last_synced_at": zod.string().nullish(),

@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { SocialChannel } from './socialChannel';
+import type { SocialChannelStats } from './socialChannelStats';
 import type { SocialSnapshot } from './socialSnapshot';
 
 export type SocialChannelOverview = SocialChannel & ({
@@ -18,4 +19,5 @@ export type SocialChannelOverview = SocialChannel & ({
      * @nullable
      */
   latest_post_thumbnail?: string | null;
+  stats: SocialChannelStats;
 });
