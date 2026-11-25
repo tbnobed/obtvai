@@ -1,28 +1,23 @@
 import { useState, type ReactNode } from "react";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
+import { AccountsView, type AccountPost } from "@/components/trends/accounts-view";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useGetInstagramTrends,
   getGetInstagramTrendsQueryKey,
-  getListInstagramTrendAccountsQueryKey,
   useRefreshInstagramTrends,
-  useListInstagramTrendAccounts,
-  useAddInstagramTrendAccount,
-  useUpdateInstagramTrendAccount,
   useUpdateInstagramTrendOpportunity,
   useSendInstagramTrendToStudio,
   type IgTrendOpportunity,
-  type IgTrendAccount,
   type IgTrendPost,
   type GetInstagramTrendsStatus,
 } from "@workspace/api-client-react";
 import {
   Instagram, RefreshCw, TrendingUp, TrendingDown, Minus, Hourglass, Send, Bookmark,
-  X, Undo2, ExternalLink, History, AlertTriangle, Film, Users, ChevronDown, ChevronUp, Plus,
+  X, Undo2, ExternalLink, History, AlertTriangle, Film, Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -317,87 +312,6 @@ function OpportunityDetail({ opp, canEdit }: { opp: IgTrendOpportunity; canEdit:
   );
 }
 
-function AccountsPanel({ canEdit }: { canEdit: boolean }) {
-  const { toast } = useToast();
-  const invalidate = useInvalidate();
-  const [open, setOpen] = useState(false);
-  const [username, setUsername] = useState("");
-  const { data: accounts, refetch } = useListInstagramTrendAccounts(undefined, {
-    query: { enabled: open, queryKey: getListInstagramTrendAccountsQueryKey() },
-  });
-  const add = useAddInstagramTrendAccount();
-  const update = useUpdateInstagramTrendAccount();
-
-  const done = () => { refetch(); invalidate(); };
-  const setStatus = (a: IgTrendAccount, status: "tracked" | "excluded") =>
-    update.mutate({ id: a.id, data: { status } }, {
-      onSuccess: done,
-      onError: (e) => toast({ title: "Could not update account", description: apiError(e), variant: "destructive" }),
-    });
-
-  const order = ["tracked", "candidate", "unavailable", "rejected", "excluded"];
-  const sorted = [...(accounts ?? [])].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
-
-  return (
-    <section className="border border-border rounded-2xl bg-card">
-      <button type="button" onClick={() => setOpen((o) => !o)} className="w-full flex items-center gap-2 px-5 py-4 text-left">
-        <Users className="h-4 w-4" />
-        <span className="font-semibold">Discovered accounts</span>
-        <span className="text-xs text-muted-foreground">Found automatically; adding or excluding is optional</span>
-        {open ? <ChevronUp className="h-4 w-4 ml-auto" /> : <ChevronDown className="h-4 w-4 ml-auto" />}
-      </button>
-      {open && (
-        <div className="border-t border-border p-5 space-y-4">
-          {canEdit && (
-            <form className="flex gap-2 max-w-md" onSubmit={(e) => {
-              e.preventDefault();
-              if (!username.trim()) return;
-              add.mutate({ data: { username } }, {
-                onSuccess: () => { setUsername(""); done(); toast({ title: "Account queued for verification" }); },
-                onError: (err) => toast({ title: "Could not add account", description: apiError(err), variant: "destructive" }),
-              });
-            }}>
-              <Input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="@username or profile link" />
-              <Button type="submit" variant="outline" disabled={add.isPending}><Plus className="h-4 w-4 mr-1" /> Add</Button>
-            </form>
-          )}
-          {!sorted.length ? (
-            <p className="text-sm text-muted-foreground">No accounts discovered yet.</p>
-          ) : (
-            <div className="divide-y divide-border/60 max-h-[28rem] overflow-y-auto">
-              {sorted.map((a) => (
-                <div key={a.id} className="py-2.5 flex items-start gap-3 text-sm">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <a href={`https://www.instagram.com/${a.username}/`} target="_blank" rel="noreferrer" className="font-semibold hover:underline">@{a.username}</a>
-                      <Badge variant="outline" className="text-[10px] capitalize">{a.status}</Badge>
-                      {a.relevance != null && <span className="text-xs text-muted-foreground">fit {Math.round(a.relevance)}</span>}
-                      {a.followers != null && <span className="text-xs text-muted-foreground">{compact(a.followers)} followers</span>}
-                    </div>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {a.relevance_reason || a.last_error || a.discovered_via || ""}
-                    </p>
-                  </div>
-                  {canEdit && (
-                    a.status === "excluded" ? null : (
-                      <div className="flex gap-1 shrink-0">
-                        {a.status === "rejected" && (
-                          <Button size="sm" variant="ghost" onClick={() => setStatus(a, "tracked")}>Track</Button>
-                        )}
-                        <Button size="sm" variant="ghost" onClick={() => setStatus(a, "excluded")}>Exclude</Button>
-                      </div>
-                    )
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-    </section>
-  );
-}
-
 export default function TrendsPage() {
   const canEdit = useCanEdit();
   const { toast } = useToast();
@@ -407,6 +321,17 @@ export default function TrendsPage() {
   const [timeWindow, setTimeWindow] = useState<TimeFilter>("all");
   const [openId, setOpenId] = useState<string | null>(null);
   const [openPostId, setOpenPostId] = useState<string | null>(null);
+  const [location, navigate] = useLocation();
+  const view = new URLSearchParams(useSearch()).get("view") === "accounts" ? "accounts" : "videos";
+  const setView = (v: "videos" | "accounts") => navigate(v === "accounts" ? `${location}?view=accounts` : location, { replace: true });
+  const activeParams = { status: "active" as GetInstagramTrendsStatus, aired_only: false, limit: 1000 };
+  const { data: activeData } = useGetInstagramTrends(activeParams, {
+    query: { queryKey: getGetInstagramTrendsQueryKey(activeParams), enabled: view === "accounts" },
+  });
+  const accountPosts: AccountPost[] = [
+    ...(activeData?.opportunities ?? []).map((o) => ({ ...o, key: `o-${o.id}` })),
+    ...(activeData?.other_posts ?? []).map((p) => ({ ...p, key: `p-${p.post_id}` })),
+  ];
   const params = { status, aired_only: airedOnly, limit: 1000 };
   const { data, isLoading, error } = useGetInstagramTrends(params, {
     query: {
@@ -483,6 +408,19 @@ export default function TrendsPage() {
         </div>
       )}
 
+      <div className="flex gap-1 border-b border-border" role="tablist">
+        {([["videos", "Videos", Film], ["accounts", "Discovered accounts", Users]] as const).map(([v, label, Icon]) => (
+          <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)} data-testid={`trends-tab-${v}`}
+                  className={`-mb-px inline-flex items-center gap-2 px-4 py-2 text-sm border-b-2 ${view === v ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+            <Icon className="h-4 w-4" /> {label}
+            {v === "accounts" && data && <span className="text-xs text-muted-foreground tabular-nums">{data.accounts.tracked}</span>}
+          </button>
+        ))}
+      </div>
+
+      {view === "accounts" ? (
+        <AccountsView canEdit={canEdit} posts={accountPosts} onChanged={invalidate} />
+      ) : (<>
       <div className="flex flex-wrap items-center gap-3">
         <div className="inline-flex rounded-lg border border-border p-0.5 bg-muted/40">
           {STATUS_TABS.map((t) => (
@@ -533,7 +471,7 @@ export default function TrendsPage() {
         </>
       )}
 
-      <AccountsPanel canEdit={canEdit} />
+      </>)}
     </div>
     <Dialog open={!!openOpp} onOpenChange={(o) => { if (!o) setOpenId(null); }}>
       <DialogContent className="max-w-5xl w-[calc(100vw-2rem)] max-h-[90vh] overflow-y-auto p-0">
