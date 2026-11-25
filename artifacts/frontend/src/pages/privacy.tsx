@@ -6,9 +6,10 @@ export default function PrivacyPage() {
     <LegalPage title="Privacy Policy">
       <LegalSection title="Overview">
         <p>
-          This Privacy Policy explains how {COMPANY.legalName} ("{COMPANY.brand}", "we", "us") collects, uses and
-          protects information when you use our website at {COMPANY.site.replace("https://", "")} and related services,
-          including our SMS text messaging program.
+          This Privacy Policy explains how {COMPANY.legalName}, {COMPANY.entity} ("{COMPANY.brand}", "we", "us"),
+          collects, uses and protects information when you use the {COMPANY.brand} AI media server at{" "}
+          {COMPANY.site.replace("https://", "")} and related services, including our SMS text messaging program. The
+          server is self-hosted in our home lab.
         </p>
       </LegalSection>
 
@@ -25,7 +26,7 @@ export default function PrivacyPage() {
         <ul>
           <li>To provide, operate, secure and maintain the service.</li>
           <li>To verify your identity, including sending one-time passcodes (OTP).</li>
-          <li>To send service updates and notices about planned or unplanned downtime.</li>
+          <li>To send alerts when a server goes down or comes back online, and notices about planned maintenance.</li>
           <li>To respond to your questions and support requests.</li>
           <li>To comply with legal obligations and protect against fraud or misuse.</li>
         </ul>
@@ -34,8 +35,8 @@ export default function PrivacyPage() {
       <LegalSection title="SMS text messaging">
         <p>
           If you opt in to text messages, we use your mobile number only to send the messages described in our{" "}
-          <Link href="/sms-terms">SMS Terms &amp; Conditions</Link>: one-time passcodes, service updates and
-          downtime notices. You can opt out at any time by replying <strong>STOP</strong>. Reply <strong>HELP</strong> for help.
+          <Link href="/sms-terms">SMS Terms &amp; Conditions</Link>: one-time passcodes, server down and
+          back-online alerts, and maintenance notices. You can opt out at any time by replying <strong>STOP</strong>. Reply <strong>HELP</strong> for help.
         </p>
         <p>
           <strong>
@@ -52,7 +53,6 @@ export default function PrivacyPage() {
         <ul>
           <li>With service providers that host, operate or support the service on our behalf, under confidentiality obligations.</li>
           <li>When required by law, subpoena or other legal process, or to protect the rights, property or safety of {COMPANY.brand}, our users or others.</li>
-          <li>In connection with a merger, acquisition or sale of assets, subject to this Privacy Policy.</li>
         </ul>
       </LegalSection>
 

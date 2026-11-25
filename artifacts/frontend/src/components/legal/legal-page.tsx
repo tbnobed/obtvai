@@ -2,12 +2,13 @@ import type { ReactNode } from "react";
 import { Link } from "wouter";
 
 export const COMPANY = {
-  legalName: "OBTV, Inc.",
+  legalName: "OBTV",
+  entity: "a sole proprietorship",
   brand: "OBTV",
   email: "admin@obedtv.com",
   address: "2442 Michelle Dr., Tustin, CA 92780",
   site: "https://ai.obtv.io",
-  effective: "November 24, 2026",
+  effective: "November 25, 2026",
 };
 
 export function LegalSection({ title, children }: { title: string; children: ReactNode }) {
@@ -42,7 +43,7 @@ export function LegalPage({ title, children }: { title: string; children: ReactN
         {children}
         <LegalSection title="Contact us">
           <p>
-            {COMPANY.legalName}<br />
+            {COMPANY.legalName} ({COMPANY.entity})<br />
             {COMPANY.address}<br />
             Email: <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a><br />
             Website: <a href={COMPANY.site}>{COMPANY.site.replace("https://", "")}</a>
@@ -51,7 +52,7 @@ export function LegalPage({ title, children }: { title: string; children: ReactN
       </main>
       <footer className="border-t border-border">
         <div className="mx-auto max-w-3xl px-6 py-6 text-xs text-muted-foreground">
-          © {new Date().getFullYear()} {COMPANY.legalName} All rights reserved.
+          © {new Date().getFullYear()} {COMPANY.legalName}. All rights reserved.
         </div>
       </footer>
     </div>
