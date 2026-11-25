@@ -31,6 +31,23 @@ export function momentumLabel(o: MomentumLike): string {
   }
 }
 
+export const TIME_FILTERS = [
+  { value: "24h", label: "Past 24 hours", hours: 24 },
+  { value: "7d", label: "Past 7 days", hours: 24 * 7 },
+  { value: "30d", label: "Past month", hours: 24 * 30 },
+  { value: "90d", label: "Past 3 months", hours: 24 * 90 },
+  { value: "all", label: "All time", hours: null },
+] as const;
+export type TimeFilter = (typeof TIME_FILTERS)[number]["value"];
+
+/** Keeps videos posted within the window; undated posts only appear in "All time". */
+export function withinWindow<T extends { posted_at?: string | null }>(items: T[], filter: TimeFilter, now: number = Date.now()): T[] {
+  const hours = TIME_FILTERS.find((f) => f.value === filter)?.hours ?? null;
+  if (hours == null) return items;
+  const since = now - hours * 3_600_000;
+  return items.filter((o) => !!o.posted_at && new Date(o.posted_at).getTime() >= since);
+}
+
 type TrendLike = {
   momentum_state?: string;
   velocity_per_hour?: number | null;

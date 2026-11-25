@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sortByTrending, trendScore, momentumLabel, relativeTime, broadcastText, matchCountLabel, unmatchedReasonLabel, unmatchedReasonDetail } from "./ig-trends.ts";
+import { withinWindow, sortByTrending, trendScore, momentumLabel, relativeTime, broadcastText, matchCountLabel, unmatchedReasonLabel, unmatchedReasonDetail } from "./ig-trends.ts";
 
 test("momentum wording requires measurement", () => {
   assert.equal(momentumLabel({ momentum_state: "measuring", snapshot_count: 1 }), "Measuring · 1 observation so far");
@@ -47,4 +47,14 @@ test("trending sort uses measured pace, else views per hour since posting", () =
   const unknown = { id: "d", momentum_state: "measuring", views: null, posted_at: ago(1) };
   assert.deepEqual(sortByTrending([unknown, big_old, fresh, rising], now).map((x) => x.id), ["c", "b", "a", "d"]);
   assert.equal(trendScore(fresh, now), 40_000);
+});
+
+test("time filter keeps posts inside the window; undated only in all time", () => {
+  const now = Date.parse("2026-11-24T12:00:00Z");
+  const ago = (h: number) => new Date(now - h * 3_600_000).toISOString();
+  const items = [{ id: "a", posted_at: ago(5) }, { id: "b", posted_at: ago(30) }, { id: "c", posted_at: ago(24 * 20) }, { id: "d", posted_at: null }];
+  assert.deepEqual(withinWindow(items, "24h", now).map((x) => x.id), ["a"]);
+  assert.deepEqual(withinWindow(items, "7d", now).map((x) => x.id), ["a", "b"]);
+  assert.deepEqual(withinWindow(items, "30d", now).map((x) => x.id), ["a", "b", "c"]);
+  assert.equal(withinWindow(items, "all", now).length, 4);
 });

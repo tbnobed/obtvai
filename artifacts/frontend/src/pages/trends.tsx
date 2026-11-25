@@ -31,7 +31,7 @@ import { useCanEdit } from "@/lib/auth";
 import { apiError } from "@/lib/account-links";
 import { formatTimecode, momentHref } from "@/lib/ai-citations";
 import {
-  sortByTrending, momentumLabel, relativeTime, compact, broadcastText, matchCountLabel, unmatchedReasonLabel, unmatchedReasonDetail, STATUS_TABS,
+  withinWindow, TIME_FILTERS, type TimeFilter, sortByTrending, momentumLabel, relativeTime, compact, broadcastText, matchCountLabel, unmatchedReasonLabel, unmatchedReasonDetail, STATUS_TABS,
 } from "@/lib/ig-trends";
 
 const STATE_STYLE: Record<string, { icon: typeof TrendingUp; cls: string }> = {
@@ -404,6 +404,7 @@ export default function TrendsPage() {
   const invalidate = useInvalidate();
   const [status, setStatus] = useState<GetInstagramTrendsStatus>("active");
   const [airedOnly, setAiredOnly] = useState(false);
+  const [timeWindow, setTimeWindow] = useState<TimeFilter>("all");
   const [openId, setOpenId] = useState<string | null>(null);
   const [openPostId, setOpenPostId] = useState<string | null>(null);
   const params = { status, aired_only: airedOnly, limit: 1000 };
@@ -420,10 +421,11 @@ export default function TrendsPage() {
   const otherPosts = data?.other_posts ?? [];
   const openPost = otherPosts.find((p) => p.post_id === openPostId) ?? null;
   const totalPosts = (data?.opportunities.length ?? 0) + otherPosts.length;
-  const tiles = sortByTrending([
+  const tiles = sortByTrending(withinWindow([
     ...(data?.opportunities ?? []).map((o) => ({ ...o, key: `o-${o.id}`, opp: o, post: null })),
     ...otherPosts.map((p) => ({ ...p, momentum_state: undefined, velocity_per_hour: null, key: `p-${p.post_id}`, opp: null, post: p })),
-  ]);
+  ], timeWindow));
+  const shownMatched = tiles.filter((t) => t.opp).length;
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto">
@@ -490,6 +492,14 @@ export default function TrendsPage() {
             </button>
           ))}
         </div>
+        <div className="inline-flex flex-wrap rounded-lg border border-border p-0.5 bg-muted/40" role="group" aria-label="Posted within">
+          {TIME_FILTERS.map((f) => (
+            <button key={f.value} type="button" onClick={() => setTimeWindow(f.value)} data-testid={`time-filter-${f.value}`}
+                    className={`px-3 py-1.5 text-sm rounded-md ${timeWindow === f.value ? "bg-background shadow-sm font-semibold" : "text-muted-foreground"}`}>
+              {f.label}
+            </button>
+          ))}
+        </div>
         <div className="flex items-center gap-2 ml-auto">
           <Switch id="aired-only" checked={airedOnly} onCheckedChange={setAiredOnly} />
           <Label htmlFor="aired-only" className="text-sm">Aired episodes only</Label>
@@ -506,10 +516,14 @@ export default function TrendsPage() {
             ? `No viral videos yet. Only Instagram videos with ${compact(data?.min_views)}+ views are shown; they appear after tracked accounts are polled.`
             : "Nothing here."}
         </div>
+      ) : !tiles.length ? (
+        <div className="rounded-2xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
+          No viral videos posted in the {TIME_FILTERS.find((f) => f.value === timeWindow)?.label.toLowerCase()}. Try a longer time range.
+        </div>
       ) : (
         <>
           <p className="text-xs text-muted-foreground">
-            {totalPosts} viral videos ({compact(data?.min_views)}+ views) · {data?.opportunities.length ?? 0} with matching episodes · highest trending first (views per hour) · click a video to see details
+            {tiles.length} viral videos ({compact(data?.min_views)}+ views){timeWindow !== "all" ? ` posted in the ${TIME_FILTERS.find((f) => f.value === timeWindow)?.label.toLowerCase()}` : ""} · {shownMatched} with matching episodes · highest trending first (views per hour) · click a video to see details
           </p>
           <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(200px,1fr))]">
             {tiles.map((t) => t.opp
