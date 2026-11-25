@@ -410,15 +410,20 @@ async def lifespan(app: FastAPI):
 
     backfill_task = asyncio.create_task(_backfill_recorded_at())
 
-    # Reap phantom "running" jobs: if a worker container is rebuilt/restarted
-    # mid-task, the task process dies without updating its ProcessingJob row,
-    # which then shows "running" forever. Periodically cross-check running
-    # jobs against the Celery cluster's actual active/reserved task ids and
-    # fail the ones no worker knows about.
+    # Reap phantom "running" jobs. Lost jobs vanish from every worker when a
+    # container is rebuilt mid-task. Ghost jobs stay listed as active by an
+    # idle worker after a Postgres/Redis restart cut them off. Both leave the
+    # job row "running" forever and hold catalog admission slots. The rules
+    # live in job_reaper.py; this loop gathers the signals and applies them.
     async def _reap_stale_jobs_loop():
+        from datetime import datetime as _dt
+        import redis as _redis
         from sqlalchemy import text as sql_text
         from .database import AsyncSessionLocal
         from .worker_client import _celery
+        from . import job_reaper
+
+        broker = _redis.Redis.from_url(settings.redis_url)
 
         def _live_task_ids() -> set[str] | None:
             insp = _celery.control.inspect(timeout=5.0)
@@ -439,13 +444,14 @@ async def lifespan(app: FastAPI):
                             ids.add(str(tid))
             return ids if saw_worker else None
 
-        # A job is only reaped after BOTH: (a) its task id was absent from
-        # inspect for 2 consecutive cycles (a single missed broadcast reply
-        # from one busy worker is normal and must not kill its live jobs) and
-        # (b) its heartbeat_at is >10 minutes stale (every update_job /
-        # append_log from the worker bumps it). A falsely reaped job could be
-        # retried into duplicate execution, so err on the side of leaving it.
-        missing_counts: dict[tuple[str, str], int] = {}
+        def _restart_at(db_started: _dt | None, now: _dt) -> _dt | None:
+            try:
+                redis_started = job_reaper.broker_started_at(broker, now)
+            except Exception:
+                return None
+            return max(t for t in (db_started, redis_started) if t is not None)
+
+        tracker = job_reaper.PhantomTracker()
         await asyncio.sleep(60)
         while True:
             try:
@@ -455,38 +461,43 @@ async def lifespan(app: FastAPI):
                 if live is not None:
                     async with AsyncSessionLocal() as db:
                         rows = (await db.execute(sql_text(
-                            "SELECT id, celery_task_id FROM processing_jobs "
+                            "SELECT id, celery_task_id, started_at, heartbeat_at FROM processing_jobs "
                             "WHERE status = 'running' AND celery_task_id IS NOT NULL "
                             "AND started_at < (now() AT TIME ZONE 'utc') - interval '3 minutes' "
                             "AND (heartbeat_at IS NULL OR heartbeat_at < (now() AT TIME ZONE 'utc') - interval '10 minutes')"
                         ))).all()
-                        current_keys = set()
-                        reaped = 0
-                        for job_id, task_id in rows:
-                            key = (job_id, task_id)
-                            current_keys.add(key)
-                            if task_id in live:
-                                missing_counts.pop(key, None)
-                                continue
-                            misses = missing_counts.get(key, 0) + 1
-                            missing_counts[key] = misses
-                            if misses < 2:
-                                continue
+                        visible = [r[1] for r in rows if r[1] in live]
+                        states, restart_at = {}, None
+                        if visible:
+                            now = (await db.execute(sql_text("SELECT now() AT TIME ZONE 'utc'"))).scalar()
+                            db_started = (await db.execute(sql_text(
+                                "SELECT pg_postmaster_start_time() AT TIME ZONE 'utc'"))).scalar()
+                            states = await asyncio.to_thread(job_reaper.backend_states, _celery, visible)
+                            restart_at = await asyncio.to_thread(_restart_at, db_started, now)
+                        else:
+                            now = _dt.utcnow()
+                        verdicts = {
+                            (job_id, task_id): job_reaper.classify(
+                                task_id, started_at, heartbeat_at, live,
+                                states.get(task_id), restart_at, now)
+                            for job_id, task_id, started_at, heartbeat_at in rows
+                        }
+                        reaped_tasks = []
+                        for (job_id, task_id), message in tracker.observe(verdicts).items():
                             res = await db.execute(sql_text(
                                 "UPDATE processing_jobs SET status = 'error', "
-                                "error_message = 'Worker restarted while this job was running — re-run it', "
+                                "error_message = :msg, "
                                 "finished_at = (now() AT TIME ZONE 'utc') "
                                 "WHERE id = :id AND status = 'running' AND celery_task_id = :tid"
-                            ), {"id": job_id, "tid": task_id})
-                            reaped += res.rowcount or 0
-                            missing_counts.pop(key, None)
-                        # Drop counters for jobs that finished or resumed.
-                        for key in list(missing_counts):
-                            if key not in current_keys:
-                                del missing_counts[key]
-                        if reaped:
+                            ), {"id": job_id, "tid": task_id, "msg": message})
+                            if res.rowcount:
+                                reaped_tasks.append(task_id)
+                                print(f"[{_ts()}] Stale-job reaper: failed job {job_id} ({message})")
+                        if reaped_tasks:
                             await db.commit()
-                            print(f"[{_ts()}] Stale-job reaper: failed {reaped} phantom running job(s) lost to a worker restart")
+                            released = await asyncio.to_thread(job_reaper.release_unacked, broker, reaped_tasks)
+                            print(f"[{_ts()}] Stale-job reaper: failed {len(reaped_tasks)} phantom running job(s); "
+                                  f"released {released} stranded broker deliveries")
             except Exception as e:
                 print(f"[{_ts()}] Stale-job reaper error: {e}")
             await asyncio.sleep(120)
