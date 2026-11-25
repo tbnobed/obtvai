@@ -31,7 +31,7 @@
 - [Replit preview cookies](replit-preview-cookies.md) — preview iframe drops SameSite=Lax cookies (login 200 then me 401); dev/mock cookies need SameSite=None; Secure.
 - [onnxruntime CPU wheel shadows GPU](onnxruntime-gpu-shadowing.md) — never install onnxruntime and onnxruntime-gpu together; CPU wheel silently drops the CUDA provider (0% GPU, huge slowdowns).
 - [Curator integration quirks](curator-proxy-reuse.md) — WebProxy video/audio are split; never serve SMB symlinks; Gateway token/search can 500 on scope or unknown metadata names.
-- [Phantom running jobs](phantom-running-jobs.md) — worker rebuilds kill in-flight tasks leaving jobs stuck "running"; reaper needs inspect-miss x2 + stale heartbeat, never single-signal.
+- [Phantom running jobs](phantom-running-jobs.md) — restarts strand jobs as "running"; app-only deploys must not restart DB/broker; ghosts in inspect block the reaper.
 - [Remote LLM offload](remote-llm-offload.md) — gate every local load site (incl. startup warm-up threads), loaders return (None,None); no silent local fallback.
 - [DGX Spark vLLM serving](dgx-spark-vllm.md) — verify actual image/driver compatibility; weight loading is not readiness; distinguish host crashes from container restarts.
 - [BAGEL caption timeouts](bagel-caption-timeouts.md) — health can be ready while a locked image inference stalls; smoke-test one frame after restart before batch captioning.

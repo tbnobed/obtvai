@@ -23,3 +23,9 @@ Correlate the result backend, task traceback, process activity and database
 heartbeat before recovery. Release the old reservation and confirm it is absent
 from broker unacknowledged records before publishing a replacement; never retry
 based only on an old heartbeat.
+
+App-only deploys must not restart the whole production stack.
+
+**Why:** On 2026-11-25, three frontend/API deploys used a full stop/start of the production service, which also restarted Postgres and Redis. Remote ingestion consumers lost their connections mid-task. A florence job failed while writing its result, and a scene_detect reservation was stranded. Workers still listed both as active, so the reaper never failed them. The catalog's max_inflight of 2 stayed full, and ingestion stalled for about 9 hours.
+
+**How to apply:** Recreate only the changed services (api/frontend/worker) and leave the database and broker running. After any shared restart, compare running jobs against the result backend: FAILURE or idle-child STARTED means a phantom. Release the stale unacked entry, then requeue the job on the ingest path (not interactive).
