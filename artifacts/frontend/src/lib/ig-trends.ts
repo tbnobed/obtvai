@@ -71,6 +71,23 @@ export function sortByTrending<T extends TrendLike>(items: T[], now: number = Da
   return [...items].sort((a, b) => trendScore(b, now) - trendScore(a, now) || (b.views ?? 0) - (a.views ?? 0));
 }
 
+/** Short momentum wording for grid tiles; the dialog keeps the full sentence. */
+export function momentumShortLabel(o: MomentumLike): string {
+  const pace = o.velocity_per_hour != null ? `${compact(Math.round(o.velocity_per_hour))}/h` : null;
+  switch (o.momentum_state) {
+    case "rising":
+      return `Rising${o.momentum != null ? ` ${o.momentum.toFixed(1)}×` : ""}${pace ? ` · ${pace}` : ""}`;
+    case "cooling":
+      return `Cooling${pace ? ` · ${pace}` : ""}`;
+    case "steady":
+      return `Steady${pace ? ` · ${pace}` : ""}`;
+    case "older":
+      return "Older than 7 days";
+    default:
+      return "Measuring";
+  }
+}
+
 export function compact(v: number | null | undefined): string {
   if (v == null) return "—";
   return new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(v);

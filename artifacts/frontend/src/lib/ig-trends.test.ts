@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { withinWindow, sortByTrending, trendScore, momentumLabel, relativeTime, broadcastText, matchCountLabel, unmatchedReasonLabel, unmatchedReasonDetail } from "./ig-trends.ts";
+import { momentumShortLabel, withinWindow, sortByTrending, trendScore, momentumLabel, relativeTime, broadcastText, matchCountLabel, unmatchedReasonLabel, unmatchedReasonDetail } from "./ig-trends.ts";
 
 test("momentum wording requires measurement", () => {
   assert.equal(momentumLabel({ momentum_state: "measuring", snapshot_count: 1 }), "Measuring · 1 observation so far");
@@ -57,4 +57,9 @@ test("time filter keeps posts inside the window; undated only in all time", () =
   assert.deepEqual(withinWindow(items, "7d", now).map((x) => x.id), ["a", "b"]);
   assert.deepEqual(withinWindow(items, "30d", now).map((x) => x.id), ["a", "b", "c"]);
   assert.equal(withinWindow(items, "all", now).length, 4);
+});
+
+test("tile momentum label stays short", () => {
+  assert.equal(momentumShortLabel({ momentum_state: "rising", momentum: 2.54, velocity_per_hour: 35_600, snapshot_count: 3 }), "Rising 2.5× · 35.6K/h");
+  assert.equal(momentumShortLabel({ momentum_state: "measuring", snapshot_count: 1 }), "Measuring");
 });

@@ -31,7 +31,7 @@ import { useCanEdit } from "@/lib/auth";
 import { apiError } from "@/lib/account-links";
 import { formatTimecode, momentHref } from "@/lib/ai-citations";
 import {
-  withinWindow, TIME_FILTERS, type TimeFilter, sortByTrending, momentumLabel, relativeTime, compact, broadcastText, matchCountLabel, unmatchedReasonLabel, unmatchedReasonDetail, STATUS_TABS,
+  momentumShortLabel, withinWindow, TIME_FILTERS, type TimeFilter, sortByTrending, momentumLabel, relativeTime, compact, broadcastText, matchCountLabel, unmatchedReasonLabel, unmatchedReasonDetail, STATUS_TABS,
 } from "@/lib/ig-trends";
 
 const STATE_STYLE: Record<string, { icon: typeof TrendingUp; cls: string }> = {
@@ -65,7 +65,7 @@ type TileProps = {
 function PostTile(p: TileProps) {
   return (
     <button type="button" onClick={p.onOpen} data-testid={`post-tile-${p.testId}`}
-            className="group text-left border border-border rounded-2xl bg-card shadow-sm overflow-hidden flex flex-col hover:border-primary/60 hover:shadow-md transition focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            className="group min-w-0 text-left border border-border rounded-2xl bg-card shadow-sm overflow-hidden flex flex-col hover:border-primary/60 hover:shadow-md transition focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <div className="relative aspect-square bg-muted">
         {!p.thumbnailUrl && (
           <div className="absolute inset-0 flex items-center justify-center"><Instagram className="h-8 w-8 text-muted-foreground" /></div>
@@ -103,8 +103,8 @@ function OpportunityTile({ opp, onOpen }: { opp: IgTrendOpportunity; onOpen: () 
               matchLabel={matchCountLabel(opp.matches.length, !!opp.matched_at)} hasMatches={opp.matches.length > 0}
               onOpen={onOpen}
               status={
-                <Badge variant="outline" className={`gap-1 text-[11px] ${style.cls}`}>
-                  <StateIcon className="h-3 w-3" /> {opp.momentum_state === "measuring" ? "Measuring" : opp.momentum_state === "older" ? "Older than 7 days" : momentumLabel(opp)}
+                <Badge variant="outline" className={`gap-1 text-[11px] max-w-full min-w-0 ${style.cls}`} title={momentumLabel(opp)}>
+                  <StateIcon className="h-3 w-3 shrink-0" /> <span className="truncate">{momentumShortLabel(opp)}</span>
                 </Badge>
               } />
   );
@@ -428,7 +428,7 @@ export default function TrendsPage() {
   const shownMatched = tiles.filter((t) => t.opp).length;
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto">
+    <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden">
     <div className="p-6 md:p-8 space-y-6 w-full">
       <header className="flex flex-wrap items-start gap-4">
         <div>
