@@ -89,6 +89,10 @@ export default function Login() {
             Forgot password?
           </Link>
         </div>
+        <div className="flex justify-center gap-4 text-xs text-muted-foreground">
+          <Link href="/privacy" className="underline-offset-4 hover:underline hover:text-foreground">Privacy Policy</Link>
+          <Link href="/sms-terms" className="underline-offset-4 hover:underline hover:text-foreground">SMS Terms</Link>
+        </div>
       </div>
     </div>
   );

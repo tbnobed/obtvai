@@ -36,12 +36,16 @@ import TrainingPage from "@/pages/training";
 import AcceptInvitePage from "@/pages/accept-invite";
 import ResetPasswordPage from "@/pages/reset-password";
 import ForgotPasswordPage from "@/pages/forgot-password";
+import PrivacyPage from "@/pages/privacy";
+import SmsTermsPage from "@/pages/sms-terms";
 
 // Public account pages render outside the auth gate, so they work signed-in or out.
 const PUBLIC_ROUTES: Record<string, React.ComponentType> = {
   "/accept-invite": AcceptInvitePage,
   "/reset-password": ResetPasswordPage,
   "/forgot-password": ForgotPasswordPage,
+  "/privacy": PrivacyPage,
+  "/sms-terms": SmsTermsPage,
 };
 
 function is401(error: unknown): boolean {
