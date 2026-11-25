@@ -849,6 +849,19 @@ class UserEmail(Base):
     email: Mapped[str] = mapped_column(String(254), unique=True, nullable=False)
 
 
+class UserSmsConsent(Base):
+    """Per-user SMS opt-in record; keeps consent proof (text, time, IP) for carrier/TCR audits."""
+    __tablename__ = "user_sms_consents"
+    user_id: Mapped[str] = mapped_column(String, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    phone: Mapped[str] = mapped_column(String(20), nullable=False)
+    opted_in: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    consent_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    consented_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    consent_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    opted_out_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+
+
 class AccountLink(Base):
     __tablename__ = "account_links"
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)

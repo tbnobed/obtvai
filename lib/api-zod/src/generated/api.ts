@@ -6550,6 +6550,35 @@ export const ChangePasswordResponse = zod.void()
 
 
 /**
+ * @summary Own SMS opt-in status
+ */
+export const GetSmsConsentResponse = zod.object({
+  "phone": zod.string().nullish(),
+  "opted_in": zod.boolean(),
+  "consented_at": zod.coerce.date().nullish(),
+  "opted_out_at": zod.coerce.date().nullish(),
+  "consent_text": zod.string()
+})
+
+
+/**
+ * @summary Opt in or out of SMS for own account (records consent proof)
+ */
+export const SetSmsConsentBody = zod.object({
+  "phone": zod.string(),
+  "opted_in": zod.boolean()
+})
+
+export const SetSmsConsentResponse = zod.object({
+  "phone": zod.string().nullish(),
+  "opted_in": zod.boolean(),
+  "consented_at": zod.coerce.date().nullish(),
+  "opted_out_at": zod.coerce.date().nullish(),
+  "consent_text": zod.string()
+})
+
+
+/**
  * @summary List all users (admin only)
  */
 export const ListUsersResponseItem = zod.object({

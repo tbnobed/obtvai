@@ -13,10 +13,10 @@ import {
   // Wand2, // Graphics nav hidden
   BarChart3,
   Share2,
-  UserCog,
   ScrollText,
   LogOut,
   KeyRound,
+  UserCog,
   HardDrive,
   ChevronUp,
   Eye,
@@ -238,6 +238,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="w-56">
+                <DropdownMenuItem asChild data-testid="menu-account">
+                  <Link href="/account"><UserCog className="h-4 w-4 mr-2" /> Account &amp; text alerts</Link>
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setPasswordOpen(true)} data-testid="menu-change-password">
                   <KeyRound className="h-4 w-4 mr-2" /> Change password
                 </DropdownMenuItem>

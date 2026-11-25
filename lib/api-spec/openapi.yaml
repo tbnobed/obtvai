@@ -4671,6 +4671,38 @@ paths:
         "401":
           description: Current password incorrect
 
+  /auth/sms:
+    get:
+      operationId: getSmsConsent
+      tags: [auth]
+      summary: Own SMS opt-in status
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SmsConsent"
+    put:
+      operationId: setSmsConsent
+      tags: [auth]
+      summary: Opt in or out of SMS for own account (records consent proof)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SmsConsentInput"
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SmsConsent"
+        "400":
+          description: Invalid phone number
+
   # ── Users (admin) ──────────────────────────────────────────────────────────
   /users:
     get:
@@ -7280,6 +7312,23 @@ components:
               description: Thumbnail URL of the most recent post that has one — card cover preview
             stats:
               $ref: "#/components/schemas/SocialChannelStats"
+
+    SmsConsentInput:
+      type: object
+      required: [phone, opted_in]
+      properties:
+        phone: { type: string }
+        opted_in: { type: boolean }
+
+    SmsConsent:
+      type: object
+      required: [opted_in, consent_text]
+      properties:
+        phone: { type: ["string", "null"] }
+        opted_in: { type: boolean }
+        consented_at: { type: ["string", "null"], format: date-time }
+        opted_out_at: { type: ["string", "null"], format: date-time }
+        consent_text: { type: string }
 
     SocialTopPost:
       type: object

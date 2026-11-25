@@ -1802,6 +1802,26 @@ class PasswordChangeIn(BaseModel):
     new_password: str = Field(min_length=8, max_length=72)
 
 
+SMS_CONSENT_TEXT = (
+    "By checking this box, I agree to receive text messages from OBTV at the number provided, "
+    "including one-time passcodes, service updates and downtime notices. Message frequency varies. "
+    "Message and data rates may apply. Reply STOP to opt out or HELP for help."
+)
+
+
+class SmsConsentIn(BaseModel):
+    phone: str = Field(min_length=7, max_length=32)
+    opted_in: bool
+
+
+class SmsConsentOut(BaseModel):
+    phone: Optional[str] = None
+    opted_in: bool = False
+    consented_at: Optional[datetime] = None
+    opted_out_at: Optional[datetime] = None
+    consent_text: str = SMS_CONSENT_TEXT
+
+
 class UserOut(BaseModel):
     id: str
     username: str

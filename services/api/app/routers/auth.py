@@ -17,8 +17,8 @@ from ..auth import (
     verify_password,
 )
 from ..database import get_db
-from ..models import User, UserSession
-from ..schemas import LoginIn, PasswordChangeIn, SessionUserOut
+from ..models import User, UserSession, UserSmsConsent
+from ..schemas import LoginIn, PasswordChangeIn, SessionUserOut, SmsConsentIn, SmsConsentOut, SMS_CONSENT_TEXT
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -79,3 +79,50 @@ async def change_password(body: PasswordChangeIn, request: Request, db: AsyncSes
     # Keep this session, kill any others.
     await delete_user_sessions(db, db_user.id, keep_token=request.cookies.get(COOKIE_NAME))
     await db.commit()
+
+
+def normalize_us_phone(raw: str) -> str:
+    """Return E.164 (+1XXXXXXXXXX) for a US/Canada number, else raise 400."""
+    digits = "".join(ch for ch in raw if ch.isdigit())
+    if len(digits) == 11 and digits.startswith("1"):
+        digits = digits[1:]
+    if len(digits) != 10 or digits[0] in "01" or digits[3] in "01":
+        raise HTTPException(status_code=400, detail="Enter a valid 10-digit US mobile number")
+    return "+1" + digits
+
+
+def _sms_out(c: UserSmsConsent | None) -> SmsConsentOut:
+    if c is None:
+        return SmsConsentOut()
+    return SmsConsentOut(phone=c.phone, opted_in=c.opted_in, consented_at=c.consented_at,
+                         opted_out_at=c.opted_out_at)
+
+
+@router.get("/sms", response_model=SmsConsentOut)
+async def get_sms_consent(request: Request, db: AsyncSession = Depends(get_db)):
+    user = current_user(request)
+    return _sms_out(await db.get(UserSmsConsent, user.id))
+
+
+@router.put("/sms", response_model=SmsConsentOut)
+async def set_sms_consent(body: SmsConsentIn, request: Request, db: AsyncSession = Depends(get_db)):
+    """The signed-in user opts in or out of SMS. Opt-in stores the exact consent wording, time and IP."""
+    user = current_user(request)
+    phone = normalize_us_phone(body.phone)
+    now = datetime.utcnow()
+    c = await db.get(UserSmsConsent, user.id)
+    if c is None:
+        c = UserSmsConsent(user_id=user.id, phone=phone)
+        db.add(c)
+    if body.opted_in and (not c.opted_in or c.phone != phone):
+        c.consent_text = SMS_CONSENT_TEXT
+        c.consented_at = now
+        c.consent_ip = request.client.host if request.client else None
+        c.opted_out_at = None
+    elif not body.opted_in and c.opted_in:
+        c.opted_out_at = now
+    c.phone = phone
+    c.opted_in = body.opted_in
+    c.updated_at = now
+    await db.commit()
+    return _sms_out(c)

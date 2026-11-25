@@ -1862,6 +1862,22 @@ export type SocialChannelOverview = SocialChannel & ({
   stats: SocialChannelStats;
 });
 
+export interface SmsConsentInput {
+  phone: string;
+  opted_in: boolean;
+}
+
+export interface SmsConsent {
+  /** @nullable */
+  phone?: string | null;
+  opted_in: boolean;
+  /** @nullable */
+  consented_at?: string | null;
+  /** @nullable */
+  opted_out_at?: string | null;
+  consent_text: string;
+}
+
 export interface SocialProgramOverview {
   id: string;
   name: string;

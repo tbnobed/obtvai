@@ -317,6 +317,8 @@ export * from './sentimentOverview';
 export * from './sessionUser';
 export * from './sessionUserRole';
 export * from './similarMomentQuery';
+export * from './smsConsent';
+export * from './smsConsentInput';
 export * from './socialAiSection';
 export * from './socialAnalysisMetrics';
 export * from './socialChannel';

@@ -37,6 +37,7 @@ import AcceptInvitePage from "@/pages/accept-invite";
 import ResetPasswordPage from "@/pages/reset-password";
 import ForgotPasswordPage from "@/pages/forgot-password";
 import PrivacyPage from "@/pages/privacy";
+import AccountPage from "@/pages/account";
 import SmsTermsPage from "@/pages/sms-terms";
 
 // Public account pages render outside the auth gate, so they work signed-in or out.
@@ -103,6 +104,7 @@ function Router() {
         <Route path="/socials" component={Socials} />
         <Route path="/trends" component={TrendsPage} />
         <Route path="/jobs" component={Jobs} />
+        <Route path="/account" component={AccountPage} />
         <Route path="/ai" component={AIQA} />
         <Route path="/search" component={SearchPage} />
         <Route path="/training"><AdminRoute component={TrainingPage} /></Route>

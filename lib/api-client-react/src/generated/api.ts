@@ -207,6 +207,8 @@ import type {
   SentimentOverview,
   SessionUser,
   SimilarMomentQuery,
+  SmsConsent,
+  SmsConsentInput,
   SocialChannel,
   SocialChannelAnalysis,
   SocialChannelInput,
@@ -18697,6 +18699,179 @@ export const useChangePassword = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getChangePasswordMutationOptions(options), queryClient);
+    }
+
+export const getGetSmsConsentUrl = () => {
+
+
+
+
+  return `/api/auth/sms`
+}
+
+/**
+ * @summary Own SMS opt-in status
+ */
+export const getSmsConsent = async ( options?: Parameters<typeof customFetch>[1]): Promise<SmsConsent> => {
+
+  return customFetch<SmsConsent>(getGetSmsConsentUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSmsConsentQueryKey = () => {
+    return [
+    `/api/auth/sms`
+    ] as const;
+    }
+
+
+export const getGetSmsConsentQueryOptions = <TData = Awaited<ReturnType<typeof getSmsConsent>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSmsConsent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSmsConsentQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSmsConsent>>> = ({ signal }) => getSmsConsent({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSmsConsent>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetSmsConsentQueryResult = NonNullable<Awaited<ReturnType<typeof getSmsConsent>>>
+export type GetSmsConsentQueryError = ErrorType<unknown>
+
+
+/** @summary Own SMS opt-in status */
+export function useGetSmsConsent<TData = Awaited<ReturnType<typeof getSmsConsent>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSmsConsent>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSmsConsent>>,
+          TError,
+          Awaited<ReturnType<typeof getSmsConsent>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Own SMS opt-in status */
+export function useGetSmsConsent<TData = Awaited<ReturnType<typeof getSmsConsent>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSmsConsent>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSmsConsent>>,
+          TError,
+          Awaited<ReturnType<typeof getSmsConsent>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Own SMS opt-in status */
+export function useGetSmsConsent<TData = Awaited<ReturnType<typeof getSmsConsent>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSmsConsent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Own SMS opt-in status */
+export function useGetSmsConsent<TData = Awaited<ReturnType<typeof getSmsConsent>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSmsConsent>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetSmsConsentQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSetSmsConsentUrl = () => {
+
+
+
+
+  return `/api/auth/sms`
+}
+
+/**
+ * @summary Opt in or out of SMS for own account (records consent proof)
+ */
+export const setSmsConsent = async (smsConsentInput: SmsConsentInput, options?: Parameters<typeof customFetch>[1]): Promise<SmsConsent> => {
+
+  return customFetch<SmsConsent>(getSetSmsConsentUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(smsConsentInput)
+  }
+);}
+
+
+
+
+
+export const getSetSmsConsentMutationKey = () => ['setSmsConsent'] as const;
+
+export const getSetSmsConsentMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setSmsConsent>>, TError,SetSmsConsentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setSmsConsent>>, TError,SetSmsConsentMutationVariables, TContext> => {
+
+const mutationKey = getSetSmsConsentMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setSmsConsent>>, SetSmsConsentMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  setSmsConsent(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetSmsConsentMutationResult = NonNullable<Awaited<ReturnType<typeof setSmsConsent>>>
+    export type SetSmsConsentMutationBody = BodyType<SmsConsentInput>
+    export type SetSmsConsentMutationError = ErrorType<void>
+    export type SetSmsConsentMutationVariables = {data: BodyType<SmsConsentInput>}
+
+    /** @summary Opt in or out of SMS for own account (records consent proof) */
+export const useSetSmsConsent = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setSmsConsent>>, TError,SetSmsConsentMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof setSmsConsent>>,
+        TError,
+        SetSmsConsentMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetSmsConsentMutationOptions(options), queryClient);
     }
 
 export const getListUsersUrl = () => {
