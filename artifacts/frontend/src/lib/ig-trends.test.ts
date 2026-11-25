@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { momentumLabel, relativeTime, broadcastText, matchCountLabel, unmatchedReasonLabel, unmatchedReasonDetail } from "./ig-trends.ts";
+import { sortByTrending, trendScore, momentumLabel, relativeTime, broadcastText, matchCountLabel, unmatchedReasonLabel, unmatchedReasonDetail } from "./ig-trends.ts";
 
 test("momentum wording requires measurement", () => {
   assert.equal(momentumLabel({ momentum_state: "measuring", snapshot_count: 1 }), "Measuring · 1 observation so far");
@@ -36,4 +36,15 @@ test("unmatched posts explain why they have no episodes", () => {
 
 test("older posts never claim to be measuring", () => {
   assert.equal(momentumLabel({ momentum_state: "older", snapshot_count: 0 }), "Older than 7 days · momentum not tracked");
+});
+
+test("trending sort uses measured pace, else views per hour since posting", () => {
+  const now = Date.parse("2026-11-24T12:00:00Z");
+  const ago = (h: number) => new Date(now - h * 3_600_000).toISOString();
+  const big_old = { id: "a", momentum_state: "older", views: 5_000_000, posted_at: ago(500) }; // 10K/h
+  const fresh = { id: "b", momentum_state: "measuring", views: 400_000, posted_at: ago(10) }; // 40K/h
+  const rising = { id: "c", momentum_state: "rising", velocity_per_hour: 60_000, views: 300_000, posted_at: ago(100) };
+  const unknown = { id: "d", momentum_state: "measuring", views: null, posted_at: ago(1) };
+  assert.deepEqual(sortByTrending([unknown, big_old, fresh, rising], now).map((x) => x.id), ["c", "b", "a", "d"]);
+  assert.equal(trendScore(fresh, now), 40_000);
 });

@@ -31,6 +31,29 @@ export function momentumLabel(o: MomentumLike): string {
   }
 }
 
+type TrendLike = {
+  momentum_state?: string;
+  velocity_per_hour?: number | null;
+  views?: number | null;
+  posted_at?: string | null;
+};
+
+/** Current views per hour: the measured recent pace when snapshots exist,
+ *  otherwise the average since posting. Unknown views rank last. */
+export function trendScore(o: TrendLike, now: number = Date.now()): number {
+  if (o.velocity_per_hour != null && o.momentum_state && o.momentum_state !== "measuring" && o.momentum_state !== "older") {
+    return o.velocity_per_hour;
+  }
+  if (o.views == null || !o.posted_at) return -1;
+  const hours = Math.max(1, (now - new Date(o.posted_at).getTime()) / 3_600_000);
+  return o.views / hours;
+}
+
+/** Highest trending first; ties by total views. */
+export function sortByTrending<T extends TrendLike>(items: T[], now: number = Date.now()): T[] {
+  return [...items].sort((a, b) => trendScore(b, now) - trendScore(a, now) || (b.views ?? 0) - (a.views ?? 0));
+}
+
 export function compact(v: number | null | undefined): string {
   if (v == null) return "—";
   return new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(v);

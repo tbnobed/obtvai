@@ -31,7 +31,7 @@ import { useCanEdit } from "@/lib/auth";
 import { apiError } from "@/lib/account-links";
 import { formatTimecode, momentHref } from "@/lib/ai-citations";
 import {
-  momentumLabel, relativeTime, compact, broadcastText, matchCountLabel, unmatchedReasonLabel, unmatchedReasonDetail, STATUS_TABS,
+  sortByTrending, momentumLabel, relativeTime, compact, broadcastText, matchCountLabel, unmatchedReasonLabel, unmatchedReasonDetail, STATUS_TABS,
 } from "@/lib/ig-trends";
 
 const STATE_STYLE: Record<string, { icon: typeof TrendingUp; cls: string }> = {
@@ -420,10 +420,14 @@ export default function TrendsPage() {
   const otherPosts = data?.other_posts ?? [];
   const openPost = otherPosts.find((p) => p.post_id === openPostId) ?? null;
   const totalPosts = (data?.opportunities.length ?? 0) + otherPosts.length;
+  const tiles = sortByTrending([
+    ...(data?.opportunities ?? []).map((o) => ({ ...o, key: `o-${o.id}`, opp: o, post: null })),
+    ...otherPosts.map((p) => ({ ...p, momentum_state: undefined, velocity_per_hour: null, key: `p-${p.post_id}`, opp: null, post: p })),
+  ]);
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto">
-    <div className="p-6 md:p-8 space-y-6 max-w-7xl mx-auto">
+    <div className="p-6 md:p-8 space-y-6 w-full">
       <header className="flex flex-wrap items-start gap-4">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2"><Instagram className="h-6 w-6 text-pink-500" /> Instagram Trends</h1>
@@ -505,11 +509,12 @@ export default function TrendsPage() {
       ) : (
         <>
           <p className="text-xs text-muted-foreground">
-            {totalPosts} viral videos ({compact(data?.min_views)}+ views) · {data?.opportunities.length ?? 0} with matching episodes · click a video to see details
+            {totalPosts} viral videos ({compact(data?.min_views)}+ views) · {data?.opportunities.length ?? 0} with matching episodes · highest trending first (views per hour) · click a video to see details
           </p>
-          <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-            {(data?.opportunities ?? []).map((o) => <OpportunityTile key={o.id} opp={o} onOpen={() => setOpenId(o.id)} />)}
-            {otherPosts.map((p) => <OtherPostTile key={p.post_id} post={p} onOpen={() => setOpenPostId(p.post_id)} />)}
+          <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(200px,1fr))]">
+            {tiles.map((t) => t.opp
+              ? <OpportunityTile key={t.key} opp={t.opp} onOpen={() => setOpenId(t.opp.id)} />
+              : <OtherPostTile key={t.key} post={t.post!} onOpen={() => setOpenPostId(t.post!.post_id)} />)}
           </div>
         </>
       )}
