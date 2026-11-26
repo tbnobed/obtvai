@@ -204,3 +204,37 @@ def best_hits_per_asset(hits: list[dict], allowed: set[str], min_score: float, l
         if media_id not in best or score > best[media_id]["score"]:
             best[media_id] = hit
     return sorted(best.values(), key=lambda h: -h["score"])[:limit]
+
+
+def graph_usage_percent(headers) -> float | None:
+    """Highest usage percentage Meta reports in X-App-Usage /
+    X-Business-Use-Case-Usage (call count, CPU time, total time).
+    Meta throttles at 100 on any of them. None when no header is present."""
+    import json
+
+    values: list[float] = []
+
+    def take(d):
+        if isinstance(d, dict):
+            for k in ("call_count", "total_cputime", "total_time"):
+                v = d.get(k)
+                if isinstance(v, (int, float)):
+                    values.append(float(v))
+
+    raw_app = headers.get("x-app-usage")
+    if raw_app:
+        try:
+            take(json.loads(raw_app))
+        except ValueError:
+            pass
+    raw_buc = headers.get("x-business-use-case-usage")
+    if raw_buc:
+        try:
+            buc = json.loads(raw_buc)
+        except ValueError:
+            buc = None
+        if isinstance(buc, dict):
+            for entries in buc.values():
+                for e in entries if isinstance(entries, list) else [entries]:
+                    take(e)
+    return max(values) if values else None

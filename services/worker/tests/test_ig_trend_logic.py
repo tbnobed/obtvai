@@ -96,6 +96,17 @@ class MatchingTests(unittest.TestCase):
         self.assertEqual(logic.broadcast_status(None, None, None, NOW), "unknown")
 
 
+class GraphUsageTests(unittest.TestCase):
+    def test_reads_highest_metric(self):
+        h = {"x-app-usage": '{"call_count":42,"total_cputime":10,"total_time":61}'}
+        self.assertEqual(logic.graph_usage_percent(h), 61.0)
+        h = {"x-business-use-case-usage":
+             '{"178":[{"type":"instagram","call_count":90,"total_cputime":3,"total_time":5}]}'}
+        self.assertEqual(logic.graph_usage_percent(h), 90.0)
+        self.assertIsNone(logic.graph_usage_percent({}))
+        self.assertIsNone(logic.graph_usage_percent({"x-app-usage": "not json"}))
+
+
 if __name__ == "__main__":
     unittest.main()
 

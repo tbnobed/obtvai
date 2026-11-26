@@ -92,8 +92,13 @@ DISCOVERY_QUERIES = [
     "faith movie",
 ]
 
-# Graph error codes that mean "stop calling for now" (rate limits / auth).
-_GRAPH_STOP_CODES = {4, 17, 32, 190, 613, 80002, 10}
+# Meta throttles at 100% of the rolling-hour app budget, which the Socials
+# sync shares. Stop at this level so the rest of the app keeps working.
+GRAPH_USAGE_CEILING = 75.0
+# Rate-limit codes: pause until the next run (not an error).
+_GRAPH_LIMIT_CODES = {4, 17, 32, 613, 80001, 80002}
+# Credential / permission codes: stop the run and report it.
+_GRAPH_STOP_CODES = {10, 190}
 _SECRET_RE = re.compile(r"(key|access_token)=[^&\s\"']+", re.IGNORECASE)
 
 
@@ -104,7 +109,11 @@ class GraphError(RuntimeError):
 
 
 class GraphStop(RuntimeError):
-    """Rate limit or credential failure: halt all Graph calls this run."""
+    """Credential failure: halt all Graph calls this run."""
+
+
+class GraphPaused(RuntimeError):
+    """Meta's hourly request budget is (nearly) used: resume next run."""
 
 
 def _safe(exc: Exception) -> str:
@@ -183,6 +192,9 @@ def _discover_web(db, job_id) -> int:
 # ── Meta Graph ───────────────────────────────────────────────────────────────
 
 def _graph_discovery(client, username: str) -> dict | None:
+    # Set after a response reports usage at the ceiling; the next call pauses.
+    if getattr(client, "graph_paused", None):
+        raise GraphPaused(client.graph_paused)
     fields = (
         f"business_discovery.username({username})"
         "{id,username,name,biography,profile_picture_url,followers_count,media_count,"
@@ -192,6 +204,7 @@ def _graph_discovery(client, username: str) -> dict | None:
     )
     r = client.get(f"{GRAPH}/{META_IG_USER_ID}",
                    params={"fields": fields, "access_token": META_ACCESS_TOKEN})
+    usage = logic.graph_usage_percent(r.headers)
     try:
         body = r.json()
     except ValueError:
@@ -201,12 +214,18 @@ def _graph_discovery(client, username: str) -> dict | None:
         err = body["error"] or {}
         code = err.get("code")
         msg = err.get("error_user_msg") or err.get("message") or "Graph API error"
+        if code in _GRAPH_LIMIT_CODES or r.status_code == 429:
+            raise GraphPaused(f"Meta's hourly request limit was reached (code {code})")
         if code in _GRAPH_STOP_CODES:
             raise GraphStop(f"Meta Graph stopped the run (code {code}): {msg}")
         # 100/110 with "cannot find user"/not business → account unavailable.
         raise GraphError(msg, code)
     r.raise_for_status()
-    return body.get("business_discovery") or None
+    result = body.get("business_discovery") or None
+    if usage is not None and usage >= GRAPH_USAGE_CEILING:
+        # This response is valid and gets stored; the next call pauses.
+        client.graph_paused = f"Meta's hourly request budget is {usage:.0f}% used"
+    return result
 
 
 def _store_account_profile(db, account_id: str, bd: dict, now: datetime):
@@ -636,6 +655,7 @@ def monitor_instagram_trends(self, job_id: str | None = None, media_id: str | No
                    progress=2, celery_task_id=self.request.id)
         now = datetime.utcnow()
         problems: list[str] = []
+        paused_note: str | None = None
 
         try:
             _discover_web(db, job_id)
@@ -662,6 +682,17 @@ def monitor_instagram_trends(self, job_id: str | None = None, media_id: str | No
                     p = _poll_tracked(db, client, job_id, now)
                     _log(db, job_id, f"Polled {p['polled']} tracked accounts ({p['failed']} failed); "
                                      f"{p['mentions']} new candidates from @mentions")
+                except GraphPaused as exc:
+                    db.rollback()
+                    left = db.execute(text("""
+                        SELECT count(*) FILTER (WHERE status = 'tracked' AND
+                                 (last_checked_at IS NULL OR last_checked_at < :fresh)),
+                               count(*) FILTER (WHERE status = 'candidate')
+                        FROM ig_trend_accounts
+                    """), {"fresh": now - timedelta(minutes=90)}).one()
+                    paused_note = (f"{exc}. Paused Instagram checks; {left[0]} tracked accounts and "
+                                   f"{left[1]} candidates wait for the next run.")
+                    _log(db, job_id, paused_note)
                 except GraphStop as exc:
                     db.rollback()
                     problems.append(_safe(exc))
@@ -696,7 +727,10 @@ def monitor_instagram_trends(self, job_id: str | None = None, media_id: str | No
 
         if problems:
             raise RuntimeError("; ".join(problems))
-        update_job(db, job_id, status="success", progress=100, finished_at=datetime.utcnow())
+        # A rate-limit pause is expected under Meta's hourly budget: the run
+        # succeeds, the note explains the deferral, polling resumes next run.
+        update_job(db, job_id, status="success", progress=100, finished_at=datetime.utcnow(),
+                   error_message=paused_note)
         return {"ok": True, **counts}
     except Exception as exc:
         db.rollback()
