@@ -9,3 +9,7 @@ description: Locking and dedupe rules for the people/identify/insights subsystem
 
 **Rule:** Singleton job types (e.g. library-wide insights) are deduped by a partial unique index on `processing_jobs (job_type) WHERE status IN ('pending','running')`, with the API catching IntegrityError and returning the existing job.
 **Why:** Check-then-insert dedupe in the endpoint is racy under concurrent requests.
+
+**Rule:** Identify matching against the whole people table must stay vectorized (one matrix product per query), never a per-person Python `_cosine` loop.
+**Why:** With ~30k people the per-person loop took ~3+ minutes of Dell CPU per clip while holding the global identify lock, serializing the whole LLM queue (2026-11-30). The worker-llm container runs on the Dell, which has no GPU; only the LLM calls go to the H100.
+**How to apply:** Any new scoring over all people goes through the in-memory similarity index and keeps it updated when people are created or their prints are blended.

@@ -61,6 +61,158 @@ def _cosine(a, b) -> float:
     return float(np.dot(va, vb) / (na * nb))
 
 
+class _SimIndex:
+    """Cosine similarity of one query against every stored embedding at once.
+
+    Each value equals _cosine(query, stored) for that row (NaN where the row
+    has no embedding), but is computed as one matrix-vector product instead of
+    a Python loop over ~30k people. Rows whose dimension differs from the
+    common one are kept aside and scored with _cosine, so they behave exactly
+    as before (including raising on a real mismatch).
+    """
+
+    def __init__(self, vectors):
+        import numpy as np
+        dims: dict[int, int] = {}
+        for v in vectors:
+            if v and isinstance(v, list):
+                dims[len(v)] = dims.get(len(v), 0) + 1
+        self._dim = max(dims, key=dims.get) if dims else 0
+        n = len(vectors)
+        self._mat = np.zeros((max(n, 1), self._dim), dtype=float)
+        self._norm = np.zeros(max(n, 1), dtype=float)
+        self._has = np.zeros(max(n, 1), dtype=bool)
+        self._odd: dict[int, list] = {}
+        self._n = n
+        for i, v in enumerate(vectors):
+            self.set(i, v)
+
+    def set(self, i: int, v) -> None:
+        import numpy as np
+        if i >= self._mat.shape[0]:
+            grow = max(i + 1, self._mat.shape[0] * 2)
+            mat = np.zeros((grow, self._dim), dtype=float)
+            mat[: self._mat.shape[0]] = self._mat
+            norm = np.zeros(grow, dtype=float)
+            norm[: self._norm.shape[0]] = self._norm
+            has = np.zeros(grow, dtype=bool)
+            has[: self._has.shape[0]] = self._has
+            self._mat, self._norm, self._has = mat, norm, has
+        self._n = max(self._n, i + 1)
+        self._odd.pop(i, None)
+        self._has[i] = False
+        if not v:
+            return
+        a = np.asarray(v, dtype=float)
+        if a.shape != (self._dim,):
+            self._odd[i] = v
+            return
+        self._mat[i] = a
+        self._norm[i] = np.linalg.norm(a)
+        self._has[i] = True
+
+    def sims(self, query):
+        import numpy as np
+        n = self._n
+        out = np.full(n, np.nan)
+        q = np.asarray(query, dtype=float)
+        has = self._has[:n]
+        if has.any():
+            if q.shape != (self._dim,):
+                # Same failure the per-row loop would hit on its first row.
+                _cosine(query, self._mat[int(np.argmax(has))].tolist())
+            qn = np.linalg.norm(q)
+            norms = self._norm[:n]
+            dots = self._mat[:n] @ q
+            with np.errstate(divide="ignore", invalid="ignore"):
+                s = dots / (norms * qn)
+            s[(norms == 0) | (qn == 0)] = -1.0
+            out[has] = s[has]
+        for i, v in self._odd.items():
+            out[i] = _cosine(query, v)
+        return out
+
+
+def _score_candidates(db, job_id, speaker_signals, people, voice_index, face_index):
+    """Score every speaker↔person pair; returns (rank, sim, speaker, idx).
+
+    Same decisions as the original per-person loop: voice match first (with a
+    face veto), otherwise a face match (with a voice veto); face candidates for
+    a speaker only count when nobody voice-matched. Only rows that can pass a
+    threshold are visited, in the original people order.
+    """
+    import numpy as np
+    candidates: list[tuple[float, float, str, int]] = []
+    for spk, (voice, face, _cluster) in speaker_signals.items():
+        vs = voice_index.sims(voice) if voice else None
+        fs = face_index.sims(face) if face else None
+        hits = np.zeros(len(people), dtype=bool)
+        with np.errstate(invalid="ignore"):
+            if vs is not None:
+                hits |= vs >= VOICE_SIM_THRESHOLD
+            if fs is not None:
+                hits |= fs >= FACE_SIM_THRESHOLD
+        voice_cands: list[tuple[float, float, str, int]] = []
+        face_cands: list[tuple[float, float, str, int]] = []
+        for idx in np.flatnonzero(hits).tolist():
+            p = people[idx]
+            if voice and p[3]:
+                sim = float(vs[idx])
+                if sim >= VOICE_SIM_THRESHOLD:
+                    # Face veto: a voice match against a visibly different
+                    # face is a wrong match (drifted/blended voiceprints
+                    # pass 0.75 for the wrong speaker). Reject it rather
+                    # than blending a second real person into this identity.
+                    if face and p[4]:
+                        face_sim = float(fs[idx])
+                        if face_sim < FACE_VETO_THRESHOLD:
+                            append_log(
+                                db, job_id,
+                                f"Vetoed voice match: speaker {spk} vs {p[1]} "
+                                f"(voice sim {sim:.2f}, but face sim {face_sim:.2f})",
+                            )
+                            continue
+                    rank = (sim - VOICE_SIM_THRESHOLD) / (1.0 - VOICE_SIM_THRESHOLD)
+                    voice_cands.append((rank, sim, spk, idx))
+                    continue
+            if face and p[4]:
+                sim = float(fs[idx])
+                if sim >= FACE_SIM_THRESHOLD:
+                    # Voice veto (symmetric to the face veto above): if both
+                    # sides have voiceprints and they clearly contradict, the
+                    # face cluster was likely attached to the wrong speaker
+                    # (e.g. interviewer on screen while the guest talks).
+                    if voice and p[3]:
+                        voice_sim = float(vs[idx])
+                        if voice_sim < VOICE_VETO_THRESHOLD:
+                            append_log(
+                                db, job_id,
+                                f"Vetoed face match: speaker {spk} vs {p[1]} "
+                                f"(face sim {sim:.2f}, but voice sim {voice_sim:.2f})",
+                            )
+                            continue
+                    rank = (sim - FACE_SIM_THRESHOLD) / (1.0 - FACE_SIM_THRESHOLD)
+                    face_cands.append((rank, sim, spk, idx))
+        # Voice is the primary signal: face-based matches for this speaker
+        # only compete when no person voice-matched at all.
+        candidates.extend(voice_cands if voice_cands else face_cands)
+    return candidates
+
+
+def _best_face(face_index, embedding):
+    """(idx, sim) of the first person with the highest face similarity at or
+    above FACE_SIM_THRESHOLD, or (None, 0.0) — same as the original strict
+    `sim > best_sim` scan in people order."""
+    import numpy as np
+    fs = face_index.sims(embedding)
+    with np.errstate(invalid="ignore"):
+        ok = fs >= FACE_SIM_THRESHOLD
+    if not ok.any():
+        return None, 0.0
+    idx = int(np.argmax(np.where(ok, fs, -np.inf)))
+    return idx, float(fs[idx])
+
+
 def _blend(old, new, old_weight: float = 1.0):
     """Weighted running average of two embeddings, renormalized.
 
@@ -343,6 +495,9 @@ def identify_people(self, media_id: str, job_id: str):
             text("SELECT id, display_name, name_source, voice_embedding, face_embedding, thumbnail_url FROM people")
         ).fetchall()
         people = [list(p) for p in people]
+        match_started = time.monotonic()
+        voice_index = _SimIndex([p[3] for p in people])
+        face_index = _SimIndex([p[4] for p in people])
 
         tokenizer = model = None
         touched: list[str] = []
@@ -378,54 +533,7 @@ def identify_people(self, media_id: str, job_id: str):
                 cluster,
             )
 
-        candidates: list[tuple[float, float, str, int]] = []
-        for spk, (voice, face, _cluster) in speaker_signals.items():
-            voice_cands: list[tuple[float, float, str, int]] = []
-            face_cands: list[tuple[float, float, str, int]] = []
-            for idx, p in enumerate(people):
-                if voice and p[3]:
-                    sim = _cosine(voice, p[3])
-                    if sim >= VOICE_SIM_THRESHOLD:
-                        # Face veto: a voice match against a visibly different
-                        # face is a wrong match (drifted/blended voiceprints
-                        # pass 0.75 for the wrong speaker). Reject it rather
-                        # than blending a second real person into this identity.
-                        if face and p[4]:
-                            face_sim = _cosine(face, p[4])
-                            if face_sim < FACE_VETO_THRESHOLD:
-                                append_log(
-                                    db, job_id,
-                                    f"Vetoed voice match: speaker {spk} vs {p[1]} "
-                                    f"(voice sim {sim:.2f}, but face sim {face_sim:.2f})",
-                                )
-                                continue
-                        rank = (sim - VOICE_SIM_THRESHOLD) / (1.0 - VOICE_SIM_THRESHOLD)
-                        voice_cands.append((rank, sim, spk, idx))
-                        continue
-                if face and p[4]:
-                    sim = _cosine(face, p[4])
-                    if sim >= FACE_SIM_THRESHOLD:
-                        # Voice veto (symmetric to the face veto above): if both
-                        # sides have voiceprints and they clearly contradict, the
-                        # face cluster was likely attached to the wrong speaker
-                        # (e.g. interviewer on screen while the guest talks).
-                        if voice and p[3]:
-                            voice_sim = _cosine(voice, p[3])
-                            if voice_sim < VOICE_VETO_THRESHOLD:
-                                append_log(
-                                    db, job_id,
-                                    f"Vetoed face match: speaker {spk} vs {p[1]} "
-                                    f"(face sim {sim:.2f}, but voice sim {voice_sim:.2f})",
-                                )
-                                continue
-                        rank = (sim - FACE_SIM_THRESHOLD) / (1.0 - FACE_SIM_THRESHOLD)
-                        face_cands.append((rank, sim, spk, idx))
-            # Voice is the primary signal: face-based matches for this speaker
-            # only compete when no person voice-matched at all (same semantics
-            # as the old two-pass loop).
-            candidates.extend(voice_cands if voice_cands else face_cands)
-
-        candidates.sort(key=lambda c: c[0], reverse=True)
+        candidates = _score_candidates(db, job_id, speaker_signals, people, voice_index, face_index)
         assignment: dict[str, tuple[int, float]] = {}
         for rank, sim, spk, idx in candidates:
             if spk in assignment or people[idx][0] in assigned_pids:
@@ -465,6 +573,8 @@ def identify_people(self, media_id: str, job_id: str):
                     },
                 )
                 people.append([pid, name, name_source, voice, face, cluster[2] if cluster else None])
+                voice_index.set(len(people) - 1, voice)
+                face_index.set(len(people) - 1, face)
                 new_people += 1
                 append_log(db, job_id, f"New person: {name} (speaker {spk})")
             else:
@@ -500,6 +610,8 @@ def identify_people(self, media_id: str, job_id: str):
                     },
                 )
                 match[3], match[4], match[5] = new_voice, new_face, new_thumb
+                voice_index.set(hit[0], new_voice)
+                face_index.set(hit[0], new_face)
                 append_log(db, job_id, f"Matched speaker {spk} to {match[1]} (sim {best_sim:.2f})")
 
             db.execute(
@@ -537,12 +649,8 @@ def identify_people(self, media_id: str, job_id: str):
         for row in clusters:
             if row[0] in attached_clusters:
                 continue
-            best_p, best_sim = None, 0.0
-            for p in people:
-                if p[4]:
-                    sim = _cosine(row[1], p[4])
-                    if sim >= FACE_SIM_THRESHOLD and sim > best_sim:
-                        best_sim, best_p = sim, p
+            best_idx, best_sim = _best_face(face_index, row[1])
+            best_p = people[best_idx] if best_idx is not None else None
             if best_p is None:
                 screen_secs = _cluster_screen_seconds(row[3])
                 n_appearances = len(row[3] or [])
@@ -579,6 +687,8 @@ def identify_people(self, media_id: str, job_id: str):
                 )
                 db.commit()
                 people.append([pid, name, None, None, [float(x) for x in row[1]], row[2]])
+                voice_index.set(len(people) - 1, None)
+                face_index.set(len(people) - 1, people[-1][4])
                 new_people += 1
                 append_log(
                     db, job_id,
@@ -606,6 +716,11 @@ def identify_people(self, media_id: str, job_id: str):
                 touched.append(best_p[0])
                 append_log(db, job_id, f"Face-only appearance matched to {best_p[1]} (sim {best_sim:.2f})")
             db.commit()
+
+        append_log(
+            db, job_id,
+            f"Matched against {len(people)} people in {time.monotonic() - match_started:.1f}s",
+        )
 
         # Drop auto-created people that no longer have any appearances (stale
         # from re-runs). Manually named people are never auto-deleted — the
