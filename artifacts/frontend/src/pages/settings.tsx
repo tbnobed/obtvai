@@ -68,10 +68,10 @@ function EmailList({ value, onChange, id }: { value: string[]; onChange: (v: str
   );
 }
 
-function Section({ icon, title, description, enabled, onEnabled, children, testKind, onTest, testing, savedEmpty }: {
+function Section({ icon, title, description, enabled, onEnabled, children, testKind, onTest, testing, savedEmpty, dirty }: {
   icon: ReactNode; title: string; description: string; enabled: boolean; onEnabled: (v: boolean) => void;
   children: ReactNode; testKind: NotificationTestInputKind; onTest: (k: NotificationTestInputKind) => void;
-  testing: boolean; savedEmpty: boolean;
+  testing: boolean; savedEmpty: boolean; dirty: boolean;
 }) {
   return (
     <section className="rounded-xl border border-border bg-card p-6 shadow-sm space-y-5">
@@ -90,9 +90,9 @@ function Section({ icon, title, description, enabled, onEnabled, children, testK
       <div>
         <Button type="button" variant="outline" size="sm" disabled={testing || savedEmpty} onClick={() => onTest(testKind)}
                 data-testid={`button-test-${testKind}`}>
-          <Send className="h-3.5 w-3.5 mr-2" />{testing ? "Sending..." : "Send a test now"}
+          <Send className="h-3.5 w-3.5 mr-2" />{testing ? "Sending..." : dirty ? "Save and send a test" : "Send a test now"}
         </Button>
-        {savedEmpty && <span className="ml-3 text-xs text-muted-foreground">Save at least one address to send a test.</span>}
+        {savedEmpty && <span className="ml-3 text-xs text-muted-foreground">Add at least one address to send a test.</span>}
       </div>
     </section>
   );
@@ -194,7 +194,14 @@ export default function SettingsPage() {
       onSettled: () => setTesting(null),
     },
   });
-  const onTest = (kind: NotificationTestInputKind) => { setTesting(kind); test.mutate({ data: { kind } }); };
+  // Unsaved edits are saved first, so the test goes to the addresses shown on screen.
+  const onTest = async (kind: NotificationTestInputKind) => {
+    setTesting(kind);
+    if (dirty && form) {
+      try { await save.mutateAsync({ data: form }); } catch { setTesting(null); return; }
+    }
+    test.mutate({ data: { kind } });
+  };
 
   if (isLoading || !form || !data) {
     return <div className="flex-1 p-8 text-sm text-muted-foreground">Loading settings…</div>;
@@ -218,14 +225,14 @@ export default function SettingsPage() {
         <Section icon={<BellRing className="h-5 w-5" />} title="System down alerts"
                  description="Sent right away when a server, worker or core service stops responding, and again when it recovers."
                  enabled={form.alerts_enabled} onEnabled={(v) => set("alerts_enabled", v)}
-                 testKind="alert" onTest={onTest} testing={testing === "alert"} savedEmpty={!data.alert_emails.length}>
+                 testKind="alert" onTest={onTest} testing={testing === "alert"} savedEmpty={!form.alert_emails.length} dirty={dirty}>
           <EmailList id="alert-emails" value={form.alert_emails} onChange={(v) => set("alert_emails", v)} />
         </Section>
 
         <Section icon={<Newspaper className="h-5 w-5" />} title="Ingestion progress and system log"
                  description="Daily: assets finished, stage-by-stage progress, 2026 catch-up status, errors, stuck jobs, server health and outages from the last 24 hours."
                  enabled={form.ingest_enabled} onEnabled={(v) => set("ingest_enabled", v)}
-                 testKind="ingest" onTest={onTest} testing={testing === "ingest"} savedEmpty={!data.ingest_emails.length}>
+                 testKind="ingest" onTest={onTest} testing={testing === "ingest"} savedEmpty={!form.ingest_emails.length} dirty={dirty}>
           <HourPicker id="select-ingest-hour" value={form.ingest_hour} onChange={(h) => set("ingest_hour", h)} />
           <EmailList id="ingest-emails" value={form.ingest_emails} onChange={(v) => set("ingest_emails", v)} />
         </Section>
@@ -233,7 +240,7 @@ export default function SettingsPage() {
         <Section icon={<TrendingUp className="h-5 w-5" />} title="Instagram trends debrief"
                  description="Daily: the top rising viral videos with links, view counts and matching library episodes, plus new viral videos found in the last 24 hours."
                  enabled={form.trends_enabled} onEnabled={(v) => set("trends_enabled", v)}
-                 testKind="trends" onTest={onTest} testing={testing === "trends"} savedEmpty={!data.trends_emails.length}>
+                 testKind="trends" onTest={onTest} testing={testing === "trends"} savedEmpty={!form.trends_emails.length} dirty={dirty}>
           <HourPicker id="select-trends-hour" value={form.trends_hour} onChange={(h) => set("trends_hour", h)} />
           <EmailList id="trends-emails" value={form.trends_emails} onChange={(v) => set("trends_emails", v)} />
         </Section>
