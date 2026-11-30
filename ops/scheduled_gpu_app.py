@@ -1,4 +1,4 @@
-"""Dedicated RTX launch module; H100 and old-host workers do not import it."""
+"""Scheduled launch module for the GPU-server workers (RTX and H100); ingest-server workers do not import it."""
 from app import celery_app
 from gpu_offhours import configure
 

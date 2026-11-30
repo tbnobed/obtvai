@@ -1,6 +1,11 @@
-"""Reboot-safe Pacific off-hours queue admission for the production RTX workers."""
+"""Reboot-safe Pacific off-hours queue admission for the production GPU-server workers.
+
+Business hours (Mon-Fri 05:00-17:00 Pacific): GPU-server workers do editor work only.
+All other times: they also ingest. The ingest server is not scheduled (ingests 24/7).
+"""
 import json
 import logging
+import os
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -13,6 +18,11 @@ LOG = logging.getLogger(__name__)
 PACIFIC = ZoneInfo("America/Los_Angeles")
 INGEST_QUEUE = "gpu-ingest"
 INTERACTIVE_QUEUES = ("gpu-interactive", "gpu")
+BUSINESS_START_HOUR = 5
+BUSINESS_END_HOUR = 17
+# Workers that never serve editor work (the H100 beside the language model) set
+# this to 0: waiting editor tasks are for other workers and must not hold them back.
+INTERACTIVE_GATE = os.getenv("OFFHOURS_INTERACTIVE_GATE", "1") != "0"
 # Operator-set epoch seconds. Until then, business hours do not block bulk
 # admission; interactive-waiting and in-flight gates still apply. Expires on
 # its own, so a forgotten override cannot outlive its window.
@@ -39,7 +49,8 @@ def off_hours(now):
     if now.tzinfo is None:
         raise ValueError("Schedule requires a timezone-aware timestamp")
     local = now.astimezone(PACIFIC)
-    return local.weekday() >= 5 or local.hour >= 20 or local.hour < 7
+    return (local.weekday() >= 5 or local.hour >= BUSINESS_END_HOUR
+            or local.hour < BUSINESS_START_HOUR)
 
 
 def priority_active(now, raw):
@@ -101,7 +112,7 @@ class OffHoursAdmission(bootsteps.StartStopStep):
                 for priority in priorities:
                     key = queue if priority == 0 else f"{queue}\x06\x16{priority}"
                     pipe.llen(prefix + key)
-            pending = sum(pipe.execute())
+            pending = sum(pipe.execute()) if INTERACTIVE_GATE else 0
             # Includes pre-fetched work, not just the running pool process.
             busy = bool(state.active_requests or state.reserved_requests)
             prefix_key = prefix + PRIORITY_KEY

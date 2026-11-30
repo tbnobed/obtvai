@@ -27,26 +27,32 @@ from gpu_offhours import OffHoursAdmission, admission_reason, off_hours, priorit
 class ScheduleTests(unittest.TestCase):
     def test_weekday_boundaries(self):
         for stamp, expected in [
-            ("2026-11-16T06:59:59-08:00", True),
-            ("2026-11-16T07:00:00-08:00", False),
-            ("2026-11-16T19:59:59-08:00", False),
-            ("2026-11-16T20:00:00-08:00", True),
-            ("2026-11-13T20:00:00-08:00", True),
-            ("2026-11-14T12:00:00-08:00", True),
-            ("2026-11-15T12:00:00-08:00", True),
+            ("2026-11-16T04:59:59-08:00", True),
+            ("2026-11-16T05:00:00-08:00", False),
+            ("2026-11-16T12:00:00-08:00", False),
+            ("2026-11-16T16:59:59-08:00", False),
+            ("2026-11-16T17:00:00-08:00", True),
+            ("2026-11-20T17:00:00-08:00", True),
+            ("2026-11-21T09:00:00-08:00", True),
+            ("2026-11-22T09:00:00-08:00", True),
+            ("2026-11-23T04:59:59-08:00", True),
+            ("2026-11-23T05:00:00-08:00", False),
         ]:
             with self.subTest(stamp=stamp):
                 self.assertEqual(off_hours(datetime.fromisoformat(stamp)), expected)
 
     def test_daylight_saving_and_utc(self):
         for stamp, expected in [
-            ("2026-07-14T02:59:59+00:00", False),
-            ("2026-07-14T03:00:00+00:00", True),
-            ("2026-07-14T14:00:00+00:00", False),
-            ("2026-11-17T03:59:59+00:00", False),
-            ("2026-11-17T04:00:00+00:00", True),
-            ("2026-03-08T10:00:00+00:00", True),
-            ("2026-11-01T09:00:00+00:00", True),
+            # July (PDT, UTC-7): 05:00 local = 12:00 UTC, 17:00 local = 00:00 UTC next day.
+            ("2026-07-14T11:59:59+00:00", True),
+            ("2026-07-14T12:00:00+00:00", False),
+            ("2026-07-14T23:59:59+00:00", False),
+            ("2026-07-15T00:00:00+00:00", True),
+            # November (PST, UTC-8): 05:00 local = 13:00 UTC, 17:00 local = 01:00 UTC next day.
+            ("2026-11-17T12:59:59+00:00", True),
+            ("2026-11-17T13:00:00+00:00", False),
+            ("2026-11-18T00:59:59+00:00", False),
+            ("2026-11-18T01:00:00+00:00", True),
         ]:
             with self.subTest(stamp=stamp):
                 self.assertEqual(off_hours(datetime.fromisoformat(stamp)), expected)
@@ -84,7 +90,7 @@ class ScheduleTests(unittest.TestCase):
             step.reconcile()
             step.consumer.add_task_queue.assert_called_once_with("gpu-ingest")
             step.consumer.task_consumer.consuming_from.return_value = True
-            clock.now.return_value = datetime.fromisoformat("2026-11-16T07:00:00-08:00")
+            clock.now.return_value = datetime.fromisoformat("2026-11-16T05:00:00-08:00")
             step.reconcile()
             step.consumer.cancel_task_queue.assert_called_with("gpu-ingest")
             self.assertIn("business_hours", (Path(tmp) / "status").read_text())
@@ -93,6 +99,26 @@ class ScheduleTests(unittest.TestCase):
             self.assertIn("dependency_check_failed", (Path(tmp) / "status").read_text())
             # Nothing may revoke tasks or stop the running pool.
             step.consumer.pool.terminate.assert_not_called()
+
+    def test_worker_without_editor_role_ignores_waiting_editor_work(self):
+        step = object.__new__(OffHoursAdmission)
+        step.consumer = Mock()
+        step.consumer.app.conf.broker_transport_options = {}
+        step.consumer.hostname = "test-h100"
+        step.client = Mock()
+        step.client.get.return_value = None
+        step.client.pipeline.return_value.execute.return_value = [3] + [0] * 7
+        step.last = None
+        step.consumer.task_consumer.consuming_from.return_value = False
+        with TemporaryDirectory() as tmp, patch("gpu_offhours.Path", lambda _: Path(tmp) / "status"), \
+                patch("gpu_offhours.datetime") as clock:
+            clock.now.return_value = datetime.fromisoformat("2026-11-30T18:00:00-08:00")
+            with patch("gpu_offhours.INTERACTIVE_GATE", True):
+                step.reconcile()
+            step.consumer.add_task_queue.assert_not_called()
+            with patch("gpu_offhours.INTERACTIVE_GATE", False):
+                step.reconcile()
+            step.consumer.add_task_queue.assert_called_once_with("gpu-ingest")
 
     def test_reserved_task_drains_without_revocation(self):
         with patch.object(state, "reserved_requests", {object()}):
