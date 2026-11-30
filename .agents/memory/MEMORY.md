@@ -83,3 +83,4 @@
 - [Meta Graph rate limits](meta-graph-rate-limits.md) — rolling-hour app budget shared by Trends and Socials; stop near 75% usage, throttle codes pause rather than fail.
 - [Alerts and report emails runtime](notifications-runtime.md) — run in API lifespan (SendGrid key only there); off-Dell watchdog not built; bind computed datetimes, not :p - interval.
 - [Claude Studio assistant](studio-claude-assistant.md) — only cloud exception: Studio assistant text with provider=claude; safeguards reuse the local assistant's rules.
+- [LLM JSON invalid escapes](llm-json-escapes.md) — models emit \' in JSON; normalize invalid escapes before json.loads or content-specific assets fail every retry.

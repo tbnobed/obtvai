@@ -179,9 +179,21 @@ def _repair_truncated_json(fragment: str) -> dict | None:
         return None
 
 
+_INVALID_ESCAPE = re.compile(r"\\(.)", re.DOTALL)
+
+
+def _fix_invalid_escapes(text: str) -> str:
+    """Drop backslashes before characters JSON cannot escape. Models write
+    Python-style \\' (e.g. 'The People\\'s Hymnal'), which json.loads rejects
+    outright and which used to make whole analyses fail. Valid escape pairs,
+    including \\\\, are consumed as pairs and left untouched."""
+    return _INVALID_ESCAPE.sub(lambda m: m.group(0) if m.group(1) in '"\\/bfnrtu' else m.group(1), text)
+
+
 def _extract_json(raw: str) -> dict:
     """Pull the first JSON object out of LLM output (may be wrapped in prose/fences).
     If generation was truncated mid-object, salvage the complete leading part."""
+    raw = _fix_invalid_escapes(raw)
     fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", raw, re.DOTALL)
     candidate = fence.group(1) if fence else None
     if candidate is None:
