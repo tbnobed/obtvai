@@ -113,7 +113,7 @@ class Clip:
 class Project:
     id: str
     name: str
-    target_s: float
+    target_s: float | None          # None: no length given -> list moments, never edit the cut
     pool: list[PoolAsset]
     cut: list[Clip] = field(default_factory=list)
     cut_version: int = 0
@@ -137,9 +137,16 @@ class Turn:
     db: object
     assets: dict[str, MediaAsset] = field(default_factory=dict)        # asset id -> row
     saved_version: int | None = None
+    moments_text: str | None = None                                    # validated moments list (no-length turns)
 
 
 # ---------- Prompt assembly ----------
+
+def hms(s: float) -> str:
+    h, rem = divmod(int(round(max(s, 0))), 3600)
+    m, sec = divmod(rem, 60)
+    return f"{h}:{m:02d}:{sec:02d}"
+
 
 def tc(s: float) -> str:
     h, rem = divmod(max(s, 0), 3600)
@@ -169,6 +176,20 @@ How you work:
 - If a revision request is ambiguous, make the most reasonable interpretation and say which one you took.
 
 After saving, reply in two to four sentences: what the cut does, its running time, and anything the editor should check (for example, burned-in lower-thirds you could not avoid). Do not list every clip; the timeline shows them."""
+
+MOMENTS_SYSTEM = """You are the editorial assistant inside OBTV.AI Studio, working for TBN editors and producers.
+This project has no target runtime and the request gives no length, so you do NOT build or change the cut.
+Instead, find the moments in the media pool that best answer the request and submit them with list_moments.
+
+How you work:
+- Read the request closely and review the full usable region of every pool asset (and use search_pool) before choosing.
+- Pick complete passages that work on their own: each starts and ends on a sentence boundary and is not mid-thought.
+- Leave out broadcast intros, paid-program slates, address/phone lower-thirds, teasers and "next time" bumpers unless asked.
+- Follow the editorial rules: never use unusable sources, ineligible sources, or downvoted spans.
+- Choose 5 to 12 moments, strongest first, spread across sources where the material supports it. Give each a short, specific reason it works for the request.
+- If list_moments rejects some moments, read the reasons, fix them, and submit again.
+
+After list_moments succeeds, reply in one or two sentences: what you looked for. Do not repeat the list; it is shown to the editor already."""
 
 
 def editorial_rules(p: Project) -> str:
@@ -204,7 +225,8 @@ def project_context(p: Project, inline: bool) -> list[dict]:
         f"- {a.id} \"{a.title}\": duration {tc(a.duration)}, usable {tc(a.trim_in)}-{tc(a.trim_out)}"
         for a in p.pool
     )
-    parts = [f"Project: {p.name}\nTarget duration: {tc(p.target_s)}\n\nMedia pool:\n{pool_lines}",
+    target = tc(p.target_s) if p.target_s else "none set (list moments only; the cut is not edited)"
+    parts = [f"Project: {p.name}\nTarget duration: {target}\n\nMedia pool:\n{pool_lines}",
              editorial_rules(p)]
     if inline:
         for a in p.pool:
@@ -255,6 +277,20 @@ TOOLS = [
     },
 ]
 
+MOMENTS_TOOL = {
+    "name": "list_moments",
+    "description": "Submit the moments you found, strongest first. Validated server-side and shown to the editor; the cut is not changed.",
+    "input_schema": {"type": "object", "properties": {
+        "moments": {"type": "array", "items": {"type": "object", "properties": {
+            "asset_id": {"type": "string"},
+            "in_s": {"type": "number"},
+            "out_s": {"type": "number"},
+            "why": {"type": "string", "description": "One sentence: why this moment works for the request"}},
+            "required": ["asset_id", "in_s", "out_s", "why"]}}},
+        "required": ["moments"]},
+}
+MOMENTS_TOOLS = [t for t in TOOLS if t["name"] != "save_cut"] + [MOMENTS_TOOL]
+
 
 def snap_to_sentences(c: Clip, a: PoolAsset) -> Clip:
     starts = [l.start for l in a.lines if a.trim_in <= l.start < a.trim_out]
@@ -300,6 +336,51 @@ def validate_cut(p: Project, raw: list[dict]) -> tuple[list[Clip], list[str]]:
                       f"{'Add' if total < p.target_s else 'Remove'} about {abs(total - p.target_s):.1f}s.")
     errors += safeguard_errors(p, raw, clips)
     return clips, errors
+
+
+def validate_moments(p: Project, raw: list[dict]) -> tuple[list[tuple[Clip, str]], list[str]]:
+    """Same source rules as a cut (pool, usable region, sentence boundaries, downvotes,
+    eligibility, readability) — but no runtime target and no locked-clip positions."""
+    pool = {a.id: a for a in p.pool}
+    out, errors = [], []
+    if not raw:
+        return [], ["No moments submitted."]
+    for i, r in enumerate(raw, 1):
+        a = pool.get(r.get("asset_id", ""))
+        if not a:
+            errors.append(f"Moment {i}: {r.get('asset_id')} is not in the media pool.")
+            continue
+        c = snap_to_sentences(Clip(a.id, float(r["in_s"]), float(r["out_s"])), a)
+        where = f"Moment {i} ({a.id} {tc(c.in_s)}-{tc(c.out_s)})"
+        if c.in_s < a.trim_in or c.out_s > a.trim_out:
+            errors.append(f"{where}: outside the usable region {tc(a.trim_in)}-{tc(a.trim_out)}.")
+        elif c.out_s - c.in_s < 1.0:
+            errors.append(f"{where}: shorter than 1 second after snapping to sentence boundaries.")
+        elif any(c.in_s < b and c.out_s > x for x, b in p.downvoted.get(a.id, [])):
+            errors.append(f"{where}: overlaps a downvoted span. Choose material outside it.")
+        elif a.id in p.ineligible:
+            errors.append(f"{where}: source does not meet the brief's requirements ({p.ineligible[a.id]}).")
+        elif a.id in p.unreadable:
+            errors.append(f"{where}: source is unreadable ({p.unreadable[a.id]}).")
+        else:
+            out.append((c, (r.get("why") or "").strip()))
+    return out, errors
+
+
+def format_moments(p: Project, moments: list[tuple[Clip, str]]) -> str:
+    pool = {a.id: a for a in p.pool}
+    rows = []
+    for n, (c, why) in enumerate(moments, 1):
+        said = " ".join(l.text for l in pool[c.asset_id].lines if l.end > c.in_s and l.start < c.out_s)
+        if len(said) > 220:
+            said = said[:217].rsplit(" ", 1)[0] + "…"
+        row = f"{n}. **{c.asset_id}** {hms(c.in_s)}–{hms(c.out_s)} ({c.out_s - c.in_s:.0f}s)"
+        if said:
+            row += f"\n   \"{said}\""
+        if why:
+            row += f"\n   {why}"
+        rows.append(row)
+    return "\n".join(rows)
 
 
 def safeguard_errors(p: Project, raw: list[dict], clips: list[Clip]) -> list[str]:
@@ -352,7 +433,18 @@ async def run_tool(t: Turn, p: Project, name: str, args: dict) -> tuple[str, boo
         except HTTPException as e:
             return f"Search failed: {e.detail}. Retry, or review transcripts with read_transcript.", True
         return json.dumps(hits)[:50_000], False
+    if name == "list_moments":
+        raw = args.get("moments") or []
+        await refresh_sources_adapter(t, p, {r.get("asset_id") for r in raw})
+        moments, errors = validate_moments(p, raw)
+        if errors:
+            return ("Moments rejected, nothing shown:\n" + "\n".join(errors)
+                    + "\nFix or drop these moments and submit the full list again."), True
+        t.moments_text = format_moments(p, moments)
+        return f"Shown to the editor: {len(moments)} moments.", False
     if name == "save_cut":
+        if not p.target_s:
+            return "No target runtime is set, so the cut cannot be edited. Use list_moments.", True
         await refresh_sources_adapter(t, p, {r.get("asset_id") for r in args.get("clips") or []})
         clips, errors = validate_cut(p, args["clips"])
         if errors:
@@ -499,6 +591,10 @@ async def _steps(t: Turn, user_message: str, history: list[dict], deadline: floa
         {"type": "text", "text": user_message},
     ]}])
 
+    moments_mode = not p.target_s
+    system = MOMENTS_SYSTEM if moments_mode else SYSTEM
+    tools = MOMENTS_TOOLS if moments_mode else TOOLS
+
     for _ in range(MAX_STEPS):
         if time.monotonic() > deadline:
             raise TurnRejected(_kept(t, "This review reached the 45-minute processing limit and was stopped."))
@@ -506,8 +602,8 @@ async def _steps(t: Turn, user_message: str, history: list[dict], deadline: floa
             resp = await _anthropic().messages.create(
                 model=MODEL,
                 max_tokens=8000,
-                system=[{"type": "text", "text": SYSTEM}] + project_context(p, inline),
-                tools=TOOLS,
+                system=[{"type": "text", "text": system}] + project_context(p, inline),
+                tools=tools,
                 messages=messages,
             )
         except Exception as e:  # noqa: BLE001
@@ -521,6 +617,7 @@ async def _steps(t: Turn, user_message: str, history: list[dict], deadline: floa
                     "read_transcript": f"Reading {b.input.get('asset_id', '')}",
                     "search_pool": f"Searching: {b.input.get('query', '')}",
                     "save_cut": "Saving cut",
+                    "list_moments": "Checking moments",
                 }.get(b.name, b.name)})
                 content, is_err = await run_tool(t, p, b.name, b.input)
                 if b.name == "save_cut" and not is_err:
@@ -529,6 +626,13 @@ async def _steps(t: Turn, user_message: str, history: list[dict], deadline: floa
 
         if not results:  # final answer
             reply = "".join(b.text for b in resp.content if b.type == "text").strip()
+            if moments_mode:
+                if not t.moments_text:
+                    messages.append({"role": "user", "content": [{"type": "text", "text":
+                        "Submit the moments with list_moments before replying."}]})
+                    continue
+                reply = "\n\n".join(x for x in (reply, t.moments_text,
+                    "The cut was not changed. Tell me how long the cut should be to build one from these.") if x)
             await _finish(t.db, t.assistant_id, reply, t.saved_version)
             yield sse("message", {"text": reply, "version": p.cut_version})
             return
@@ -628,10 +732,8 @@ async def load_project_adapter(t: Turn, user_message: str) -> Project:
         raise TurnRejected("The editorial brief (air-date and exclusion requirements) could not be resolved "
                            f"by the local model: {e}. The draft cut is unchanged.")
 
-    target = brief.get("target_seconds") or row.target_runtime_seconds
-    if not target:
-        raise TurnRejected("Set a target runtime for this project, or say how long the cut should be, "
-                           "then send your request again. Nothing was changed.")
+    # No length anywhere: the turn lists moments and never edits the cut.
+    target = brief.get("target_seconds") or row.target_runtime_seconds or None
     if brief.get("target_seconds"):
         # Same as the local assistant: an explicit runtime becomes the project default.
         row.target_runtime_seconds = int(brief["target_seconds"])
@@ -683,7 +785,7 @@ async def load_project_adapter(t: Turn, user_message: str) -> Project:
             trim_in, trim_out = max(0.0, float(r.get("in") or 0)), min(duration, float(r["out"])) if duration else float(r["out"])
         pool.append(PoolAsset(labels[a.id], a.filename, duration, trim_in, trim_out, lines))
 
-    p = Project(t.project_id, row.name, float(target), pool)
+    p = Project(t.project_id, row.name, float(target) if target else None, pool)
     p.media_ids = {labels[m]: m for m in labels}
     p.filenames = {a.id: a.filename for a in ordered}
     t.assets = {labels[a.id]: a for a in ordered}

@@ -84,3 +84,5 @@
 - [Alerts and report emails runtime](notifications-runtime.md) — run in API lifespan (SendGrid key only there); off-Dell watchdog not built; bind computed datetimes, not :p - interval.
 - [Claude Studio assistant](studio-claude-assistant.md) — only cloud exception: Studio assistant text with provider=claude; safeguards reuse the local assistant's rules.
 - [LLM JSON invalid escapes](llm-json-escapes.md) — models emit \' in JSON; normalize invalid escapes before json.loads or content-specific assets fail every retry.
+- [Library poster frames](library-poster-frames.md) — never frame 0 (bars/slate); create_proxy also runs on old-host ingest-cpu, deploy there too.
+- [Ghost Celery tasks block drains](phantom-running-jobs.md) — a dead child can stay "active" in inspect forever; drain loops must not wait on it.

@@ -33,3 +33,5 @@ App-only deploys must not restart the whole production stack.
 The API reaper now handles ghosts as well: a task still listed by inspect is failed when the result backend shows a terminal state, or when the task started before the latest Postgres/Redis restart, has not written since, and that restart was 6+ hours ago. In both cases the verdict must repeat over 2 cycles. Reaped tasks also have their broker unacked entry released, which stops a duplicate redelivery after the 24h visibility timeout.
 
 **Why:** some stages, such as scene_detect, write no heartbeat until they finish, so a heartbeat-only rule would kill live long runs. The 6h wait after a restart is longer than their silent runs.
+
+**Drain deadlock (2026-11-30):** the old-host ingest-cpu reported a detect_scenes task as active for 6 days, although its DB job had already succeeded elsewhere. Killing the hung child did not clear it, because the parent kept listing it as active. A graceful "wait until idle" deploy therefore never finishes. Before draining, compare active tasks with their DB job status and process liveness, and treat confirmed ghosts as idle.

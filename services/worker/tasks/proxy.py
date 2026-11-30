@@ -104,22 +104,20 @@ def create_proxy(self, media_id: str, job_id: str):
                     append_log(db, job_id, "Archive audio/image uses original source; video proxy skipped")
                     return
                 os.makedirs(THUMBNAILS_DIR, exist_ok=True)
-                thumb_path = os.path.join(THUMBNAILS_DIR, f"{media_id}.jpg")
-                result = subprocess.run(
-                    ["ffmpeg", "-nostdin", "-y", "-ss", "0", "-i", str(candidate),
-                     "-vframes", "1", "-q:v", "2", thumb_path],
-                    capture_output=True, timeout=30,
-                )
+                from tasks.poster import poster_name, write_poster
+                thumb_ok, thumb_note = write_poster(
+                    str(candidate), os.path.join(THUMBNAILS_DIR, poster_name(media_id)))
                 values = dict(proxy_path=str(candidate), processing_stage="proxy_complete",
                               processing_progress=40.0)
-                if result.returncode == 0:
-                    values["thumbnail_url"] = f"{media_id}.jpg"
+                if thumb_ok:
+                    values["thumbnail_url"] = poster_name(media_id)
+                    append_log(db, job_id, f"Thumbnail: {thumb_note}")
                 else:
-                    append_log(db, job_id, "No video thumbnail available for archive source")
+                    append_log(db, job_id, f"No video thumbnail available for archive source: {thumb_note}")
                 update_asset(db, media_id, **values)
                 update_job(db, job_id, status="success", finished_at=datetime.utcnow(), progress=100.0)
                 append_log(db, job_id, "Archive playback uses source directly; no retained proxy generated")
-                if result.returncode == 0:
+                if thumb_ok:
                     from tasks.base import create_job
                     from tasks.sprites import generate_sprite
                     generate_sprite.delay(media_id, create_job(db, media_id, "sprite"))
@@ -230,18 +228,16 @@ def create_proxy(self, media_id: str, job_id: str):
         if rc != 0:
             raise RuntimeError(f"ffmpeg proxy failed with all encoders: {tail}")
 
-        # Extract thumbnail at 10% of duration
-        thumb_path = os.path.join(THUMBNAILS_DIR, f"{media_id}.jpg")
-        seek = max(1, int((duration or 30) * 0.1))
-        thumb_cmd = [
-            "ffmpeg", "-y", "-ss", str(seek), "-i", proxy_path,
-            "-vframes", "1", "-q:v", "2", thumb_path,
-        ]
-        subprocess.run(thumb_cmd, capture_output=True, timeout=30)
+        # Poster frame from program content (skips bars/slate/black lead-in).
+        from tasks.poster import poster_name, write_poster
+        thumb_ok, thumb_note = write_poster(
+            proxy_path, os.path.join(THUMBNAILS_DIR, poster_name(media_id)), duration or None)
+        append_log(db, job_id, f"Thumbnail: {thumb_note}")
 
+        if thumb_ok:
+            update_asset(db, media_id, thumbnail_url=poster_name(media_id))
         update_asset(db, media_id,
             proxy_path=proxy_path,
-            thumbnail_url=f"{media_id}.jpg",
             processing_stage="proxy_complete",
             processing_progress=40.0,
         )
