@@ -32,6 +32,8 @@ ROLES = ("admin", "user", "viewer")
 PUBLIC_PATHS = {
     "/api/auth/login", "/api/healthz", "/api/auth/invite/inspect",
     "/api/auth/invite/accept", "/api/auth/password/forgot", "/api/auth/password/reset",
+    # Checks its own narrow token (off-Dell watchdog reads alert recipients only).
+    "/api/watchdog/recipients",
 }
 
 # Read-style POSTs a viewer may use (exact match unless noted).

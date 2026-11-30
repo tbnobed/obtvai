@@ -1942,3 +1942,60 @@ class RatingUpdateIn(BaseModel):
     # asset_id is tri-state: absent = no change, null = unlink, value = link.
     asset_id: Optional[str] = None
     model_config = {"extra": "forbid"}
+
+
+class NotificationSettingsOut(BaseModel):
+    alert_emails: List[str] = []
+    ingest_emails: List[str] = []
+    trends_emails: List[str] = []
+    alerts_enabled: bool = True
+    ingest_enabled: bool = True
+    trends_enabled: bool = True
+    ingest_hour: int = 7
+    trends_hour: int = 8
+    timezone: str = "America/Los_Angeles"
+    email_configured: bool = False
+    updated_at: Optional[datetime] = None
+    updated_by: Optional[str] = None
+
+
+class NotificationSettingsIn(BaseModel):
+    alert_emails: List[str] = []
+    ingest_emails: List[str] = []
+    trends_emails: List[str] = []
+    alerts_enabled: bool = True
+    ingest_enabled: bool = True
+    trends_enabled: bool = True
+    ingest_hour: int = Field(7, ge=0, le=23)
+    trends_hour: int = Field(8, ge=0, le=23)
+
+
+class NotificationTestIn(BaseModel):
+    kind: str = Field(..., pattern="^(alert|ingest|trends)$")
+
+
+class NotificationTestOut(BaseModel):
+    sent_to: List[str]
+
+
+class MonitorCheckOut(BaseModel):
+    name: str
+    label: str
+    status: str
+    detail: Optional[str] = None
+    last_checked_at: Optional[datetime] = None
+    last_ok_at: Optional[datetime] = None
+    down_since: Optional[datetime] = None
+
+
+class NotificationSendOut(BaseModel):
+    kind: str
+    slot: str
+    sent_at: datetime
+    recipients: int
+    error: Optional[str] = None
+
+
+class MonitorStatusOut(BaseModel):
+    checks: List[MonitorCheckOut]
+    recent_sends: List[NotificationSendOut]

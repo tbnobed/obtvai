@@ -1862,6 +1862,87 @@ export type SocialChannelOverview = SocialChannel & ({
   stats: SocialChannelStats;
 });
 
+export interface NotificationSettingsInput {
+  alert_emails: string[];
+  ingest_emails: string[];
+  trends_emails: string[];
+  alerts_enabled: boolean;
+  ingest_enabled: boolean;
+  trends_enabled: boolean;
+  /**
+     * @minimum 0
+     * @maximum 23
+     */
+  ingest_hour: number;
+  /**
+     * @minimum 0
+     * @maximum 23
+     */
+  trends_hour: number;
+}
+
+export interface NotificationSettings {
+  alert_emails: string[];
+  ingest_emails: string[];
+  trends_emails: string[];
+  alerts_enabled: boolean;
+  ingest_enabled: boolean;
+  trends_enabled: boolean;
+  ingest_hour: number;
+  trends_hour: number;
+  timezone: string;
+  email_configured: boolean;
+  /** @nullable */
+  updated_at?: string | null;
+  /** @nullable */
+  updated_by?: string | null;
+}
+
+export type NotificationTestInputKind = typeof NotificationTestInputKind[keyof typeof NotificationTestInputKind];
+
+
+export const NotificationTestInputKind = {
+  alert: 'alert',
+  ingest: 'ingest',
+  trends: 'trends',
+} as const;
+
+export interface NotificationTestInput {
+  kind: NotificationTestInputKind;
+}
+
+export interface NotificationTestResult {
+  sent_to: string[];
+}
+
+export interface MonitorCheck {
+  name: string;
+  label: string;
+  status: string;
+  /** @nullable */
+  detail?: string | null;
+  /** @nullable */
+  last_checked_at?: string | null;
+  /** @nullable */
+  last_ok_at?: string | null;
+  /** @nullable */
+  down_since?: string | null;
+}
+
+export interface NotificationSend {
+  kind: string;
+  slot: string;
+  sent_at: string;
+  recipients: number;
+  /** @nullable */
+  error?: string | null;
+}
+
+export interface MonitorStatus {
+  checks: MonitorCheck[];
+  recent_sends: NotificationSend[];
+}
+
 export interface SmsConsentInput {
   phone: string;
   opted_in: boolean;

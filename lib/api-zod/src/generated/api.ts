@@ -6579,6 +6579,108 @@ export const SetSmsConsentResponse = zod.object({
 
 
 /**
+ * @summary Alert and report email settings (admin)
+ */
+export const GetNotificationSettingsResponse = zod.object({
+  "alert_emails": zod.array(zod.string()),
+  "ingest_emails": zod.array(zod.string()),
+  "trends_emails": zod.array(zod.string()),
+  "alerts_enabled": zod.boolean(),
+  "ingest_enabled": zod.boolean(),
+  "trends_enabled": zod.boolean(),
+  "ingest_hour": zod.int(),
+  "trends_hour": zod.int(),
+  "timezone": zod.string(),
+  "email_configured": zod.boolean(),
+  "updated_at": zod.coerce.date().nullish(),
+  "updated_by": zod.string().nullish()
+})
+
+
+/**
+ * @summary Save alert and report email settings (admin)
+ */
+export const updateNotificationSettingsBodyIngestHourMin = 0;
+export const updateNotificationSettingsBodyIngestHourMax = 23;
+
+export const updateNotificationSettingsBodyTrendsHourMin = 0;
+export const updateNotificationSettingsBodyTrendsHourMax = 23;
+
+
+
+export const UpdateNotificationSettingsBody = zod.object({
+  "alert_emails": zod.array(zod.string()),
+  "ingest_emails": zod.array(zod.string()),
+  "trends_emails": zod.array(zod.string()),
+  "alerts_enabled": zod.boolean(),
+  "ingest_enabled": zod.boolean(),
+  "trends_enabled": zod.boolean(),
+  "ingest_hour": zod.int().min(updateNotificationSettingsBodyIngestHourMin).max(updateNotificationSettingsBodyIngestHourMax),
+  "trends_hour": zod.int().min(updateNotificationSettingsBodyTrendsHourMin).max(updateNotificationSettingsBodyTrendsHourMax)
+})
+
+export const UpdateNotificationSettingsResponse = zod.object({
+  "alert_emails": zod.array(zod.string()),
+  "ingest_emails": zod.array(zod.string()),
+  "trends_emails": zod.array(zod.string()),
+  "alerts_enabled": zod.boolean(),
+  "ingest_enabled": zod.boolean(),
+  "trends_enabled": zod.boolean(),
+  "ingest_hour": zod.int(),
+  "trends_hour": zod.int(),
+  "timezone": zod.string(),
+  "email_configured": zod.boolean(),
+  "updated_at": zod.coerce.date().nullish(),
+  "updated_by": zod.string().nullish()
+})
+
+
+/**
+ * @summary Send a test alert or report now to the saved recipients (admin)
+ */
+export const SendTestNotificationBody = zod.object({
+  "kind": zod.enum(['alert', 'ingest', 'trends'])
+})
+
+export const SendTestNotificationResponse = zod.object({
+  "sent_to": zod.array(zod.string())
+})
+
+
+/**
+ * @summary Current health checks and recent report sends (admin)
+ */
+export const GetMonitorStatusResponse = zod.object({
+  "checks": zod.array(zod.object({
+  "name": zod.string(),
+  "label": zod.string(),
+  "status": zod.string(),
+  "detail": zod.string().nullish(),
+  "last_checked_at": zod.coerce.date().nullish(),
+  "last_ok_at": zod.coerce.date().nullish(),
+  "down_since": zod.coerce.date().nullish()
+})),
+  "recent_sends": zod.array(zod.object({
+  "kind": zod.string(),
+  "slot": zod.string(),
+  "sent_at": zod.coerce.date(),
+  "recipients": zod.int(),
+  "error": zod.string().nullish()
+}))
+})
+
+
+/**
+ * @summary Stop watching a retired worker (admin)
+ */
+export const ForgetMonitorCheckParams = zod.object({
+  "name": zod.coerce.string()
+})
+
+export const ForgetMonitorCheckResponse = zod.void()
+
+
+/**
  * @summary List all users (admin only)
  */
 export const ListUsersResponseItem = zod.object({

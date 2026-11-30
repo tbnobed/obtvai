@@ -39,6 +39,7 @@ import ForgotPasswordPage from "@/pages/forgot-password";
 import PrivacyPage from "@/pages/privacy";
 import AccountPage from "@/pages/account";
 import SmsTermsPage from "@/pages/sms-terms";
+import SettingsPage from "@/pages/settings";
 
 // Public account pages render outside the auth gate, so they work signed-in or out.
 const PUBLIC_ROUTES: Record<string, React.ComponentType> = {
@@ -116,6 +117,9 @@ function Router() {
         </Route>
         <Route path="/audit">
           <AdminRoute component={AuditLogPage} />
+        </Route>
+        <Route path="/settings">
+          <AdminRoute component={SettingsPage} />
         </Route>
         {/* Old workflow pages now live inside Projects */}
         <Route path="/clips"><Redirect to="/studio" /></Route>

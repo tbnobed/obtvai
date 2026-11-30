@@ -24,7 +24,8 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   TrendingUp,
-  X
+  X,
+  Settings,
 } from "lucide-react";
 import { useChangePassword } from "@workspace/api-client-react";
 import logoUrl from "@assets/obtv.ai_1783921425806.png";
@@ -164,6 +165,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       { href: "/users", label: "Users", icon: UserCog },
       { href: "/training", label: "Model Training", icon: Sparkles },
       { href: "/audit", label: "Audit Log", icon: ScrollText },
+      { href: "/settings", label: "Settings", icon: Settings },
     ] : []),
   ];
 

@@ -1034,3 +1034,54 @@ class CampaignDeliverable(Base):
     campaign: Mapped["Campaign"] = relationship(
         "Campaign", back_populates="deliverables"
     )
+
+
+class NotificationSettings(Base):
+    """Single row (id='default'): who receives down alerts and the two daily reports."""
+    __tablename__ = "notification_settings"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default="default")
+    alert_emails: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    ingest_emails: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    trends_emails: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    alerts_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    ingest_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    trends_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    ingest_hour: Mapped[int] = mapped_column(Integer, nullable=False, default=7)   # America/Los_Angeles
+    trends_hour: Mapped[int] = mapped_column(Integer, nullable=False, default=8)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    updated_by: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class MonitorCheck(Base):
+    """Latest state of one health check. Worker checks are learned on first sight."""
+    __tablename__ = "monitor_checks"
+    name: Mapped[str] = mapped_column(String, primary_key=True)
+    label: Mapped[str] = mapped_column(String, nullable=False)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="unknown")  # up | down | unknown
+    fails: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_ok_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    down_since: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class MonitorEvent(Base):
+    """Down / recovered transitions; feeds the daily system report."""
+    __tablename__ = "monitor_events"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
+    check_name: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    label: Mapped[str] = mapped_column(String, nullable=False)
+    kind: Mapped[str] = mapped_column(String, nullable=False)  # down | up
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
+    emailed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class NotificationSend(Base):
+    """One row per scheduled report slot; the primary key prevents double sends."""
+    __tablename__ = "notification_sends"
+    kind: Mapped[str] = mapped_column(String, primary_key=True)   # ingest | trends
+    slot: Mapped[str] = mapped_column(String, primary_key=True)   # local date YYYY-MM-DD
+    sent_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    recipients: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)

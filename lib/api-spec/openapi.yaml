@@ -4704,6 +4704,84 @@ paths:
           description: Invalid phone number
 
   # ── Users (admin) ──────────────────────────────────────────────────────────
+  /settings/notifications:
+    get:
+      operationId: getNotificationSettings
+      tags: [settings]
+      summary: Alert and report email settings (admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationSettings"
+    put:
+      operationId: updateNotificationSettings
+      tags: [settings]
+      summary: Save alert and report email settings (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotificationSettingsInput"
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationSettings"
+        "422":
+          description: Invalid email address
+
+  /settings/notifications/test:
+    post:
+      operationId: sendTestNotification
+      tags: [settings]
+      summary: Send a test alert or report now to the saved recipients (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotificationTestInput"
+      responses:
+        "200":
+          description: Sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationTestResult"
+
+  /settings/notifications/status:
+    get:
+      operationId: getMonitorStatus
+      tags: [settings]
+      summary: Current health checks and recent report sends (admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitorStatus"
+
+  /settings/notifications/checks/{name}:
+    delete:
+      operationId: forgetMonitorCheck
+      tags: [settings]
+      summary: Stop watching a retired worker (admin)
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Removed
+
   /users:
     get:
       operationId: listUsers
@@ -7312,6 +7390,77 @@ components:
               description: Thumbnail URL of the most recent post that has one — card cover preview
             stats:
               $ref: "#/components/schemas/SocialChannelStats"
+
+    NotificationSettingsInput:
+      type: object
+      required: [alert_emails, ingest_emails, trends_emails, alerts_enabled, ingest_enabled, trends_enabled, ingest_hour, trends_hour]
+      properties:
+        alert_emails: { type: array, items: { type: string } }
+        ingest_emails: { type: array, items: { type: string } }
+        trends_emails: { type: array, items: { type: string } }
+        alerts_enabled: { type: boolean }
+        ingest_enabled: { type: boolean }
+        trends_enabled: { type: boolean }
+        ingest_hour: { type: integer, minimum: 0, maximum: 23 }
+        trends_hour: { type: integer, minimum: 0, maximum: 23 }
+
+    NotificationSettings:
+      type: object
+      required: [alert_emails, ingest_emails, trends_emails, alerts_enabled, ingest_enabled, trends_enabled, ingest_hour, trends_hour, timezone, email_configured]
+      properties:
+        alert_emails: { type: array, items: { type: string } }
+        ingest_emails: { type: array, items: { type: string } }
+        trends_emails: { type: array, items: { type: string } }
+        alerts_enabled: { type: boolean }
+        ingest_enabled: { type: boolean }
+        trends_enabled: { type: boolean }
+        ingest_hour: { type: integer }
+        trends_hour: { type: integer }
+        timezone: { type: string }
+        email_configured: { type: boolean }
+        updated_at: { type: ["string", "null"], format: date-time }
+        updated_by: { type: ["string", "null"] }
+
+    NotificationTestInput:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [alert, ingest, trends] }
+
+    NotificationTestResult:
+      type: object
+      required: [sent_to]
+      properties:
+        sent_to: { type: array, items: { type: string } }
+
+    MonitorCheck:
+      type: object
+      required: [name, label, status]
+      properties:
+        name: { type: string }
+        label: { type: string }
+        status: { type: string }
+        detail: { type: ["string", "null"] }
+        last_checked_at: { type: ["string", "null"], format: date-time }
+        last_ok_at: { type: ["string", "null"], format: date-time }
+        down_since: { type: ["string", "null"], format: date-time }
+
+    NotificationSend:
+      type: object
+      required: [kind, slot, sent_at, recipients]
+      properties:
+        kind: { type: string }
+        slot: { type: string }
+        sent_at: { type: string, format: date-time }
+        recipients: { type: integer }
+        error: { type: ["string", "null"] }
+
+    MonitorStatus:
+      type: object
+      required: [checks, recent_sends]
+      properties:
+        checks: { type: array, items: { $ref: "#/components/schemas/MonitorCheck" } }
+        recent_sends: { type: array, items: { $ref: "#/components/schemas/NotificationSend" } }
 
     SmsConsentInput:
       type: object

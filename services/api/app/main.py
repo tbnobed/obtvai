@@ -566,6 +566,10 @@ async def lifespan(app: FastAPI):
 
     watchdog_task = asyncio.create_task(_auto_retry_loop())
 
+    # Down alerts (every minute) and the daily report emails.
+    from .notifications import runner as notification_runner
+    notifications_task = asyncio.create_task(notification_runner.loop())
+
     yield
 
 
@@ -669,6 +673,9 @@ app.include_router(audit_router.router, prefix="/api")
 app.include_router(media.router, prefix="/api")
 from .routers import dub_review
 app.include_router(dub_review.router, prefix="/api")
+from .routers import notifications as notifications_router
+app.include_router(notifications_router.router, prefix="/api")
+app.include_router(notifications_router.watchdog_router, prefix="/api")
 app.include_router(source_language.router, prefix="/api")
 app.include_router(editorial.router, prefix="/api")
 app.include_router(folders.router, prefix="/api")
