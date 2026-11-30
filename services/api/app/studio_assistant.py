@@ -113,7 +113,7 @@ class Clip:
 class Project:
     id: str
     name: str
-    target_s: float | None          # None: no length given -> list moments, never edit the cut
+    target_s: float | None          # None: no length given -> any runtime is acceptable
     pool: list[PoolAsset]
     cut: list[Clip] = field(default_factory=list)
     cut_version: int = 0
@@ -137,7 +137,7 @@ class Turn:
     db: object
     assets: dict[str, MediaAsset] = field(default_factory=dict)        # asset id -> row
     saved_version: int | None = None
-    moments_text: str | None = None                                    # validated moments list (no-length turns)
+    moments_text: str | None = None                                    # validated moments list (list_moments)
 
 
 # ---------- Prompt assembly ----------
@@ -177,19 +177,28 @@ How you work:
 
 After saving, reply in two to four sentences: what the cut does, its running time, and anything the editor should check (for example, burned-in lower-thirds you could not avoid). Do not list every clip; the timeline shows them."""
 
-MOMENTS_SYSTEM = """You are the editorial assistant inside OBTV.AI Studio, working for TBN editors and producers.
-This project has no target runtime and the request gives no length, so you do NOT build or change the cut.
-Instead, find the moments in the media pool that best answer the request and submit them with list_moments.
+NO_TARGET_SYSTEM = """You are the editorial assistant inside OBTV.AI Studio, working for TBN editors and producers.
+This project has no target runtime and the request gives no length. There is NO length requirement: never ask
+for a length, never tell the editor to set a target runtime, and never refuse because a length is missing.
+
+Choose the tool from what the editor asks for:
+- Asked to find, list, pick or suggest moments (and not to put them in a cut): submit them with list_moments.
+  The cut is not changed.
+- Asked to make, build, place, assemble or edit a cut: build it with save_cut. Any total running time is accepted;
+  let the material decide the length. If the editor asks to put moments you listed earlier into a cut, use exactly
+  those moments (same sources and timecodes, same order unless they say otherwise).
 
 How you work:
 - Read the request closely and review the full usable region of every pool asset (and use search_pool) before choosing.
 - Pick complete passages that work on their own: each starts and ends on a sentence boundary and is not mid-thought.
 - Leave out broadcast intros, paid-program slates, address/phone lower-thirds, teasers and "next time" bumpers unless asked.
-- Follow the editorial rules: never use unusable sources, ineligible sources, or downvoted spans.
-- Choose 5 to 12 moments, strongest first, spread across sources where the material supports it. Give each a short, specific reason it works for the request.
-- If list_moments rejects some moments, read the reasons, fix them, and submit again.
+- Follow the editorial rules: never use unusable sources, ineligible sources, or downvoted spans; keep locked clips.
+- For a moments list, choose 5 to 12 moments, strongest first, spread across sources where the material supports it,
+  each with a short, specific reason it works for the request.
+- If a tool rejects your submission, read the reasons, fix them, and submit again. Do not give up or ask the editor to fix it.
 
-After list_moments succeeds, reply in one or two sentences: what you looked for. Do not repeat the list; it is shown to the editor already."""
+After list_moments succeeds, reply in one or two sentences: what you looked for. Do not repeat the list; it is shown already.
+After save_cut succeeds, reply in two to four sentences: what the cut does, its running time, and anything to check."""
 
 
 def editorial_rules(p: Project) -> str:
@@ -225,7 +234,7 @@ def project_context(p: Project, inline: bool) -> list[dict]:
         f"- {a.id} \"{a.title}\": duration {tc(a.duration)}, usable {tc(a.trim_in)}-{tc(a.trim_out)}"
         for a in p.pool
     )
-    target = tc(p.target_s) if p.target_s else "none set (list moments only; the cut is not edited)"
+    target = tc(p.target_s) if p.target_s else "none set (no length requirement; any running time is accepted)"
     parts = [f"Project: {p.name}\nTarget duration: {target}\n\nMedia pool:\n{pool_lines}",
              editorial_rules(p)]
     if inline:
@@ -289,7 +298,7 @@ MOMENTS_TOOL = {
             "required": ["asset_id", "in_s", "out_s", "why"]}}},
         "required": ["moments"]},
 }
-MOMENTS_TOOLS = [t for t in TOOLS if t["name"] != "save_cut"] + [MOMENTS_TOOL]
+NO_TARGET_TOOLS = TOOLS + [MOMENTS_TOOL]
 
 
 def snap_to_sentences(c: Clip, a: PoolAsset) -> Clip:
@@ -330,8 +339,8 @@ def validate_cut(p: Project, raw: list[dict]) -> tuple[list[Clip], list[str]]:
             errors.append(f"Clip {i}: shorter than 1 second after snapping to sentence boundaries.")
         clips.append(c)
     total = sum(c.out_s - c.in_s for c in clips)
-    tol = max(2.0, p.target_s * DURATION_TOLERANCE)
-    if abs(total - p.target_s) > tol:
+    tol = max(2.0, p.target_s * DURATION_TOLERANCE) if p.target_s else None
+    if tol is not None and abs(total - p.target_s) > tol:
         errors.append(f"Total is {total:.1f}s; target is {p.target_s:.1f}s (±{tol:.1f}s). "
                       f"{'Add' if total < p.target_s else 'Remove'} about {abs(total - p.target_s):.1f}s.")
     errors += safeguard_errors(p, raw, clips)
@@ -443,8 +452,6 @@ async def run_tool(t: Turn, p: Project, name: str, args: dict) -> tuple[str, boo
         t.moments_text = format_moments(p, moments)
         return f"Shown to the editor: {len(moments)} moments.", False
     if name == "save_cut":
-        if not p.target_s:
-            return "No target runtime is set, so the cut cannot be edited. Use list_moments.", True
         await refresh_sources_adapter(t, p, {r.get("asset_id") for r in args.get("clips") or []})
         clips, errors = validate_cut(p, args["clips"])
         if errors:
@@ -591,9 +598,10 @@ async def _steps(t: Turn, user_message: str, history: list[dict], deadline: floa
         {"type": "text", "text": user_message},
     ]}])
 
-    moments_mode = not p.target_s
-    system = MOMENTS_SYSTEM if moments_mode else SYSTEM
-    tools = MOMENTS_TOOLS if moments_mode else TOOLS
+    no_target = not p.target_s
+    system = NO_TARGET_SYSTEM if no_target else SYSTEM
+    tools = NO_TARGET_TOOLS if no_target else TOOLS
+    nudged = False
 
     for _ in range(MAX_STEPS):
         if time.monotonic() > deadline:
@@ -626,13 +634,16 @@ async def _steps(t: Turn, user_message: str, history: list[dict], deadline: floa
 
         if not results:  # final answer
             reply = "".join(b.text for b in resp.content if b.type == "text").strip()
-            if moments_mode:
-                if not t.moments_text:
-                    messages.append({"role": "user", "content": [{"type": "text", "text":
-                        "Submit the moments with list_moments before replying."}]})
-                    continue
-                reply = "\n\n".join(x for x in (reply, t.moments_text,
-                    "The cut was not changed. Tell me how long the cut should be to build one from these.") if x)
+            if no_target and not t.moments_text and t.saved_version is None and not nudged:
+                # One reminder: no length is required, so a refusal over length is never a valid answer.
+                nudged = True
+                messages.append({"role": "user", "content": [{"type": "text", "text":
+                    "No length is required. Do what I asked: use list_moments for moments, or save_cut "
+                    "for a cut of any length. Then reply."}]})
+                continue
+            if t.moments_text:
+                tail = None if t.saved_version is not None else "The cut was not changed."
+                reply = "\n\n".join(x for x in (reply, t.moments_text, tail) if x)
             await _finish(t.db, t.assistant_id, reply, t.saved_version)
             yield sse("message", {"text": reply, "version": p.cut_version})
             return

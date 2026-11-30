@@ -1,4 +1,4 @@
-"""No runtime given: the Claude assistant lists validated moments and never edits the cut."""
+"""No runtime given: no length is required. Moments requests list validated moments; cut requests save a cut of any length."""
 import asyncio
 import unittest
 from types import SimpleNamespace
@@ -45,15 +45,49 @@ class MomentsTests(unittest.TestCase):
         self.assertIn("requirements", errors[1])
         self.assertIn("not in the media pool", errors[2])
 
-    def test_no_target_blocks_save_cut_and_offers_list_moments(self):
+    def test_no_target_saves_cut_of_any_length(self):
         p = project()
         t = sa.Turn("p1", "a1", db=None)
-        content, is_err = asyncio.run(sa.run_tool(t, p, "save_cut", {"clips": [], "summary": ""}))
-        self.assertTrue(is_err)
-        self.assertIn("list_moments", content)
-        names = [x["name"] for x in sa.MOMENTS_TOOLS]
+        clips = [{"asset_id": "HD-A", "in_s": 10, "out_s": 40}, {"asset_id": "HD-B", "in_s": 10, "out_s": 25}]
+        with patch.object(sa, "refresh_sources_adapter", AsyncMock()), \
+             patch.object(sa, "save_cut_version_adapter", AsyncMock(return_value=3)) as save:
+            content, is_err = asyncio.run(sa.run_tool(t, p, "save_cut", {"clips": clips, "summary": "s"}))
+        self.assertFalse(is_err, content)
+        save.assert_called_once()
+        self.assertIn("45.0s", content)
+        names = [x["name"] for x in sa.NO_TARGET_TOOLS]
         self.assertIn("list_moments", names)
-        self.assertNotIn("save_cut", names)
+        self.assertIn("save_cut", names)
+
+    def test_target_still_enforces_length(self):
+        _, errors = sa.validate_cut(project(120), [{"asset_id": "HD-A", "in_s": 10, "out_s": 40}])
+        self.assertTrue(any("target is 120.0s" in e for e in errors))
+
+    def test_no_length_refusal_gets_one_reminder(self):
+        p = project()
+
+        class Resp:
+            def __init__(self, content):
+                self.content = content
+        refuse = SimpleNamespace(type="text", text="Set a target runtime first.")
+        tool = SimpleNamespace(type="tool_use", id="u1", name="save_cut",
+                               input={"clips": [{"asset_id": "HD-A", "in_s": 10, "out_s": 40}], "summary": "s"})
+        done = SimpleNamespace(type="text", text="Built a 30-second cut.")
+        client = SimpleNamespace(messages=SimpleNamespace(create=AsyncMock(side_effect=[Resp([refuse]), Resp([tool]), Resp([done])])))
+        t = sa.Turn("p1", "a1", db=None)
+        finish = AsyncMock()
+        with patch.object(sa, "load_project_adapter", AsyncMock(return_value=p)), \
+             patch.object(sa, "refresh_sources_adapter", AsyncMock()), \
+             patch.object(sa, "save_cut_version_adapter", AsyncMock(return_value=4)), \
+             patch.object(sa, "_anthropic", return_value=client), \
+             patch("app.routers.project_chat._finish", finish):
+            async def go():
+                t.saved_version = None
+                return [e async for e in sa._steps(t, "place these moments in a cut", [], deadline=1e18)]
+            asyncio.run(go())
+        reply = finish.call_args.args[2]
+        self.assertEqual(reply, "Built a 30-second cut.")
+        self.assertNotIn("how long", reply.lower())
 
     def test_list_moments_tool_records_text_without_saving(self):
         p = project()
@@ -95,10 +129,11 @@ class MomentsTests(unittest.TestCase):
         self.assertTrue(reply.startswith("I looked for personal testimony"))
         self.assertIn("**HD-A** 0:00:10–0:00:40", reply)
         self.assertIn("The cut was not changed.", reply)
+        self.assertNotIn("how long", reply.lower())
         self.assertIsNone(finish.call_args.args[3])
         self.assertTrue(any("event: message" in e for e in events))
         kwargs = client.messages.create.call_args_list[0].kwargs
-        self.assertNotIn("save_cut", [x["name"] for x in kwargs["tools"]])
+        self.assertIn("list_moments", [x["name"] for x in kwargs["tools"]])
 
 
 if __name__ == "__main__":
