@@ -21,7 +21,7 @@ if importlib.util.find_spec("redis") is None:
     sys.modules["redis"] = redis
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from gpu_offhours import OffHoursAdmission, admission_reason, off_hours, state
+from gpu_offhours import OffHoursAdmission, admission_reason, off_hours, priority_active, state
 
 
 class ScheduleTests(unittest.TestCase):
@@ -58,6 +58,16 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(admission_reason(now, 0, False), (True, "off_hours_idle"))
         self.assertEqual(admission_reason(now, 1, False), (False, "interactive_waiting"))
         self.assertEqual(admission_reason(now, 0, True), (False, "task_in_progress"))
+
+    def test_priority_override_keeps_editor_gates(self):
+        day = datetime.fromisoformat("2026-11-30T09:00:00-08:00")
+        self.assertEqual(admission_reason(day, 0, False, True), (True, "priority_override"))
+        self.assertEqual(admission_reason(day, 1, False, True), (False, "interactive_waiting"))
+        self.assertEqual(admission_reason(day, 0, True, True), (False, "task_in_progress"))
+        self.assertTrue(priority_active(day, str(day.timestamp() + 60).encode()))
+        self.assertFalse(priority_active(day, str(day.timestamp() - 1).encode()))
+        self.assertFalse(priority_active(day, None))
+        self.assertFalse(priority_active(day, b"garbage"))
 
     def test_reconcile_add_cancel_and_fail_closed(self):
         step = object.__new__(OffHoursAdmission)

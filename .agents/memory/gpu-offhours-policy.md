@@ -30,3 +30,6 @@ CPU workers publishing follow-up stages can introduce this bypass.
 **How to apply:** Distinguish automatic ingestion from editor-requested work
 when routing all downstream GPU stages. Verify actual task execution before
 and after the schedule boundary, not only the admission status.
+
+**Daytime priority override:** Redis key `obtv:gpu_offhours:priority_until` (epoch seconds; set EXAT to expire) lets the RTX admission step accept gpu-ingest during business hours while keeping the interactive-waiting and in-flight gates. Use only on explicit user request for specific priority clips, and delete it when they finish.
+**Why:** On 2026-11-30 the user asked for all ingest workers to rush specific clips; restart-free toggling avoids touching the schedule code again.

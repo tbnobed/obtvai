@@ -13,6 +13,10 @@ LOG = logging.getLogger(__name__)
 PACIFIC = ZoneInfo("America/Los_Angeles")
 INGEST_QUEUE = "gpu-ingest"
 INTERACTIVE_QUEUES = ("gpu-interactive", "gpu")
+# Operator-set epoch seconds. Until then, business hours do not block bulk
+# admission; interactive-waiting and in-flight gates still apply. Expires on
+# its own, so a forgotten override cannot outlive its window.
+PRIORITY_KEY = "obtv:gpu_offhours:priority_until"
 INGEST_TASKS = (
     "tasks.transcribe.transcribe_audio",
     "tasks.diarize.run_diarization",
@@ -38,14 +42,24 @@ def off_hours(now):
     return local.weekday() >= 5 or local.hour >= 20 or local.hour < 7
 
 
-def admission_reason(now, pending_interactive, busy):
-    if not off_hours(now):
+def priority_active(now, raw):
+    if raw is None:
+        return False
+    try:
+        until = float(raw.decode() if isinstance(raw, bytes) else raw)
+    except (TypeError, ValueError, AttributeError):
+        return False
+    return now.timestamp() < until
+
+
+def admission_reason(now, pending_interactive, busy, priority=False):
+    if not off_hours(now) and not priority:
         return False, "business_hours"
     if pending_interactive:
         return False, "interactive_waiting"
     if busy:
         return False, "task_in_progress"
-    return True, "off_hours_idle"
+    return True, "priority_override" if priority and not off_hours(now) else "off_hours_idle"
 
 
 class OffHoursAdmission(bootsteps.StartStopStep):
@@ -90,7 +104,9 @@ class OffHoursAdmission(bootsteps.StartStopStep):
             pending = sum(pipe.execute())
             # Includes pre-fetched work, not just the running pool process.
             busy = bool(state.active_requests or state.reserved_requests)
-            enabled, reason = admission_reason(now, pending, busy)
+            prefix_key = prefix + PRIORITY_KEY
+            priority = priority_active(now, self.client.get(prefix_key))
+            enabled, reason = admission_reason(now, pending, busy, priority)
         except Exception as exc:
             # No successful dependency check means no new bulk work.
             enabled, reason = False, "dependency_check_failed"
