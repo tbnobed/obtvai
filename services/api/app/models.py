@@ -519,6 +519,8 @@ class ProjectChatMessage(Base):
     content: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String, nullable=False, default="ready", server_default="ready")  # running | ready | error
     cut_version: Mapped[int | None] = mapped_column(Integer, nullable=True)  # revision produced by this turn
+    # Acting user for Claude Studio turns; null for older and local-assistant rows.
+    user_id: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 

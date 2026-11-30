@@ -3419,6 +3419,23 @@ export interface ProjectChatMessage {
   created_at: string;
 }
 
+export type StudioAssistantProviderProvider = typeof StudioAssistantProviderProvider[keyof typeof StudioAssistantProviderProvider];
+
+
+export const StudioAssistantProviderProvider = {
+  claude: 'claude',
+  legacy: 'legacy',
+} as const;
+
+export interface StudioAssistantProvider {
+  provider: StudioAssistantProviderProvider;
+}
+
+export interface StudioAssistantRequest {
+  /** @minLength 1 */
+  message: string;
+}
+
 export interface ProjectChatMessageInput {
   /**
      * @minLength 1

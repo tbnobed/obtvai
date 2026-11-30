@@ -822,6 +822,34 @@ def _overlaps_existing(c: dict, existing: list[dict]) -> bool:
     return False
 
 
+def _eligible_sources_query(media_ids: list[str] | None, year: int | None, terms: list[str]):
+    """Ready sources that satisfy the resolved brief's original-air-date and
+    exclusion requirements. Shared by the local and Claude Studio assistants."""
+    eligible = select(MediaAsset.id).where(MediaAsset.status == "ready")
+    if media_ids:
+        eligible = eligible.where(MediaAsset.id.in_(media_ids))
+    if year:
+        eligible = eligible.where(
+            MediaAsset.curator_original_air_date >= datetime(year, 1, 1),
+            MediaAsset.curator_original_air_date < datetime(year + 1, 1, 1),
+        )
+    # Conservative exclusion: reject the whole source when its metadata,
+    # transcript, or identified appearances match an excluded person.
+    for idx, term in enumerate(terms):
+        pattern = "%" + "%".join(re.findall(r"\w+", term)) + "%"
+        eligible = eligible.where(sql_text(f"""
+            NOT (
+                coalesce(media_assets.filename,'') ILIKE :excluded_{idx}
+                OR coalesce(media_assets.synopsis,'') ILIKE :excluded_{idx}
+                OR EXISTS (SELECT 1 FROM transcript_segments ts
+                    WHERE ts.media_id=media_assets.id AND ts.text ILIKE :excluded_{idx})
+                OR EXISTS (SELECT 1 FROM person_appearances pa JOIN people p ON p.id=pa.person_id
+                    WHERE pa.media_id=media_assets.id AND p.display_name ILIKE :excluded_{idx})
+            )
+        """).bindparams(**{f"excluded_{idx}": pattern}))
+    return eligible
+
+
 async def _run_turn(project_id: str, assistant_id: str, user_text: str) -> None:
     from ..services.llm import generate_response
     from ..services.studio_lifecycle import (
@@ -904,29 +932,10 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
         if brief.get("target_seconds") is not None:
             target = float(brief["target_seconds"])
         if constrained:
-            eligible = select(MediaAsset.id).where(MediaAsset.status == "ready")
-            if media_ids:
-                eligible = eligible.where(MediaAsset.id.in_(media_ids))
-            year = brief.get("air_year")
-            if year:
-                eligible = eligible.where(
-                    MediaAsset.curator_original_air_date >= datetime(year, 1, 1),
-                    MediaAsset.curator_original_air_date < datetime(year + 1, 1, 1),
-                )
-            # Conservative exclusion: reject the whole source when its metadata,
-            # transcript, or identified appearances match an excluded person.
-            for idx, term in enumerate(brief.get("excluded_people", []) + brief.get("excluded_sources", [])):
-                pattern = "%" + "%".join(re.findall(r"\w+", term)) + "%"
-                eligible = eligible.where(sql_text(f"""
-                    NOT (
-                        coalesce(media_assets.filename,'') ILIKE :excluded_{idx}
-                        OR coalesce(media_assets.synopsis,'') ILIKE :excluded_{idx}
-                        OR EXISTS (SELECT 1 FROM transcript_segments ts
-                            WHERE ts.media_id=media_assets.id AND ts.text ILIKE :excluded_{idx})
-                        OR EXISTS (SELECT 1 FROM person_appearances pa JOIN people p ON p.id=pa.person_id
-                            WHERE pa.media_id=media_assets.id AND p.display_name ILIKE :excluded_{idx})
-                    )
-                """).bindparams(**{f"excluded_{idx}": pattern}))
+            eligible = _eligible_sources_query(
+                media_ids, brief.get("air_year"),
+                brief.get("excluded_people", []) + brief.get("excluded_sources", []),
+            )
             media_ids = list((await db.execute(eligible)).scalars().all())
             if not media_ids:
                 await _finish(db, assistant_id, "No ready sources match the original-air-date and exclusion requirements. I have not changed the cut or substituted unverified footage.", None)

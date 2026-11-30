@@ -4930,6 +4930,37 @@ export const PostProjectChatMessageResponse = zod.array(PostProjectChatMessageRe
 
 
 /**
+ * @summary Which Studio editorial assistant the server runs (name only, never config)
+ */
+export const GetStudioAssistantProviderResponse = zod.object({
+  "provider": zod.enum(['claude', 'legacy'])
+})
+
+
+/**
+ * Server-Sent Events over the POST response body (read with fetch, not
+ * EventSource). Events: `status` {tool, label} — one replaceable progress
+ * row; `cut` {version, clips} — a new cut version was saved; `message`
+ * {text, version} — the final reply; `error` {message} — the turn failed or
+ * another turn is already running (saved versions are kept). Only available
+ * when the provider is `claude`.
+ * @summary Send a message to the Claude editorial assistant and stream the turn
+ */
+export const StreamStudioAssistantParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+
+
+
+export const StreamStudioAssistantBody = zod.object({
+  "message": zod.string().min(1)
+})
+
+export const StreamStudioAssistantResponse = zod.unknown()
+
+
+/**
  * @summary Current (or a specific) draft cut revision
  */
 export const GetProjectCutParams = zod.object({

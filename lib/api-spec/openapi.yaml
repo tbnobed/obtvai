@@ -3604,6 +3604,55 @@ paths:
         "409":
           description: Assistant is still working on the previous message
 
+  /studio/assistant/provider:
+    get:
+      operationId: getStudioAssistantProvider
+      tags: [projects]
+      summary: Which Studio editorial assistant the server runs (name only, never config)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioAssistantProvider"
+
+  /studio/projects/{id}/assistant:
+    post:
+      operationId: streamStudioAssistant
+      tags: [projects]
+      summary: Send a message to the Claude editorial assistant and stream the turn
+      description: |
+        Server-Sent Events over the POST response body (read with fetch, not
+        EventSource). Events: `status` {tool, label} — one replaceable progress
+        row; `cut` {version, clips} — a new cut version was saved; `message`
+        {text, version} — the final reply; `error` {message} — the turn failed or
+        another turn is already running (saved versions are kept). Only available
+        when the provider is `claude`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StudioAssistantRequest"
+      responses:
+        "200":
+          description: Event stream (status, cut, message, error events)
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          description: Message is empty
+        "409":
+          description: The Claude assistant is turned off on this server (provider is legacy)
+
   /projects/{id}/cut:
     get:
       operationId: getProjectCut
@@ -9137,6 +9186,22 @@ components:
         created_at:
           type: string
           format: date-time
+
+    StudioAssistantProvider:
+      type: object
+      required: [provider]
+      properties:
+        provider:
+          type: string
+          enum: [claude, legacy]
+
+    StudioAssistantRequest:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          minLength: 1
 
     ProjectChatMessageInput:
       type: object

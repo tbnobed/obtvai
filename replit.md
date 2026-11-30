@@ -42,6 +42,7 @@ A fully local AI-powered media intelligence and semantic video search platform. 
 - The Node.js API server in Replit serves mock data so the UI can be previewed without GPU hardware
 - Source media is mounted read-only; no source files are ever modified or deleted
 - Self-hosting is a requirement for everything used by this application. All AI inference is local — no cloud APIs, no data leaves the network after initial model downloads. Recommend only self-hostable models and services.
+- Scoped exception to local-only inference: only the Studio editorial assistant, and only when `STUDIO_ASSISTANT_PROVIDER=claude` (default; `legacy` = the unchanged local assistant), may send text to Anthropic — limited to transcript lines, pool and cut metadata, and user messages. No video, audio, frames or thumbnails leave the network. Everything else stays local (`services/api/app/studio_assistant.py`).
 - Processing jobs are tracked individually with status/progress/logs/retry support
 
 ## Product

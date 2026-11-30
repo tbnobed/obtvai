@@ -10,6 +10,7 @@ import {
   useExportProjectCut,
   useGetProjectCutFeedback, getGetProjectCutFeedbackQueryKey,
   usePostProjectCutFeedback,
+  getGetProjectQueryKey,
 } from "@workspace/api-client-react";
 import type { ProjectChatMessage, ProjectCut, CutClip, Project } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -19,7 +20,7 @@ import { VoiceTextarea } from "@/components/voice-input";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Loader2, Lock, LockOpen, Send, Sparkles, Trash2, Clapperboard, History, Film, Play, Scissors, Download, ThumbsUp, ThumbsDown, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Loader2, Lock, LockOpen, Send, Square, RotateCcw, Sparkles, Trash2, Clapperboard, History, Film, Play, Scissors, Download, ThumbsUp, ThumbsDown, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -32,6 +33,7 @@ import { CutPreviewPlayer } from "./cut-preview-dialog";
 import { CutStrips } from "./cut-strips";
 import { useToast } from "@/hooks/use-toast";
 import { formatTC } from "@/lib/timecode";
+import { useAssistantProvider, useClaudeTurn } from "./use-claude-assistant";
 
 const fmtTime = (s: number) => formatTC(s, 25, false);
 
@@ -162,7 +164,41 @@ export function StudioTab({ project, onOpenPool, focusVersion, fill, onSeekSourc
     },
   });
 
-  const assistantBusy = (messages ?? []).some((m) => m.status === "running");
+  // Which assistant backend runs this panel: Claude streams over SSE; legacy
+  // posts and polls as before. Sending waits until the provider is known.
+  const { data: provider } = useAssistantProvider();
+  const isClaude = provider === "claude";
+  const claude = useClaudeTurn({
+    projectId,
+    currentIds: () => (messages ?? []).map((m) => m.id),
+    refreshMessages: async () => {
+      await queryClient.refetchQueries({ queryKey: getListProjectChatMessagesQueryKey(projectId), exact: true });
+      const rows = queryClient.getQueryData<ProjectChatMessage[]>(getListProjectChatMessagesQueryKey(projectId)) ?? [];
+      return rows.map((m) => m.id);
+    },
+    // Each saved version refreshes the timeline, filmstrip and runtime chip at once.
+    onCut: () => {
+      queryClient.invalidateQueries({ queryKey: getGetProjectCutQueryKey(projectId) });
+      setViewVersion(null);
+    },
+    onDone: () => {
+      queryClient.invalidateQueries({ queryKey: getGetProjectCutQueryKey(projectId) });
+      // The brief can change the project's target runtime.
+      queryClient.invalidateQueries({ queryKey: getGetProjectQueryKey(projectId) });
+    },
+  });
+  // While a Claude turn streams, hide the server rows it creates (the running
+  // placeholder); the status row and pending message stand in for them.
+  const shownMessages = (messages ?? []).filter(
+    (m) => !claude.local.snapshot || claude.local.snapshot.has(m.id),
+  );
+  const lastShown = shownMessages[shownMessages.length - 1];
+  const retryFromHistory =
+    isClaude && !claude.streaming && lastShown?.role === "assistant" && lastShown.status === "error"
+      ? shownMessages.slice(0, -1).reverse().find((m) => m.role === "user")?.content ?? null
+      : null;
+
+  const assistantBusy = (messages ?? []).some((m) => m.status === "running") || claude.streaming || !provider;
   const prevBusy = useRef(assistantBusy);
   useEffect(() => {
     if (prevBusy.current && !assistantBusy) {
@@ -180,7 +216,7 @@ export function StudioTab({ project, onOpenPool, focusVersion, fill, onSeekSourc
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages?.length, assistantBusy]);
+  }, [messages?.length, assistantBusy, claude.local.status, claude.local.error, claude.local.pending]);
 
   const postMutation = usePostProjectChatMessage();
   const updateMutation = useUpdateProjectCut();
@@ -249,6 +285,10 @@ export function StudioTab({ project, onOpenPool, focusVersion, fill, onSeekSourc
     const text = (textOverride ?? input).trim();
     if (!text || assistantBusy) return;
     setInput("");
+    if (isClaude) {
+      void claude.send(text);
+      return;
+    }
     postMutation.mutate(
       { id: projectId, data: { content: text } },
       {
@@ -275,14 +315,14 @@ export function StudioTab({ project, onOpenPool, focusVersion, fill, onSeekSourc
     // Consume a prompt queued before this chat was mounted (e.g. the floating
     // bar fired while the Studio session was still opening).
     const pending = (window as unknown as { __obtvPendingPrompt?: string }).__obtvPendingPrompt;
-    if (typeof pending === "string" && pending.trim() && !assistantBusy) {
+    if (typeof pending === "string" && pending.trim() && !assistantBusy && provider) {
       (window as unknown as { __obtvPendingPrompt?: string }).__obtvPendingPrompt = undefined;
       send(pending);
     }
     window.addEventListener("obtv:studio-prompt", onPrompt);
     return () => window.removeEventListener("obtv:studio-prompt", onPrompt);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assistantBusy, projectId]);
+  }, [assistantBusy, projectId, provider]);
 
   const clips = cut?.clips ?? [];
   const latestVersion = cut?.versions?.length ? Math.max(...cut.versions) : 0;
@@ -381,7 +421,7 @@ export function StudioTab({ project, onOpenPool, focusVersion, fill, onSeekSourc
         </div>
         )}
         <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
-          {!(messages ?? []).length && (
+          {!shownMessages.length && !claude.local.pending && (
             <div className="text-sm text-muted-foreground space-y-3 pt-4">
               <p>Tell me what to build — I'll assemble a cut from this footage and revise it as we talk. You can also just ask questions about what's in it.</p>
               <div className="flex flex-wrap gap-2">
@@ -404,7 +444,7 @@ export function StudioTab({ project, onOpenPool, focusVersion, fill, onSeekSourc
               <p className="text-xs">Then refine: "make it shorter", "less of the host", "drop clip 2", "render it".</p>
             </div>
           )}
-          {(messages ?? []).map((m) => (
+          {shownMessages.map((m) => (
             <div key={m.id} className={m.role === "user" ? "flex justify-end" : "flex justify-start"}>
               <div
                 className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${
@@ -440,11 +480,51 @@ export function StudioTab({ project, onOpenPool, focusVersion, fill, onSeekSourc
                         cut v{m.cut_version}
                       </button>
                     )}
+                    {m.id === lastShown?.id && retryFromHistory && (
+                      <Button
+                        size="sm" variant="outline" className="mt-2 h-7 text-xs"
+                        onClick={() => claude.retry(retryFromHistory)}
+                        data-testid="button-retry-chat"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 mr-1.5" /> Retry
+                      </Button>
+                    )}
                   </>
                 )}
               </div>
             </div>
           ))}
+          {claude.local.pending && (
+            <div className="flex justify-end">
+              <div className="max-w-[85%] rounded-lg px-3 py-2 text-sm bg-primary text-primary-foreground whitespace-pre-wrap" data-testid="chat-msg-pending">
+                {claude.local.pending}
+              </div>
+            </div>
+          )}
+          {claude.streaming && (
+            <div className="flex justify-start">
+              <div className="max-w-[85%] rounded-lg px-3 py-2 text-sm bg-muted/60" data-testid="chat-status-row">
+                <span className="inline-flex items-center gap-2 text-muted-foreground">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  {claude.local.status ?? "Thinking…"}
+                </span>
+              </div>
+            </div>
+          )}
+          {claude.local.error && !claude.streaming && (
+            <div className="flex justify-start">
+              <div className="max-w-[85%] rounded-lg px-3 py-2 text-sm bg-muted/60" data-testid="chat-error-bubble">
+                <p className="text-destructive">{claude.local.error}</p>
+                <Button
+                  size="sm" variant="outline" className="mt-2 h-7 text-xs"
+                  onClick={() => claude.retry()}
+                  data-testid="button-retry-chat"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 mr-1.5" /> Retry
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
         <div className="p-3 border-t border-border flex gap-2">
           <VoiceTextarea
@@ -454,11 +534,16 @@ export function StudioTab({ project, onOpenPool, focusVersion, fill, onSeekSourc
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
             }}
-            placeholder={assistantBusy ? "Assistant is working…" : "Describe the cut you want, or how to change it…"}
+            placeholder={!provider ? "Connecting to the assistant…" : assistantBusy ? "Assistant is working…" : "Describe the cut you want, or how to change it…"}
             className="min-h-[42px] max-h-32 resize-none text-sm"
             disabled={assistantBusy}
             data-testid="input-chat"
           />
+          {claude.streaming && (
+            <Button size="icon" variant="outline" onClick={claude.stop} title="Stop" data-testid="button-stop-chat">
+              <Square className="w-4 h-4" />
+            </Button>
+          )}
           <Button size="icon" onClick={() => send()} disabled={assistantBusy || !input.trim()} data-testid="button-send-chat">
             <Send className="w-4 h-4" />
           </Button>

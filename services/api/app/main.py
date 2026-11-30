@@ -36,6 +36,7 @@ from .routers import training
 from .routers import editorial
 from .routers import account_links
 from .routers import source_language
+from . import studio_assistant
 
 
 # Columns created as `json` by earlier versions must become `jsonb` so workers
@@ -141,6 +142,8 @@ _COLUMN_MIGRATIONS = [
     # Instagram view counts (viral filter).
     ("ig_trend_posts", "views", "BIGINT"),
     ("ig_trend_post_snapshots", "views", "BIGINT"),
+    # Acting user on Studio assistant chat turns (Claude provider).
+    ("project_chat_messages", "user_id", "VARCHAR"),
 ]
 
 
@@ -693,6 +696,8 @@ app.include_router(stories.router, prefix="/api")
 app.include_router(projects.router, prefix="/api")
 app.include_router(project_chat.router, prefix="/api")
 app.include_router(project_chat.cut_router, prefix="/api")
+# Claude Studio assistant: POST /api/studio/projects/{project_id}/assistant
+app.include_router(studio_assistant.router, prefix="/api")
 app.include_router(voice.router, prefix="/api")
 app.include_router(graphics.router, prefix="/api")
 app.include_router(ig_trends.router, prefix="/api")

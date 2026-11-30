@@ -2124,6 +2124,90 @@ router.post("/projects/:id/chat/messages", (req, res) => {
   res.status(202).json([userMsg, asst]);
 });
 
+// ── Claude Studio assistant (preview mock) ────────────────────────────────
+// Production: services/api/app/studio_assistant.py. The provider name is the
+// only setting exposed; the mock always reports "claude" so the preview shows
+// the streaming flow.
+router.get("/studio/assistant/provider", (_req, res) => {
+  res.json({ provider: "claude" });
+});
+
+router.post("/studio/projects/:id/assistant", (req, res) => {
+  const p = projects.find((x) => x.id === req.params.id);
+  if (!p) { res.status(404).json({ detail: "Project not found" }); return; }
+  const message = String(req.body?.message || "").trim();
+  if (!message) { res.status(400).json({ detail: "Message is empty" }); return; }
+  res.status(200);
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders();
+  const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  const msgs = (projectChat[p.id] ||= []);
+  if (msgs.some((m) => m.status === "running")) {
+    send("error", { message: "The assistant is still working on the previous message for this project. Wait for it to finish, then send again." });
+    res.end();
+    return;
+  }
+  const now = Date.now();
+  msgs.push({ id: `pcm-${now}-u`, role: "user", content: message, status: "ready", cut_version: null, created_at: new Date(now).toISOString() });
+  const asst = { id: `pcm-${now}-a`, role: "assistant", content: null as string | null, status: "running", cut_version: null as number | null, created_at: new Date(now + 1).toISOString() };
+  msgs.push(asst);
+  touchProject(p.id);
+
+  const revs = (projectCuts[p.id] ||= []);
+  const prev = revs[revs.length - 1];
+  const pool = (p.media_ids?.length ? assets.filter((a) => p.media_ids!.includes(a.id)) : assets).slice(0, 2);
+  const label = (f: string) => f.replace(/\.[A-Za-z0-9]{1,5}$/, "");
+  const steps: { delay: number; run: () => void }[] = [
+    ...pool.map((a) => ({ delay: 700, run: () => send("status", { tool: "read_transcript", label: `Reading ${label(a.filename)}` }) })),
+    { delay: 900, run: () => send("status", { tool: "search_pool", label: `Searching: ${message.slice(0, 60)}` }) },
+    { delay: 900, run: () => send("status", { tool: "save_cut", label: "Saving cut" }) },
+    {
+      delay: 600, run: () => {
+        const locked = prev ? prev.clips.filter((c) => c.locked) : [];
+        const fresh = mockCutClips(5).filter((c) => !locked.some((b) => b.media_id === c.media_id && b.start_time === c.start_time));
+        const clips = [...locked, ...fresh];
+        const rev: MockCutRev = {
+          version: (prev?.version ?? 0) + 1, clips,
+          summary: prev ? `Revised per "${message.slice(0, 60)}"` : `First cut for "${message.slice(0, 60)}"`,
+          source: "assistant", created_at: new Date().toISOString(),
+        };
+        revs.push(rev);
+        asst.cut_version = rev.version;
+        send("cut", { version: rev.version, clips: clips.map((c) => ({ asset_id: label(c.filename), in_s: c.start_time, out_s: c.end_time, note: "", locked: c.locked })) });
+      },
+    },
+    {
+      delay: 900, run: () => {
+        const rev = revs[revs.length - 1];
+        const secs = Math.round(rev.clips.reduce((s, c) => s + c.end_time - c.start_time, 0));
+        asst.content = `Saved cut v${rev.version}: ${rev.clips.length} clips, ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}. It opens on the strongest moment from ${rev.clips[0]?.filename ?? "the pool"} and keeps any locked clips in place. Check the lower-thirds in clip 2 before rendering (preview mock reply).`;
+        asst.status = "ready";
+        send("message", { text: asst.content, version: rev.version });
+        res.end();
+      },
+    },
+  ];
+  let i = 0;
+  let timer: NodeJS.Timeout | null = null;
+  const next = () => {
+    if (i >= steps.length) return;
+    const step = steps[i++];
+    timer = setTimeout(() => { step.run(); next(); }, step.delay);
+  };
+  res.on("close", () => {
+    if (asst.status !== "running") return;
+    // Client stopped the stream: keep saved versions, close the turn cleanly.
+    if (timer) clearTimeout(timer);
+    asst.status = "error";
+    asst.content = asst.cut_version != null
+      ? `Stopped before finishing. The last saved version is v${asst.cut_version}; it is intact.`
+      : "Stopped before finishing. The draft cut is unchanged.";
+  });
+  next();
+});
+
 router.get("/projects/:id/cut", (req, res) => {
   const revs = projectCuts[req.params.id] || [];
   if (req.query.version !== undefined) {

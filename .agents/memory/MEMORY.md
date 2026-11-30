@@ -82,3 +82,4 @@
 - [Dell runner cascade](dell-runner-cascade.md) — old abort-on-exit runner stopped all services on any one restart; now --no-recreate, deploy one service via up -d --no-deps.
 - [Meta Graph rate limits](meta-graph-rate-limits.md) — rolling-hour app budget shared by Trends and Socials; stop near 75% usage, throttle codes pause rather than fail.
 - [Alerts and report emails runtime](notifications-runtime.md) — run in API lifespan (SendGrid key only there); off-Dell watchdog not built; bind computed datetimes, not :p - interval.
+- [Claude Studio assistant](studio-claude-assistant.md) — only cloud exception: Studio assistant text with provider=claude; safeguards reuse the local assistant's rules.

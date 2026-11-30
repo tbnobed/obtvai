@@ -231,6 +231,8 @@ import type {
   StoryJob,
   StoryRequestIn,
   StreamDubParams,
+  StudioAssistantProvider,
+  StudioAssistantRequest,
   TightenInput,
   TightenResult,
   TokenInput,
@@ -14784,6 +14786,194 @@ export const usePostProjectChatMessage = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getPostProjectChatMessageMutationOptions(options), queryClient);
+    }
+
+export const getGetStudioAssistantProviderUrl = () => {
+
+
+
+
+  return `/api/studio/assistant/provider`
+}
+
+/**
+ * @summary Which Studio editorial assistant the server runs (name only, never config)
+ */
+export const getStudioAssistantProvider = async ( options?: Parameters<typeof customFetch>[1]): Promise<StudioAssistantProvider> => {
+
+  return customFetch<StudioAssistantProvider>(getGetStudioAssistantProviderUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetStudioAssistantProviderQueryKey = () => {
+    return [
+    `/api/studio/assistant/provider`
+    ] as const;
+    }
+
+
+export const getGetStudioAssistantProviderQueryOptions = <TData = Awaited<ReturnType<typeof getStudioAssistantProvider>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStudioAssistantProvider>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetStudioAssistantProviderQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getStudioAssistantProvider>>> = ({ signal }) => getStudioAssistantProvider({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getStudioAssistantProvider>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetStudioAssistantProviderQueryResult = NonNullable<Awaited<ReturnType<typeof getStudioAssistantProvider>>>
+export type GetStudioAssistantProviderQueryError = ErrorType<unknown>
+
+
+/** @summary Which Studio editorial assistant the server runs (name only, never config) */
+export function useGetStudioAssistantProvider<TData = Awaited<ReturnType<typeof getStudioAssistantProvider>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStudioAssistantProvider>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getStudioAssistantProvider>>,
+          TError,
+          Awaited<ReturnType<typeof getStudioAssistantProvider>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Which Studio editorial assistant the server runs (name only, never config) */
+export function useGetStudioAssistantProvider<TData = Awaited<ReturnType<typeof getStudioAssistantProvider>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStudioAssistantProvider>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getStudioAssistantProvider>>,
+          TError,
+          Awaited<ReturnType<typeof getStudioAssistantProvider>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Which Studio editorial assistant the server runs (name only, never config) */
+export function useGetStudioAssistantProvider<TData = Awaited<ReturnType<typeof getStudioAssistantProvider>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStudioAssistantProvider>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Which Studio editorial assistant the server runs (name only, never config) */
+export function useGetStudioAssistantProvider<TData = Awaited<ReturnType<typeof getStudioAssistantProvider>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStudioAssistantProvider>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetStudioAssistantProviderQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getStreamStudioAssistantUrl = (id: string,) => {
+
+
+
+
+  return `/api/studio/projects/${id}/assistant`
+}
+
+/**
+ * Server-Sent Events over the POST response body (read with fetch, not
+ * EventSource). Events: `status` {tool, label} — one replaceable progress
+ * row; `cut` {version, clips} — a new cut version was saved; `message`
+ * {text, version} — the final reply; `error` {message} — the turn failed or
+ * another turn is already running (saved versions are kept). Only available
+ * when the provider is `claude`.
+ * @summary Send a message to the Claude editorial assistant and stream the turn
+ */
+export const streamStudioAssistant = async (id: string,
+    studioAssistantRequest: StudioAssistantRequest, options?: Parameters<typeof customFetch>[1]): Promise<string> => {
+
+  return customFetch<string>(getStreamStudioAssistantUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(studioAssistantRequest)
+  }
+);}
+
+
+
+
+
+export const getStreamStudioAssistantMutationKey = () => ['streamStudioAssistant'] as const;
+
+export const getStreamStudioAssistantMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof streamStudioAssistant>>, TError,StreamStudioAssistantMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof streamStudioAssistant>>, TError,StreamStudioAssistantMutationVariables, TContext> => {
+
+const mutationKey = getStreamStudioAssistantMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof streamStudioAssistant>>, StreamStudioAssistantMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  streamStudioAssistant(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StreamStudioAssistantMutationResult = NonNullable<Awaited<ReturnType<typeof streamStudioAssistant>>>
+    export type StreamStudioAssistantMutationBody = BodyType<StudioAssistantRequest>
+    export type StreamStudioAssistantMutationError = ErrorType<void>
+    export type StreamStudioAssistantMutationVariables = {id: string;data: BodyType<StudioAssistantRequest>}
+
+    /**
+ * Server-Sent Events over the POST response body (read with fetch, not
+ * EventSource). Events: `status` {tool, label} — one replaceable progress
+ * row; `cut` {version, clips} — a new cut version was saved; `message`
+ * {text, version} — the final reply; `error` {message} — the turn failed or
+ * another turn is already running (saved versions are kept). Only available
+ * when the provider is `claude`.
+ * @summary Send a message to the Claude editorial assistant and stream the turn
+ */
+export const useStreamStudioAssistant = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof streamStudioAssistant>>, TError,StreamStudioAssistantMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof streamStudioAssistant>>,
+        TError,
+        StreamStudioAssistantMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStreamStudioAssistantMutationOptions(options), queryClient);
     }
 
 export const getGetProjectCutUrl = (id: string,

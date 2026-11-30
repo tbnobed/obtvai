@@ -12,6 +12,8 @@ pydantic==2.10.3
 pydantic-settings==2.6.1
 python-multipart==0.0.34
 httpx==0.28.1
+# Studio editorial assistant only (scoped cloud exception; see app/studio_assistant.py)
+anthropic==2.14.0
 sentence-transformers==5.6.0
 torch==2.13.0+cu130
 transformers==5.10.4

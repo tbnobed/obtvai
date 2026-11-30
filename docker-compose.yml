@@ -199,6 +199,11 @@ services:
       SENDGRID_API_KEY: "${SENDGRID_API_KEY:-}"
       MAIL_FROM: "${MAIL_FROM:-alerts@obedtv.com}"
       PUBLIC_APP_URL: "${PUBLIC_APP_URL:-https://ai.obtv.io}"
+      # Studio editorial assistant (scoped cloud exception; API-only, never
+      # passed to workers). claude = Anthropic, legacy = local assistant.
+      STUDIO_ASSISTANT_PROVIDER: "${STUDIO_ASSISTANT_PROVIDER:-claude}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      STUDIO_MODEL: "${STUDIO_MODEL:-claude-opus-5-5}"
     # Lets containers reach the host's ComfyUI at host.docker.internal:8188.
     extra_hosts:
       - "host.docker.internal:host-gateway"
