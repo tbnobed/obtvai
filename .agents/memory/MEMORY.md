@@ -1,4 +1,4 @@
-- [Trend monitoring priorities](trend-monitoring-policy.md) — Instagram first for Christian values and entertainment, matched to finished library media.
+- [Trend monitoring priorities](trend-monitoring-policy.md) — Instagram first, Christian values; accounts need faith evidence beyond a name + clean content gates.
 - [Celery/SQLAlchemy worker pitfalls](celery-redis-pitfalls.md) — publish via Celery send_task not raw Redis; use CAST(:p AS jsonb) not ::casts in text(); rollback before error-status writes.
 - [Bound Celery child stages](celery-redis-pitfalls.md) — synchronous stages that report state still need genuine task IDs and Celery request context; direct .run() bypasses both.
 - [nginx in Docker caches upstream IPs](docker-nginx-dns.md) — static upstream blocks 502 after backend rebuilds; use resolver 127.0.0.11 + variable proxy_pass.

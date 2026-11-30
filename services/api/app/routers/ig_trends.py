@@ -180,6 +180,8 @@ async def get_instagram_trends(
     if status in ("active", "new"):
         # Saved posts stay visible; editors already chose them.
         opp_filter = opp_filter & ((TrendOpportunity.status == "saved") | _viral())
+        # Excluded or rejected accounts disappear at once, not at the next worker run.
+        opp_filter = opp_filter & (IgTrendAccount.status == "tracked")
     rows = (await db.execute(
         _opp_query().where(opp_filter)
         .order_by(IgTrendPost.posted_at.desc()).limit(1000)

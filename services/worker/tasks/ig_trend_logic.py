@@ -238,3 +238,51 @@ def graph_usage_percent(headers) -> float | None:
                 for e in entries if isinstance(entries, list) else [entries]:
                     take(e)
     return max(values) if values else None
+
+
+# ── Content screening verdicts ───────────────────────────────────────────────
+# The model returns a score plus explicit yes/no answers. The yes/no answers
+# are hard gates: a high score never overrides "no faith evidence beyond a
+# name" or "not family-friendly" (user rule, 2026-11-29: comedians whose name
+# is Christian, with crude non-faith content, were being tracked).
+REJECTED_SCORE_CAP = 30.0
+
+
+def _flag(value) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().lower() in ("true", "yes"):
+        return True
+    if isinstance(value, str) and value.strip().lower() in ("false", "no"):
+        return False
+    return None
+
+
+def _score(value) -> float:
+    return max(0.0, min(100.0, float(value)))
+
+
+def account_verdict(data: dict) -> tuple[float, str]:
+    """Score + reason for an account. Missing yes/no answers count as "no"."""
+    score = _score(data.get("relevance"))
+    reason = str(data.get("reason") or "").strip()
+    gates = []
+    if _flag(data.get("faith_content")) is not True:
+        gates.append("no faith content beyond the name")
+    if _flag(data.get("family_friendly")) is not True:
+        gates.append("not family-friendly")
+    if gates:
+        score = min(score, REJECTED_SCORE_CAP)
+        reason = f"Rejected: {', '.join(gates)}. {reason}".strip()
+    return score, reason[:500]
+
+
+def post_verdict(item: dict) -> tuple[float, str]:
+    score = _score(item.get("relevance"))
+    reason = str(item.get("reason") or "").strip()
+    # Post check is fail-open and explicit-only: the account gate above is the
+    # strict one, and the model over-applies a broad "family-friendly" test.
+    if _flag(item.get("vulgar")) is True:
+        score = 0.0
+        reason = f"Vulgar or explicit. {reason}".strip()
+    return score, reason[:500]

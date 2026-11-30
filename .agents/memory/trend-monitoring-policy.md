@@ -29,3 +29,9 @@ Live Instagram metrics come only through Meta Business Discovery (needs META_ACC
   **How to apply:** scoring and matching are gated on the same bar to save LLM/embedding work; posts without view data are hidden, not guessed.
 
 - Momentum (rising/steady/cooling) is measured from view-count snapshots, not likes+comments (user approved, 2026-11-24). Never mix view and engagement series; rising needs 1,000+ views/hour.
+
+## Account screening must prove faith content (user rule, 2026-11-29)
+User complaint: comedians whose *name* is Christian, with vulgar non-faith content, were tracked.
+- The LLM's numeric score alone is unreliable (scored "no clear Christian content" accounts 65–75). Tracking requires explicit yes/no gates (faith content beyond the name, family-friendly) that cap the score; missing answers fail closed.
+- Post-level check must be narrow ("vulgar" = explicit profanity/sexual/crude only, fail-open); a broad "family-friendly" question made the small model flag pregnancy news, Christmas humor and ads.
+- Limitation: screening sees bio + captions only, not the video audio; editors can exclude/restore accounts in the Discovered accounts tab.

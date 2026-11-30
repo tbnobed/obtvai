@@ -49,7 +49,7 @@ DISCOVERY_QUERIES_PER_RUN = 4
 VALIDATIONS_PER_RUN = 20
 POLLS_PER_RUN = 120           # Business Discovery budget ≈ 200 calls/hour/user
 UNAVAILABLE_RECHECK_DAYS = 14
-ACCOUNT_TRACK_THRESHOLD = 60.0
+ACCOUNT_TRACK_THRESHOLD = 70.0
 POST_RELEVANT_THRESHOLD = 60.0
 POST_SCORE_BATCH = 8
 POSTS_SCORED_PER_RUN = 240
@@ -63,8 +63,8 @@ QDRANT_CANDIDATES = 300
 
 NICHE = (
     "Christian values and entertainment: faith-based creators and ministries, "
-    "worship and gospel/Christian music, Christian comedy and family-friendly "
-    "entertainment, testimonies, Bible teaching, Christian takes on culture, "
+    "worship and gospel/Christian music, clean faith-based Christian comedy and "
+    "family-friendly entertainment, testimonies, Bible teaching, Christian takes on culture, "
     "news and current events, and celebrities or public figures openly "
     "discussing faith"
 )
@@ -295,39 +295,56 @@ def _llm_json(system: str, user: str, max_tokens: int = 1200) -> dict:
     return json.loads(raw)
 
 
+ACCOUNT_SCREEN_PROMPT = (
+    "You screen Instagram accounts for a Christian TV network's social team. "
+    f"Niche: {NICHE}. Judge only from the evidence given. Reply with JSON "
+    '{"relevance": <0-100 integer>, "faith_content": <true|false>, '
+    '"family_friendly": <true|false>, "reason": "<one sentence citing the evidence>"}. '
+    "faith_content is true only when the bio or captions themselves show Christian "
+    "faith, worship, scripture, ministry or Christian values as a real focus. "
+    "\"Christian\" (or Christi, Christina, Faith, Grace, etc.) as a person's first or "
+    "last name, a manager's or brand name, or in the username is NOT evidence. "
+    "Comedy, lifestyle or entertainment accounts count only when the humor or "
+    "content is itself faith-based. family_friendly is false for profanity "
+    "(including censored words), sexual content or innuendo, crude or vulgar humor, "
+    "drug or alcohol jokes, or mocking faith. Serious subjects (war, grief, addiction, "
+    "struggle, testimony) are fine: judge the language and humor, not the topic. "
+    "When unsure, answer false. "
+    "Score 70+ only when both are true and faith is clearly central to the account."
+)
+
+
+def _account_evidence(username: str, name, biography, followers, captions: list[str]) -> str:
+    return json.dumps({
+        "username": username, "name": name, "biography": (biography or "")[:600],
+        "followers": followers, "recent_captions": [c[:300] for c in captions[:10]],
+    }, ensure_ascii=False)
+
+
 def _score_account(username: str, bd: dict) -> tuple[float, str]:
-    captions = [
-        (m.get("caption") or "")[:300]
-        for m in ((bd.get("media") or {}).get("data") or [])[:8]
-        if m.get("caption")
-    ]
-    data = _llm_json(
-        "You screen Instagram accounts for a Christian TV network's social team. "
-        f"Niche: {NICHE}. Judge only from the evidence given. Reply with JSON "
-        '{"relevance": <0-100 integer>, "reason": "<one sentence citing the evidence>"}. '
-        "Score 70+ only when faith/Christian values or faith-friendly entertainment "
-        "is clearly central to the account. Score low for spam, giveaways, adult or "
-        "unrelated content, and for accounts with no evidence.",
-        json.dumps({
-            "username": username, "name": bd.get("name"),
-            "biography": (bd.get("biography") or "")[:600],
-            "followers": bd.get("followers_count"), "recent_captions": captions,
-        }, ensure_ascii=False),
-        max_tokens=300,
-    )
-    score = float(data.get("relevance"))
-    return max(0.0, min(100.0, score)), str(data.get("reason") or "")[:500]
+    captions = [m.get("caption") for m in ((bd.get("media") or {}).get("data") or [])[:10]
+                if m.get("caption")]
+    data = _llm_json(ACCOUNT_SCREEN_PROMPT,
+                     _account_evidence(username, bd.get("name"), bd.get("biography"),
+                                       bd.get("followers_count"), captions),
+                     max_tokens=300)
+    return logic.account_verdict(data)
 
 
 def _score_posts(batch: list[dict]) -> dict[str, dict]:
     data = _llm_json(
         "You review Instagram posts for a Christian TV network that wants to make "
         f"timely clips from its own finished episodes. Niche: {NICHE}. For each "
-        'post return {"id", "relevance": 0-100, "reason": one sentence, "theme": '
+        'post return {"id", "relevance": 0-100, "vulgar": true|false, '
+        '"reason": one sentence, "theme": '
         "a 5-15 word plain-language description of the subject that could be used "
         "to search spoken TV transcripts (no hashtags, no @handles)}. Score 70+ "
         "only when the post's subject fits the niche and could inspire a response "
-        'or related clip. Reply as JSON {"posts": [...]} with every id.',
+        "or related clip. vulgar is true ONLY when the caption itself contains "
+        "profanity (including censored words like f***), sexual content or innuendo, "
+        "or crude bathroom/drug/drinking humor; topic, tone, off-niche subjects, "
+        "advertising, family news and serious subjects are not vulgar. "
+        'Reply as JSON {"posts": [...]} with every id.',
         json.dumps([{"id": p["id"], "account": p["username"],
                      "caption": (p["caption"] or "")[:900]} for p in batch],
                    ensure_ascii=False),
@@ -338,12 +355,12 @@ def _score_posts(batch: list[dict]) -> dict[str, dict]:
         if not isinstance(item, dict) or "id" not in item:
             continue
         try:
-            rel = max(0.0, min(100.0, float(item.get("relevance"))))
+            rel, reason = logic.post_verdict(item)
         except (TypeError, ValueError):
             continue
         out[str(item["id"])] = {
             "relevance": rel,
-            "reason": str(item.get("reason") or "")[:500],
+            "reason": reason,
             "theme": str(item.get("theme") or "")[:300] or None,
         }
     return out
@@ -477,6 +494,13 @@ def _update_opportunities(db, now) -> dict:
         WHERE a.status = 'tracked' AND p.relevance >= :thr
           AND p.media_type = 'VIDEO' AND p.views >= :min_views
     """), {"thr": POST_RELEVANT_THRESHOLD, "min_views": VIRAL_MIN_VIEWS}).fetchall()
+    # Untouched suggestions leave when their post or account no longer qualifies
+    # (rescreened, rejected or excluded). Saved and sent items are editor decisions.
+    db.execute(text("""
+        DELETE FROM trend_opportunities o USING ig_trend_posts p, ig_trend_accounts a
+        WHERE o.post_id = p.id AND a.id = p.account_id AND o.status = 'new'
+          AND (a.status <> 'tracked' OR p.relevance IS NULL OR p.relevance < :thr)
+    """), {"thr": POST_RELEVANT_THRESHOLD})
     baselines: dict[str, float | None] = {}
     counts = {"rising": 0, "steady": 0, "cooling": 0, "measuring": 0, "older": 0}
     for post_id, account_id, posted_at in posts:

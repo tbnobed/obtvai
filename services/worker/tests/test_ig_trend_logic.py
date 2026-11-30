@@ -107,6 +107,33 @@ class GraphUsageTests(unittest.TestCase):
         self.assertIsNone(logic.graph_usage_percent({"x-app-usage": "not json"}))
 
 
+class ScreeningVerdictTests(unittest.TestCase):
+    def test_name_only_account_is_rejected_despite_high_score(self):
+        score, reason = logic.account_verdict({"relevance": 85, "faith_content": False,
+                                               "family_friendly": True, "reason": "Comedy creator."})
+        self.assertLessEqual(score, logic.REJECTED_SCORE_CAP)
+        self.assertIn("beyond the name", reason)
+
+    def test_crude_account_is_rejected(self):
+        score, reason = logic.account_verdict({"relevance": 80, "faith_content": True,
+                                               "family_friendly": False, "reason": "x"})
+        self.assertLessEqual(score, logic.REJECTED_SCORE_CAP)
+        self.assertIn("not family-friendly", reason)
+
+    def test_missing_answers_fail_closed(self):
+        score, _ = logic.account_verdict({"relevance": 90, "reason": "x"})
+        self.assertLessEqual(score, logic.REJECTED_SCORE_CAP)
+
+    def test_clean_faith_account_keeps_score(self):
+        self.assertEqual(logic.account_verdict({"relevance": 88, "faith_content": "yes",
+                                                "family_friendly": True, "reason": "Clean Christian comedy."})[0], 88.0)
+
+    def test_vulgar_post_scores_zero(self):
+        self.assertEqual(logic.post_verdict({"relevance": 90, "vulgar": True})[0], 0.0)
+        self.assertEqual(logic.post_verdict({"relevance": 90, "vulgar": False})[0], 90.0)
+        self.assertEqual(logic.post_verdict({"relevance": 90})[0], 90.0)
+
+
 if __name__ == "__main__":
     unittest.main()
 

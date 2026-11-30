@@ -188,7 +188,7 @@ async def trends_report(db, now: datetime | None = None) -> tuple[str, str, str]
         FROM trend_opportunities o
         JOIN ig_trend_posts p ON p.id = o.post_id
         JOIN ig_trend_accounts a ON a.id = p.account_id
-        WHERE o.status IN ('new', 'saved') AND {viral} AND p.posted_at >= :recent
+        WHERE o.status IN ('new', 'saved') AND a.status = 'tracked' AND {viral} AND p.posted_at >= :recent
         ORDER BY {_STATE_RANK}, o.momentum DESC NULLS LAST, p.views DESC
         LIMIT :lim
     """), p)).all()
