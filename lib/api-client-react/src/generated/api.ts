@@ -28,6 +28,7 @@ import type {
   AIAnswer,
   AIMessage,
   AIQuestion,
+  ApplyPeopleMaintenanceReport200,
   AssetPerson,
   AuditLogList,
   CampaignCreate,
@@ -92,6 +93,7 @@ import type {
   GetMediaTranscriptParams,
   GetProjectCutParams,
   GetRatingsOverviewParams,
+  GetSamePersonQueueParams,
   GetSocialChannelHistoryParams,
   GetTrainingAdminState200,
   GraphicsGenerateInput,
@@ -138,6 +140,10 @@ import type {
   ListStoriesParams,
   LoginInput,
   MailStatus,
+  MaintenanceApplyRequest,
+  MaintenanceReport,
+  MaintenanceReportList,
+  MaintenanceReportSummary,
   Marker,
   MarkerInput,
   MediaAsset,
@@ -160,9 +166,13 @@ import type {
   NotificationTestResult,
   PasswordChangeInput,
   PasswordResetInput,
+  PeopleBulkRequest,
+  PeopleBulkResult,
   PeoplePage,
   Person,
   PersonAssetMoments,
+  PersonConfirmRequest,
+  PersonConfirmResult,
   PersonDetail,
   PersonEnrollInput,
   PersonEnrollResult,
@@ -199,8 +209,12 @@ import type {
   ResumeStalledResult,
   RetryFailedResult,
   RevertProjectCutBody,
+  ReviewGrid,
   RoughCutInput,
   RunStageInput,
+  SamePersonDecision,
+  SamePersonDecisionResult,
+  SamePersonQueue,
   SavedSearch,
   SavedSearchCreate,
   Scene,
@@ -6324,6 +6338,851 @@ export const useEnrollPerson = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getEnrollPersonMutationOptions(options), queryClient);
+    }
+
+export const getBulkPeopleUrl = () => {
+
+
+
+
+  return `/api/people/bulk`
+}
+
+/**
+ * @summary Multi-select actions: archive, not a person (reject), restore, release hold, merge into one
+ */
+export const bulkPeople = async (peopleBulkRequest: PeopleBulkRequest, options?: Parameters<typeof customFetch>[1]): Promise<PeopleBulkResult> => {
+
+  return customFetch<PeopleBulkResult>(getBulkPeopleUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(peopleBulkRequest)
+  }
+);}
+
+
+
+
+
+export const getBulkPeopleMutationKey = () => ['bulkPeople'] as const;
+
+export const getBulkPeopleMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof bulkPeople>>, TError,BulkPeopleMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof bulkPeople>>, TError,BulkPeopleMutationVariables, TContext> => {
+
+const mutationKey = getBulkPeopleMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof bulkPeople>>, BulkPeopleMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  bulkPeople(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type BulkPeopleMutationResult = NonNullable<Awaited<ReturnType<typeof bulkPeople>>>
+    export type BulkPeopleMutationBody = BodyType<PeopleBulkRequest>
+    export type BulkPeopleMutationError = ErrorType<unknown>
+    export type BulkPeopleMutationVariables = {data: BodyType<PeopleBulkRequest>}
+
+    /** @summary Multi-select actions: archive, not a person (reject), restore, release hold, merge into one */
+export const useBulkPeople = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof bulkPeople>>, TError,BulkPeopleMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof bulkPeople>>,
+        TError,
+        BulkPeopleMutationVariables,
+        TContext
+      > => {
+      return useMutation(getBulkPeopleMutationOptions(options), queryClient);
+    }
+
+export const getGetSamePersonQueueUrl = (params?: GetSamePersonQueueParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/people/review/same-person?${stringifiedParams}` : `/api/people/review/same-person`
+}
+
+/**
+ * @summary Unanswered "Same person?" pairs from the latest merge dry run
+ */
+export const getSamePersonQueue = async (params?: GetSamePersonQueueParams, options?: Parameters<typeof customFetch>[1]): Promise<SamePersonQueue> => {
+
+  return customFetch<SamePersonQueue>(getGetSamePersonQueueUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSamePersonQueueQueryKey = (params?: GetSamePersonQueueParams,) => {
+    return [
+    `/api/people/review/same-person`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetSamePersonQueueQueryOptions = <TData = Awaited<ReturnType<typeof getSamePersonQueue>>, TError = ErrorType<unknown>>(params?: GetSamePersonQueueParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSamePersonQueue>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSamePersonQueueQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSamePersonQueue>>> = ({ signal }) => getSamePersonQueue(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSamePersonQueue>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetSamePersonQueueQueryResult = NonNullable<Awaited<ReturnType<typeof getSamePersonQueue>>>
+export type GetSamePersonQueueQueryError = ErrorType<unknown>
+
+
+/** @summary Unanswered "Same person?" pairs from the latest merge dry run */
+export function useGetSamePersonQueue<TData = Awaited<ReturnType<typeof getSamePersonQueue>>, TError = ErrorType<unknown>>(
+ params: undefined |  GetSamePersonQueueParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSamePersonQueue>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSamePersonQueue>>,
+          TError,
+          Awaited<ReturnType<typeof getSamePersonQueue>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Unanswered "Same person?" pairs from the latest merge dry run */
+export function useGetSamePersonQueue<TData = Awaited<ReturnType<typeof getSamePersonQueue>>, TError = ErrorType<unknown>>(
+ params?: GetSamePersonQueueParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSamePersonQueue>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSamePersonQueue>>,
+          TError,
+          Awaited<ReturnType<typeof getSamePersonQueue>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Unanswered "Same person?" pairs from the latest merge dry run */
+export function useGetSamePersonQueue<TData = Awaited<ReturnType<typeof getSamePersonQueue>>, TError = ErrorType<unknown>>(
+ params?: GetSamePersonQueueParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSamePersonQueue>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Unanswered "Same person?" pairs from the latest merge dry run */
+export function useGetSamePersonQueue<TData = Awaited<ReturnType<typeof getSamePersonQueue>>, TError = ErrorType<unknown>>(
+ params?: GetSamePersonQueueParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSamePersonQueue>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetSamePersonQueueQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getDecideSamePersonUrl = () => {
+
+
+
+
+  return `/api/people/review/same-person`
+}
+
+/**
+ * @summary Answer a "Same person?" pair (yes merges as confirmed; no is remembered)
+ */
+export const decideSamePerson = async (samePersonDecision: SamePersonDecision, options?: Parameters<typeof customFetch>[1]): Promise<SamePersonDecisionResult> => {
+
+  return customFetch<SamePersonDecisionResult>(getDecideSamePersonUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(samePersonDecision)
+  }
+);}
+
+
+
+
+
+export const getDecideSamePersonMutationKey = () => ['decideSamePerson'] as const;
+
+export const getDecideSamePersonMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof decideSamePerson>>, TError,DecideSamePersonMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof decideSamePerson>>, TError,DecideSamePersonMutationVariables, TContext> => {
+
+const mutationKey = getDecideSamePersonMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof decideSamePerson>>, DecideSamePersonMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  decideSamePerson(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DecideSamePersonMutationResult = NonNullable<Awaited<ReturnType<typeof decideSamePerson>>>
+    export type DecideSamePersonMutationBody = BodyType<SamePersonDecision>
+    export type DecideSamePersonMutationError = ErrorType<unknown>
+    export type DecideSamePersonMutationVariables = {data: BodyType<SamePersonDecision>}
+
+    /** @summary Answer a "Same person?" pair (yes merges as confirmed; no is remembered) */
+export const useDecideSamePerson = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof decideSamePerson>>, TError,DecideSamePersonMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof decideSamePerson>>,
+        TError,
+        DecideSamePersonMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDecideSamePersonMutationOptions(options), queryClient);
+    }
+
+export const getListPeopleMaintenanceReportsUrl = () => {
+
+
+
+
+  return `/api/people/maintenance/reports`
+}
+
+/**
+ * @summary Recent people maintenance reports (admin)
+ */
+export const listPeopleMaintenanceReports = async ( options?: Parameters<typeof customFetch>[1]): Promise<MaintenanceReportList> => {
+
+  return customFetch<MaintenanceReportList>(getListPeopleMaintenanceReportsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPeopleMaintenanceReportsQueryKey = () => {
+    return [
+    `/api/people/maintenance/reports`
+    ] as const;
+    }
+
+
+export const getListPeopleMaintenanceReportsQueryOptions = <TData = Awaited<ReturnType<typeof listPeopleMaintenanceReports>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPeopleMaintenanceReports>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPeopleMaintenanceReportsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPeopleMaintenanceReports>>> = ({ signal }) => listPeopleMaintenanceReports({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPeopleMaintenanceReports>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListPeopleMaintenanceReportsQueryResult = NonNullable<Awaited<ReturnType<typeof listPeopleMaintenanceReports>>>
+export type ListPeopleMaintenanceReportsQueryError = ErrorType<unknown>
+
+
+/** @summary Recent people maintenance reports (admin) */
+export function useListPeopleMaintenanceReports<TData = Awaited<ReturnType<typeof listPeopleMaintenanceReports>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPeopleMaintenanceReports>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPeopleMaintenanceReports>>,
+          TError,
+          Awaited<ReturnType<typeof listPeopleMaintenanceReports>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Recent people maintenance reports (admin) */
+export function useListPeopleMaintenanceReports<TData = Awaited<ReturnType<typeof listPeopleMaintenanceReports>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPeopleMaintenanceReports>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPeopleMaintenanceReports>>,
+          TError,
+          Awaited<ReturnType<typeof listPeopleMaintenanceReports>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Recent people maintenance reports (admin) */
+export function useListPeopleMaintenanceReports<TData = Awaited<ReturnType<typeof listPeopleMaintenanceReports>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPeopleMaintenanceReports>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Recent people maintenance reports (admin) */
+export function useListPeopleMaintenanceReports<TData = Awaited<ReturnType<typeof listPeopleMaintenanceReports>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPeopleMaintenanceReports>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListPeopleMaintenanceReportsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetPeopleMaintenanceReportUrl = (reportId: string,) => {
+
+
+
+
+  return `/api/people/maintenance/reports/${reportId}`
+}
+
+/**
+ * @summary One maintenance report with its full dry-run contents (admin)
+ */
+export const getPeopleMaintenanceReport = async (reportId: string, options?: Parameters<typeof customFetch>[1]): Promise<MaintenanceReport> => {
+
+  return customFetch<MaintenanceReport>(getGetPeopleMaintenanceReportUrl(reportId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPeopleMaintenanceReportQueryKey = (reportId: string,) => {
+    return [
+    `/api/people/maintenance/reports/${reportId}`
+    ] as const;
+    }
+
+
+export const getGetPeopleMaintenanceReportQueryOptions = <TData = Awaited<ReturnType<typeof getPeopleMaintenanceReport>>, TError = ErrorType<unknown>>(reportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPeopleMaintenanceReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPeopleMaintenanceReportQueryKey(reportId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPeopleMaintenanceReport>>> = ({ signal }) => getPeopleMaintenanceReport(reportId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: reportId !== null && reportId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPeopleMaintenanceReport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPeopleMaintenanceReportQueryResult = NonNullable<Awaited<ReturnType<typeof getPeopleMaintenanceReport>>>
+export type GetPeopleMaintenanceReportQueryError = ErrorType<unknown>
+
+
+/** @summary One maintenance report with its full dry-run contents (admin) */
+export function useGetPeopleMaintenanceReport<TData = Awaited<ReturnType<typeof getPeopleMaintenanceReport>>, TError = ErrorType<unknown>>(
+ reportId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPeopleMaintenanceReport>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPeopleMaintenanceReport>>,
+          TError,
+          Awaited<ReturnType<typeof getPeopleMaintenanceReport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary One maintenance report with its full dry-run contents (admin) */
+export function useGetPeopleMaintenanceReport<TData = Awaited<ReturnType<typeof getPeopleMaintenanceReport>>, TError = ErrorType<unknown>>(
+ reportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPeopleMaintenanceReport>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPeopleMaintenanceReport>>,
+          TError,
+          Awaited<ReturnType<typeof getPeopleMaintenanceReport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary One maintenance report with its full dry-run contents (admin) */
+export function useGetPeopleMaintenanceReport<TData = Awaited<ReturnType<typeof getPeopleMaintenanceReport>>, TError = ErrorType<unknown>>(
+ reportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPeopleMaintenanceReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary One maintenance report with its full dry-run contents (admin) */
+export function useGetPeopleMaintenanceReport<TData = Awaited<ReturnType<typeof getPeopleMaintenanceReport>>, TError = ErrorType<unknown>>(
+ reportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPeopleMaintenanceReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPeopleMaintenanceReportQueryOptions(reportId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getApplyPeopleMaintenanceReportUrl = (reportId: string,) => {
+
+
+
+
+  return `/api/people/maintenance/reports/${reportId}/apply`
+}
+
+/**
+ * @summary Apply a reviewed dry-run report (must repeat the report id)
+ */
+export const applyPeopleMaintenanceReport = async (reportId: string,
+    maintenanceApplyRequest: MaintenanceApplyRequest, options?: Parameters<typeof customFetch>[1]): Promise<ApplyPeopleMaintenanceReport200> => {
+
+  return customFetch<ApplyPeopleMaintenanceReport200>(getApplyPeopleMaintenanceReportUrl(reportId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(maintenanceApplyRequest)
+  }
+);}
+
+
+
+
+
+export const getApplyPeopleMaintenanceReportMutationKey = () => ['applyPeopleMaintenanceReport'] as const;
+
+export const getApplyPeopleMaintenanceReportMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyPeopleMaintenanceReport>>, TError,ApplyPeopleMaintenanceReportMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof applyPeopleMaintenanceReport>>, TError,ApplyPeopleMaintenanceReportMutationVariables, TContext> => {
+
+const mutationKey = getApplyPeopleMaintenanceReportMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof applyPeopleMaintenanceReport>>, ApplyPeopleMaintenanceReportMutationVariables> = (props) => {
+          const {reportId,data} = props ?? {};
+
+          return  applyPeopleMaintenanceReport(reportId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApplyPeopleMaintenanceReportMutationResult = NonNullable<Awaited<ReturnType<typeof applyPeopleMaintenanceReport>>>
+    export type ApplyPeopleMaintenanceReportMutationBody = BodyType<MaintenanceApplyRequest>
+    export type ApplyPeopleMaintenanceReportMutationError = ErrorType<void>
+    export type ApplyPeopleMaintenanceReportMutationVariables = {reportId: string;data: BodyType<MaintenanceApplyRequest>}
+
+    /** @summary Apply a reviewed dry-run report (must repeat the report id) */
+export const useApplyPeopleMaintenanceReport = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyPeopleMaintenanceReport>>, TError,ApplyPeopleMaintenanceReportMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof applyPeopleMaintenanceReport>>,
+        TError,
+        ApplyPeopleMaintenanceReportMutationVariables,
+        TContext
+      > => {
+      return useMutation(getApplyPeopleMaintenanceReportMutationOptions(options), queryClient);
+    }
+
+export const getRunPeopleMaintenanceDryRunUrl = (kind: 'merge' | 'cleanup' | 'face-names',) => {
+
+
+
+
+  return `/api/people/maintenance/${kind}/dry-run`
+}
+
+/**
+ * @summary Build a report of what a maintenance job would do; changes nothing (admin)
+ */
+export const runPeopleMaintenanceDryRun = async (kind: 'merge' | 'cleanup' | 'face-names', options?: Parameters<typeof customFetch>[1]): Promise<MaintenanceReportSummary> => {
+
+  return customFetch<MaintenanceReportSummary>(getRunPeopleMaintenanceDryRunUrl(kind),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRunPeopleMaintenanceDryRunMutationKey = () => ['runPeopleMaintenanceDryRun'] as const;
+
+export const getRunPeopleMaintenanceDryRunMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runPeopleMaintenanceDryRun>>, TError,RunPeopleMaintenanceDryRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof runPeopleMaintenanceDryRun>>, TError,RunPeopleMaintenanceDryRunMutationVariables, TContext> => {
+
+const mutationKey = getRunPeopleMaintenanceDryRunMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof runPeopleMaintenanceDryRun>>, RunPeopleMaintenanceDryRunMutationVariables> = (props) => {
+          const {kind} = props ?? {};
+
+          return  runPeopleMaintenanceDryRun(kind,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RunPeopleMaintenanceDryRunMutationResult = NonNullable<Awaited<ReturnType<typeof runPeopleMaintenanceDryRun>>>
+
+    export type RunPeopleMaintenanceDryRunMutationError = ErrorType<unknown>
+    export type RunPeopleMaintenanceDryRunMutationVariables = {kind: 'merge' | 'cleanup' | 'face-names'}
+
+    /** @summary Build a report of what a maintenance job would do; changes nothing (admin) */
+export const useRunPeopleMaintenanceDryRun = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runPeopleMaintenanceDryRun>>, TError,RunPeopleMaintenanceDryRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof runPeopleMaintenanceDryRun>>,
+        TError,
+        RunPeopleMaintenanceDryRunMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRunPeopleMaintenanceDryRunMutationOptions(options), queryClient);
+    }
+
+export const getGetPersonReviewGridUrl = (id: string,) => {
+
+
+
+
+  return `/api/people/${id}/review-grid`
+}
+
+/**
+ * @summary This person's faces for "Review and confirm", outliers first
+ */
+export const getPersonReviewGrid = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<ReviewGrid> => {
+
+  return customFetch<ReviewGrid>(getGetPersonReviewGridUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPersonReviewGridQueryKey = (id: string,) => {
+    return [
+    `/api/people/${id}/review-grid`
+    ] as const;
+    }
+
+
+export const getGetPersonReviewGridQueryOptions = <TData = Awaited<ReturnType<typeof getPersonReviewGrid>>, TError = ErrorType<unknown>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPersonReviewGrid>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPersonReviewGridQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPersonReviewGrid>>> = ({ signal }) => getPersonReviewGrid(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPersonReviewGrid>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPersonReviewGridQueryResult = NonNullable<Awaited<ReturnType<typeof getPersonReviewGrid>>>
+export type GetPersonReviewGridQueryError = ErrorType<unknown>
+
+
+/** @summary This person's faces for "Review and confirm", outliers first */
+export function useGetPersonReviewGrid<TData = Awaited<ReturnType<typeof getPersonReviewGrid>>, TError = ErrorType<unknown>>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPersonReviewGrid>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPersonReviewGrid>>,
+          TError,
+          Awaited<ReturnType<typeof getPersonReviewGrid>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary This person's faces for "Review and confirm", outliers first */
+export function useGetPersonReviewGrid<TData = Awaited<ReturnType<typeof getPersonReviewGrid>>, TError = ErrorType<unknown>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPersonReviewGrid>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPersonReviewGrid>>,
+          TError,
+          Awaited<ReturnType<typeof getPersonReviewGrid>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary This person's faces for "Review and confirm", outliers first */
+export function useGetPersonReviewGrid<TData = Awaited<ReturnType<typeof getPersonReviewGrid>>, TError = ErrorType<unknown>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPersonReviewGrid>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary This person's faces for "Review and confirm", outliers first */
+export function useGetPersonReviewGrid<TData = Awaited<ReturnType<typeof getPersonReviewGrid>>, TError = ErrorType<unknown>>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPersonReviewGrid>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPersonReviewGridQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getMarkPersonReviewPromptedUrl = (id: string,) => {
+
+
+
+
+  return `/api/people/${id}/review-prompted`
+}
+
+/**
+ * @summary Record that the review grid was shown (auto-open happens only once)
+ */
+export const markPersonReviewPrompted = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getMarkPersonReviewPromptedUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getMarkPersonReviewPromptedMutationKey = () => ['markPersonReviewPrompted'] as const;
+
+export const getMarkPersonReviewPromptedMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof markPersonReviewPrompted>>, TError,MarkPersonReviewPromptedMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof markPersonReviewPrompted>>, TError,MarkPersonReviewPromptedMutationVariables, TContext> => {
+
+const mutationKey = getMarkPersonReviewPromptedMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof markPersonReviewPrompted>>, MarkPersonReviewPromptedMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  markPersonReviewPrompted(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type MarkPersonReviewPromptedMutationResult = NonNullable<Awaited<ReturnType<typeof markPersonReviewPrompted>>>
+
+    export type MarkPersonReviewPromptedMutationError = ErrorType<unknown>
+    export type MarkPersonReviewPromptedMutationVariables = {id: string}
+
+    /** @summary Record that the review grid was shown (auto-open happens only once) */
+export const useMarkPersonReviewPrompted = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof markPersonReviewPrompted>>, TError,MarkPersonReviewPromptedMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof markPersonReviewPrompted>>,
+        TError,
+        MarkPersonReviewPromptedMutationVariables,
+        TContext
+      > => {
+      return useMutation(getMarkPersonReviewPromptedMutationOptions(options), queryClient);
+    }
+
+export const getConfirmPersonUrl = (id: string,) => {
+
+
+
+
+  return `/api/people/${id}/confirm`
+}
+
+/**
+ * @summary Confirm the selected faces as this person and remove the deselected ones
+ */
+export const confirmPerson = async (id: string,
+    personConfirmRequest: PersonConfirmRequest, options?: Parameters<typeof customFetch>[1]): Promise<PersonConfirmResult> => {
+
+  return customFetch<PersonConfirmResult>(getConfirmPersonUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(personConfirmRequest)
+  }
+);}
+
+
+
+
+
+export const getConfirmPersonMutationKey = () => ['confirmPerson'] as const;
+
+export const getConfirmPersonMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmPerson>>, TError,ConfirmPersonMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmPerson>>, TError,ConfirmPersonMutationVariables, TContext> => {
+
+const mutationKey = getConfirmPersonMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmPerson>>, ConfirmPersonMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  confirmPerson(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfirmPersonMutationResult = NonNullable<Awaited<ReturnType<typeof confirmPerson>>>
+    export type ConfirmPersonMutationBody = BodyType<PersonConfirmRequest>
+    export type ConfirmPersonMutationError = ErrorType<unknown>
+    export type ConfirmPersonMutationVariables = {id: string;data: BodyType<PersonConfirmRequest>}
+
+    /** @summary Confirm the selected faces as this person and remove the deselected ones */
+export const useConfirmPerson = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmPerson>>, TError,ConfirmPersonMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof confirmPerson>>,
+        TError,
+        ConfirmPersonMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConfirmPersonMutationOptions(options), queryClient);
     }
 
 export const getGetPersonUrl = (id: string,) => {

@@ -1975,6 +1975,7 @@ export const listPeopleQueryOffsetDefault = 0;
 export const listPeopleQueryOffsetMin = 0;
 
 export const listPeopleQuerySortDefault = `appearances`;
+export const listPeopleQueryShowLowEvidenceDefault = false;
 
 export const ListPeopleQueryParams = zod.object({
   "limit": zod.coerce.number().int().min(1).max(listPeopleQueryLimitMax).default(listPeopleQueryLimitDefault),
@@ -1982,7 +1983,9 @@ export const ListPeopleQueryParams = zod.object({
   "q": zod.coerce.string().optional().describe('Case-insensitive name search'),
   "sort": zod.enum(['appearances', 'name']).default(listPeopleQuerySortDefault).describe('Sort order — most-seen first (default) or name A-Z'),
   "faces_only": zod.coerce.boolean().optional().describe('Only include people with a detected face — hides voice-only speakers (e.g. off-camera crew picked up by diarization)'),
-  "named_only": zod.coerce.boolean().optional().describe('Only include people with a real name (enrolled, renamed, or auto-recognized) — hides "Person N" / speaker-label placeholders')
+  "named_only": zod.coerce.boolean().optional().describe('Only include people with a real name (enrolled, renamed, or auto-recognized) — hides "Person N" / speaker-label placeholders'),
+  "tab": zod.enum(['named', 'unreviewed', 'unidentified', 'review', 'archived']).optional().describe('People page view — named (real names + confirmed), unreviewed (named, faces never confirmed), unidentified, review (held), archived (archived + not a person). Omit for every active/held person.'),
+  "show_low_evidence": zod.coerce.boolean().default(listPeopleQueryShowLowEvidenceDefault).describe('Include low-evidence people in the unidentified view')
 })
 
 export const ListPeopleResponse = zod.object({
@@ -2017,7 +2020,16 @@ export const ListPeopleResponse = zod.object({
   "source": zod.string().nullish().describe('Site the match was found on'),
   "thumbnail": zod.string().nullish().describe('External thumbnail URL of the matched image')
 })).optional()
-}),zod.null()]).optional().describe('Latest web face-search state/results for this person')
+}),zod.null()]).optional().describe('Latest web face-search state/results for this person'),
+  "status": zod.string().optional().describe('active | held (runaway-cluster hold) | archived | rejected (not a person)'),
+  "held_reason": zod.string().nullish(),
+  "anchor": zod.boolean().optional().describe('Has confirmed samples; identification prefers this person and never blends new clips into its prints'),
+  "confirmed_sample_count": zod.int().optional(),
+  "name_hint": zod.string().nullish().describe('Name suggested from transcripts but not applied (needs a human)'),
+  "on_screen_seconds": zod.number().nullish(),
+  "quality_score": zod.number().nullish(),
+  "low_evidence": zod.boolean().optional(),
+  "review_prompted": zod.boolean().optional().describe('The "Review and confirm" grid has already been shown for this person')
 })),
   "total": zod.int().describe('Total number of people in the library')
 })
@@ -2118,7 +2130,16 @@ export const EnrollPersonResponse = zod.object({
   "source": zod.string().nullish().describe('Site the match was found on'),
   "thumbnail": zod.string().nullish().describe('External thumbnail URL of the matched image')
 })).optional()
-}),zod.null()]).optional().describe('Latest web face-search state/results for this person')
+}),zod.null()]).optional().describe('Latest web face-search state/results for this person'),
+  "status": zod.string().optional().describe('active | held (runaway-cluster hold) | archived | rejected (not a person)'),
+  "held_reason": zod.string().nullish(),
+  "anchor": zod.boolean().optional().describe('Has confirmed samples; identification prefers this person and never blends new clips into its prints'),
+  "confirmed_sample_count": zod.int().optional(),
+  "name_hint": zod.string().nullish().describe('Name suggested from transcripts but not applied (needs a human)'),
+  "on_screen_seconds": zod.number().nullish(),
+  "quality_score": zod.number().nullish(),
+  "low_evidence": zod.boolean().optional(),
+  "review_prompted": zod.boolean().optional().describe('The "Review and confirm" grid has already been shown for this person')
 }),
   "matches": zod.array(zod.object({
   "person_id": zod.string(),
@@ -2128,6 +2149,218 @@ export const EnrollPersonResponse = zod.object({
   "similarity": zod.number().describe('Cosine similarity between the uploaded photo\'s face and this person\'s stored face signature (0-1)'),
   "strong": zod.boolean().describe('Likely the same person — safe to preselect for merging')
 })).describe('Existing people whose face signature resembles the photo, best first')
+})
+
+
+/**
+ * @summary Multi-select actions: archive, not a person (reject), restore, release hold, merge into one
+ */
+export const BulkPeopleBody = zod.object({
+  "action": zod.enum(['archive', 'reject', 'restore', 'release', 'merge']),
+  "person_ids": zod.array(zod.string()),
+  "target_person_id": zod.string().nullish()
+})
+
+export const BulkPeopleResponse = zod.object({
+  "action": zod.string(),
+  "changed": zod.int(),
+  "skipped": zod.array(zod.string()).optional()
+})
+
+
+/**
+ * @summary Unanswered "Same person?" pairs from the latest merge dry run
+ */
+export const getSamePersonQueueQueryLimitDefault = 20;
+
+export const GetSamePersonQueueQueryParams = zod.object({
+  "limit": zod.coerce.number().int().default(getSamePersonQueueQueryLimitDefault)
+})
+
+export const GetSamePersonQueueResponse = zod.object({
+  "items": zod.array(zod.object({
+  "a": zod.object({
+  "id": zod.string(),
+  "display_name": zod.string(),
+  "name_source": zod.string().nullish(),
+  "thumbnail_url": zod.string().nullish(),
+  "asset_count": zod.int().optional(),
+  "total_speaking_seconds": zod.number().optional(),
+  "status": zod.string().optional(),
+  "anchor": zod.boolean().optional()
+}),
+  "b": zod.object({
+  "id": zod.string(),
+  "display_name": zod.string(),
+  "name_source": zod.string().nullish(),
+  "thumbnail_url": zod.string().nullish(),
+  "asset_count": zod.int().optional(),
+  "total_speaking_seconds": zod.number().optional(),
+  "status": zod.string().optional(),
+  "anchor": zod.boolean().optional()
+}),
+  "confidence": zod.number(),
+  "confidence_label": zod.string(),
+  "reason": zod.string(),
+  "face_similarity": zod.number().nullish(),
+  "voice_similarity": zod.number().nullish()
+})),
+  "report_id": zod.string().nullish(),
+  "report_created_at": zod.string().nullish()
+})
+
+
+/**
+ * @summary Answer a "Same person?" pair (yes merges as confirmed; no is remembered)
+ */
+export const DecideSamePersonBody = zod.object({
+  "person_a": zod.string(),
+  "person_b": zod.string(),
+  "same": zod.boolean(),
+  "keep": zod.string().nullish()
+})
+
+export const DecideSamePersonResponse = zod.object({
+  "merged_into": zod.string().nullish()
+})
+
+
+/**
+ * @summary Recent people maintenance reports (admin)
+ */
+export const ListPeopleMaintenanceReportsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.string(),
+  "kind": zod.enum(['merge', 'cleanup', 'face-names']),
+  "status": zod.string(),
+  "created_at": zod.string(),
+  "created_by": zod.string().nullish(),
+  "applied_at": zod.string().nullish(),
+  "applied_by": zod.string().nullish(),
+  "counts": zod.record(zod.string(), zod.number())
+}))
+})
+
+
+/**
+ * @summary One maintenance report with its full dry-run contents (admin)
+ */
+export const GetPeopleMaintenanceReportParams = zod.object({
+  "report_id": zod.coerce.string()
+})
+
+export const GetPeopleMaintenanceReportResponse = zod.object({
+  "id": zod.string(),
+  "kind": zod.enum(['merge', 'cleanup', 'face-names']),
+  "status": zod.string(),
+  "created_at": zod.string(),
+  "created_by": zod.string().nullish(),
+  "applied_at": zod.string().nullish(),
+  "applied_by": zod.string().nullish(),
+  "counts": zod.record(zod.string(), zod.number())
+}).and(zod.object({
+  "params": zod.looseObject({
+
+}).nullish(),
+  "report": zod.record(zod.string(), zod.unknown()).nullish(),
+  "result": zod.record(zod.string(), zod.unknown()).nullish()
+}))
+
+
+/**
+ * @summary Apply a reviewed dry-run report (must repeat the report id)
+ */
+export const ApplyPeopleMaintenanceReportParams = zod.object({
+  "report_id": zod.coerce.string()
+})
+
+export const ApplyPeopleMaintenanceReportBody = zod.object({
+  "confirm_report_id": zod.string(),
+  "item_ids": zod.array(zod.string()).nullish()
+})
+
+export const ApplyPeopleMaintenanceReportResponse = zod.record(zod.string(), zod.unknown())
+
+
+/**
+ * @summary Build a report of what a maintenance job would do; changes nothing (admin)
+ */
+export const RunPeopleMaintenanceDryRunParams = zod.object({
+  "kind": zod.enum(['merge', 'cleanup', 'face-names'])
+})
+
+export const RunPeopleMaintenanceDryRunResponse = zod.object({
+  "id": zod.string(),
+  "kind": zod.enum(['merge', 'cleanup', 'face-names']),
+  "status": zod.string(),
+  "created_at": zod.string(),
+  "created_by": zod.string().nullish(),
+  "applied_at": zod.string().nullish(),
+  "applied_by": zod.string().nullish(),
+  "counts": zod.record(zod.string(), zod.number())
+})
+
+
+/**
+ * @summary This person's faces for "Review and confirm", outliers first
+ */
+export const GetPersonReviewGridParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const GetPersonReviewGridResponse = zod.object({
+  "person_id": zod.string(),
+  "items": zod.array(zod.object({
+  "appearance_id": zod.string(),
+  "media_id": zod.string(),
+  "media_filename": zod.string().nullish(),
+  "speaker_label": zod.string().nullish(),
+  "face_cluster_id": zod.string(),
+  "thumbnail_url": zod.string().nullish(),
+  "speaking_seconds": zod.number().nullish(),
+  "confirmed": zod.boolean(),
+  "distance": zod.number().nullish().describe('1 - cosine similarity to the centre of this person\'s faces (outliers first)')
+})),
+  "voice_only_count": zod.int().optional()
+})
+
+
+/**
+ * @summary Record that the review grid was shown (auto-open happens only once)
+ */
+export const MarkPersonReviewPromptedParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const MarkPersonReviewPromptedResponse = zod.void()
+
+
+/**
+ * @summary Confirm the selected faces as this person and remove the deselected ones
+ */
+export const ConfirmPersonParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const ConfirmPersonBody = zod.object({
+  "all_current": zod.boolean().optional(),
+  "samples": zod.array(zod.object({
+  "media_id": zod.string(),
+  "speaker_label": zod.string().nullish(),
+  "face_cluster_id": zod.string().nullish()
+})).optional(),
+  "remove": zod.array(zod.object({
+  "media_id": zod.string(),
+  "speaker_label": zod.string().nullish(),
+  "face_cluster_id": zod.string().nullish()
+})).optional().describe('Faces deselected in the review grid — taken off this person (a voice on the same clip stays)')
+})
+
+export const ConfirmPersonResponse = zod.object({
+  "person_id": zod.string(),
+  "added": zod.int().optional(),
+  "removed": zod.int().optional(),
+  "confirmed_sample_count": zod.int()
 })
 
 
@@ -2169,7 +2402,16 @@ export const GetPersonResponse = zod.object({
   "source": zod.string().nullish().describe('Site the match was found on'),
   "thumbnail": zod.string().nullish().describe('External thumbnail URL of the matched image')
 })).optional()
-}),zod.null()]).optional().describe('Latest web face-search state/results for this person')
+}),zod.null()]).optional().describe('Latest web face-search state/results for this person'),
+  "status": zod.string().optional().describe('active | held (runaway-cluster hold) | archived | rejected (not a person)'),
+  "held_reason": zod.string().nullish(),
+  "anchor": zod.boolean().optional().describe('Has confirmed samples; identification prefers this person and never blends new clips into its prints'),
+  "confirmed_sample_count": zod.int().optional(),
+  "name_hint": zod.string().nullish().describe('Name suggested from transcripts but not applied (needs a human)'),
+  "on_screen_seconds": zod.number().nullish(),
+  "quality_score": zod.number().nullish(),
+  "low_evidence": zod.boolean().optional(),
+  "review_prompted": zod.boolean().optional().describe('The "Review and confirm" grid has already been shown for this person')
 }).and(zod.object({
   "appearances": zod.array(zod.object({
   "media_id": zod.string(),
@@ -2184,7 +2426,9 @@ export const GetPersonResponse = zod.object({
   "merged_from": zod.object({
   "person_id": zod.string().describe('Id of the original person (deleted by the merge)'),
   "display_name": zod.string().describe('Display name the original person had at merge time')
-}).nullish().describe('Set when this appearance arrived via a person merge — records who it originally belonged to so the merge can be undone')
+}).nullish().describe('Set when this appearance arrived via a person merge — records who it originally belonged to so the merge can be undone'),
+  "off_camera": zod.boolean().optional().describe('Lip-sync detection ran and this voice matched no on-screen face (narration / voiceover)'),
+  "confirmed": zod.boolean().optional().describe('This clip is a confirmed sample of the person')
 }))
 }))
 
@@ -2247,7 +2491,16 @@ export const UpdatePersonResponse = zod.object({
   "source": zod.string().nullish().describe('Site the match was found on'),
   "thumbnail": zod.string().nullish().describe('External thumbnail URL of the matched image')
 })).optional()
-}),zod.null()]).optional().describe('Latest web face-search state/results for this person')
+}),zod.null()]).optional().describe('Latest web face-search state/results for this person'),
+  "status": zod.string().optional().describe('active | held (runaway-cluster hold) | archived | rejected (not a person)'),
+  "held_reason": zod.string().nullish(),
+  "anchor": zod.boolean().optional().describe('Has confirmed samples; identification prefers this person and never blends new clips into its prints'),
+  "confirmed_sample_count": zod.int().optional(),
+  "name_hint": zod.string().nullish().describe('Name suggested from transcripts but not applied (needs a human)'),
+  "on_screen_seconds": zod.number().nullish(),
+  "quality_score": zod.number().nullish(),
+  "low_evidence": zod.boolean().optional(),
+  "review_prompted": zod.boolean().optional().describe('The "Review and confirm" grid has already been shown for this person')
 })
 
 
@@ -2293,7 +2546,16 @@ export const MergePersonResponse = zod.object({
   "source": zod.string().nullish().describe('Site the match was found on'),
   "thumbnail": zod.string().nullish().describe('External thumbnail URL of the matched image')
 })).optional()
-}),zod.null()]).optional().describe('Latest web face-search state/results for this person')
+}),zod.null()]).optional().describe('Latest web face-search state/results for this person'),
+  "status": zod.string().optional().describe('active | held (runaway-cluster hold) | archived | rejected (not a person)'),
+  "held_reason": zod.string().nullish(),
+  "anchor": zod.boolean().optional().describe('Has confirmed samples; identification prefers this person and never blends new clips into its prints'),
+  "confirmed_sample_count": zod.int().optional(),
+  "name_hint": zod.string().nullish().describe('Name suggested from transcripts but not applied (needs a human)'),
+  "on_screen_seconds": zod.number().nullish(),
+  "quality_score": zod.number().nullish(),
+  "low_evidence": zod.boolean().optional(),
+  "review_prompted": zod.boolean().optional().describe('The "Review and confirm" grid has already been shown for this person')
 })
 
 
@@ -2341,7 +2603,16 @@ export const SplitPersonResponse = zod.object({
   "source": zod.string().nullish().describe('Site the match was found on'),
   "thumbnail": zod.string().nullish().describe('External thumbnail URL of the matched image')
 })).optional()
-}),zod.null()]).optional().describe('Latest web face-search state/results for this person')
+}),zod.null()]).optional().describe('Latest web face-search state/results for this person'),
+  "status": zod.string().optional().describe('active | held (runaway-cluster hold) | archived | rejected (not a person)'),
+  "held_reason": zod.string().nullish(),
+  "anchor": zod.boolean().optional().describe('Has confirmed samples; identification prefers this person and never blends new clips into its prints'),
+  "confirmed_sample_count": zod.int().optional(),
+  "name_hint": zod.string().nullish().describe('Name suggested from transcripts but not applied (needs a human)'),
+  "on_screen_seconds": zod.number().nullish(),
+  "quality_score": zod.number().nullish(),
+  "low_evidence": zod.boolean().optional(),
+  "review_prompted": zod.boolean().optional().describe('The "Review and confirm" grid has already been shown for this person')
 })
 
 
@@ -2387,7 +2658,16 @@ export const UnmergePersonResponse = zod.object({
   "source": zod.string().nullish().describe('Site the match was found on'),
   "thumbnail": zod.string().nullish().describe('External thumbnail URL of the matched image')
 })).optional()
-}),zod.null()]).optional().describe('Latest web face-search state/results for this person')
+}),zod.null()]).optional().describe('Latest web face-search state/results for this person'),
+  "status": zod.string().optional().describe('active | held (runaway-cluster hold) | archived | rejected (not a person)'),
+  "held_reason": zod.string().nullish(),
+  "anchor": zod.boolean().optional().describe('Has confirmed samples; identification prefers this person and never blends new clips into its prints'),
+  "confirmed_sample_count": zod.int().optional(),
+  "name_hint": zod.string().nullish().describe('Name suggested from transcripts but not applied (needs a human)'),
+  "on_screen_seconds": zod.number().nullish(),
+  "quality_score": zod.number().nullish(),
+  "low_evidence": zod.boolean().optional(),
+  "review_prompted": zod.boolean().optional().describe('The "Review and confirm" grid has already been shown for this person')
 })
 
 
@@ -3154,7 +3434,16 @@ export const UpdatePersonPhotoResponse = zod.object({
   "source": zod.string().nullish().describe('Site the match was found on'),
   "thumbnail": zod.string().nullish().describe('External thumbnail URL of the matched image')
 })).optional()
-}),zod.null()]).optional().describe('Latest web face-search state/results for this person')
+}),zod.null()]).optional().describe('Latest web face-search state/results for this person'),
+  "status": zod.string().optional().describe('active | held (runaway-cluster hold) | archived | rejected (not a person)'),
+  "held_reason": zod.string().nullish(),
+  "anchor": zod.boolean().optional().describe('Has confirmed samples; identification prefers this person and never blends new clips into its prints'),
+  "confirmed_sample_count": zod.int().optional(),
+  "name_hint": zod.string().nullish().describe('Name suggested from transcripts but not applied (needs a human)'),
+  "on_screen_seconds": zod.number().nullish(),
+  "quality_score": zod.number().nullish(),
+  "low_evidence": zod.boolean().optional(),
+  "review_prompted": zod.boolean().optional().describe('The "Review and confirm" grid has already been shown for this person')
 })
 
 
@@ -3196,7 +3485,16 @@ export const DeletePersonPhotoResponse = zod.object({
   "source": zod.string().nullish().describe('Site the match was found on'),
   "thumbnail": zod.string().nullish().describe('External thumbnail URL of the matched image')
 })).optional()
-}),zod.null()]).optional().describe('Latest web face-search state/results for this person')
+}),zod.null()]).optional().describe('Latest web face-search state/results for this person'),
+  "status": zod.string().optional().describe('active | held (runaway-cluster hold) | archived | rejected (not a person)'),
+  "held_reason": zod.string().nullish(),
+  "anchor": zod.boolean().optional().describe('Has confirmed samples; identification prefers this person and never blends new clips into its prints'),
+  "confirmed_sample_count": zod.int().optional(),
+  "name_hint": zod.string().nullish().describe('Name suggested from transcripts but not applied (needs a human)'),
+  "on_screen_seconds": zod.number().nullish(),
+  "quality_score": zod.number().nullish(),
+  "low_evidence": zod.boolean().optional(),
+  "review_prompted": zod.boolean().optional().describe('The "Review and confirm" grid has already been shown for this person')
 })
 
 

@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ListPeopleSort } from './listPeopleSort';
+import type { ListPeopleTab } from './listPeopleTab';
 
 export type ListPeopleParams = {
   /**
@@ -23,4 +24,8 @@ export type ListPeopleParams = {
   faces_only?: boolean;
   /** Only include people with a real name (enrolled, renamed, or auto-recognized) — hides "Person N" / speaker-label placeholders */
   named_only?: boolean;
+  /** People page view — named (real names + confirmed), unreviewed (named, faces never confirmed), unidentified, review (held), archived (archived + not a person). Omit for every active/held person. */
+  tab?: ListPeopleTab;
+  /** Include low-evidence people in the unidentified view */
+  show_low_evidence?: boolean;
 };

@@ -3203,7 +3203,23 @@ router.post("/search/script-match", (req, res) => {
 
 // ── People & Insights ────────────────────────────────────────────────────────
 
-const people = [
+// Identity-review fields (status, anchors, evidence score) — see services/api.
+function idFields(o: Record<string, any> = {}) {
+  return {
+    status: "active" as string,
+    held_reason: null as string | null,
+    anchor: false,
+    confirmed_sample_count: 0,
+    name_hint: null as string | null,
+    on_screen_seconds: 120 as number | null,
+    quality_score: 0.8 as number | null,
+    low_evidence: false,
+    review_prompted: false,
+    ...o,
+  };
+}
+
+const people: any[] = [
   {
     id: "person-001",
     display_name: "Sarah Chen",
@@ -3219,6 +3235,7 @@ const people = [
     segment_count: 214,
     updated_at: now,
     face_search: null as Record<string, any> | null,
+    ...idFields(),
   },
   {
     id: "person-002",
@@ -3235,6 +3252,7 @@ const people = [
     segment_count: 98,
     updated_at: now,
     face_search: null as Record<string, any> | null,
+    ...idFields(),
   },
   {
     id: "person-003",
@@ -3251,6 +3269,7 @@ const people = [
     segment_count: 156,
     updated_at: now,
     face_search: null as Record<string, any> | null,
+    ...idFields(),
   },
   {
     id: "person-004",
@@ -3265,13 +3284,29 @@ const people = [
     segment_count: 12,
     updated_at: now,
     face_search: null as Record<string, any> | null,
+    ...idFields(),
+  },
+  {
+    id: "person-005", display_name: "Person 5", name_source: null, thumbnail_url: null, speech_style: null,
+    key_topics: [], summary: null, asset_count: 1, total_speaking_seconds: 0, segment_count: 0, updated_at: now,
+    face_search: null, ...idFields({ quality_score: 0.05, low_evidence: true, on_screen_seconds: 0.8 }),
+  },
+  {
+    id: "person-006", display_name: "Person 6", name_source: null, thumbnail_url: null, speech_style: null,
+    key_topics: [], summary: null, asset_count: 41, total_speaking_seconds: 0, segment_count: 0, updated_at: now,
+    face_search: null, ...idFields({ status: "held", held_reason: "Face matched 41 videos in one run — held until a person reviews it" }),
+  },
+  {
+    id: "person-007", display_name: "Person 7", name_source: null, thumbnail_url: null, speech_style: null,
+    key_topics: [], summary: null, asset_count: 1, total_speaking_seconds: 0, segment_count: 0, updated_at: now,
+    face_search: null, ...idFields({ status: "rejected" }),
   },
 ];
 
 const personAppearances: Record<string, any[]> = {
   "person-001": [
     { media_id: "asset-001", filename: "interview_sarah_chen.mp4", thumbnail_url: null, duration_seconds: 1122.5, speaker_label: "SPEAKER_00", face_cluster_id: "cluster-001", speaking_seconds: 812.4, segment_count: 96, first_spoken_at: 2.1 },
-    { media_id: "asset-003", filename: "documentary_rough_cut_v3.mkv", thumbnail_url: null, duration_seconds: 5406.0, speaker_label: "SPEAKER_02", face_cluster_id: null, speaking_seconds: 734.5, segment_count: 84, first_spoken_at: 341.8 },
+    { media_id: "asset-003", filename: "documentary_rough_cut_v3.mkv", thumbnail_url: null, duration_seconds: 5406.0, speaker_label: "SPEAKER_02", face_cluster_id: null, speaking_seconds: 734.5, segment_count: 84, first_spoken_at: 341.8, off_camera: true },
     { media_id: "asset-004", filename: "press_conference_may15.mp4", thumbnail_url: null, duration_seconds: 1863.2, speaker_label: "SPEAKER_01", face_cluster_id: "cluster-004", speaking_seconds: 298.3, segment_count: 34, first_spoken_at: 122.6, merged_from: { person_id: "person-legacy-012", display_name: "Person 12" } },
   ],
   "person-002": [
@@ -3283,6 +3318,9 @@ const personAppearances: Record<string, any[]> = {
   ],
   "person-004": [
     { media_id: "asset-004", filename: "press_conference_may15.mp4", thumbnail_url: null, duration_seconds: 1863.2, speaker_label: "SPEAKER_03", face_cluster_id: null, speaking_seconds: 87.3, segment_count: 12, first_spoken_at: 903.1 },
+  ],
+  "person-005": [
+    { media_id: "asset-002", filename: "city_council_meeting_oct24.mp4", thumbnail_url: null, duration_seconds: 7204.8, speaker_label: null, face_cluster_id: "cluster-005", speaking_seconds: null, segment_count: null, first_spoken_at: null },
   ],
 };
 
@@ -3377,10 +3415,199 @@ router.get("/people", (req, res) => {
       (p) => p.thumbnail_url != null || !/^(SPEAKER_|VO\b|VO\d)/.test(p.display_name)
     );
   }
+  const tab = String(req.query.tab ?? "");
+  const showLow = String(req.query.show_low_evidence ?? "") === "true";
+  const isNamed = (p: any) => p.anchor || (p.name_source != null && !MACHINE_LABEL.test(p.display_name));
+  if (!tab) filtered = filtered.filter((p) => p.status === "active" || p.status === "held");
+  else if (tab === "review") filtered = filtered.filter((p) => p.status === "held");
+  else if (tab === "archived") filtered = filtered.filter((p) => p.status === "archived" || p.status === "rejected");
+  else if (tab === "unreviewed") filtered = filtered.filter((p) => p.status === "active" && isNamed(p) && !p.anchor);
+  else {
+    filtered = filtered.filter((p) => p.status === "active" && (tab === "named" ? isNamed(p) : !isNamed(p)));
+    if (tab === "unidentified" && !showLow) filtered = filtered.filter((p) => !p.low_evidence);
+  }
   if (sort === "name") {
     filtered.sort((a, b) => a.display_name.toLowerCase().localeCompare(b.display_name.toLowerCase()));
   }
   res.json({ items: filtered.slice(offset, offset + limit), total: filtered.length });
+});
+
+const MACHINE_LABEL = /^(person ?[0-9]+|speaker[_ -]*[0-9]+|vo ?[0-9]*|unknown.*|unidentified.*)$/i;
+
+// ── Identity review (mirrors services/api/app/routers/people_review.py) ──────
+const confirmedSamples: Record<string, Set<string>> = {};
+const pairDecisions = new Set<string>();
+const sampleKey = (m: string, s: string | null | undefined, f: string | null | undefined) => `${m}|${s ?? ""}|${f ?? ""}`;
+const maintenanceReports: any[] = [];
+
+router.post("/people/bulk", (req, res) => {
+  const { action, person_ids, target_person_id } = req.body ?? {};
+  const ids: string[] = Array.from(new Set(Array.isArray(person_ids) ? person_ids : []));
+  if (!ids.length) { res.status(422).json({ detail: "Select at least one person" }); return; }
+  const skipped: string[] = [];
+  let changed = 0;
+  if (action === "merge") {
+    const target = people.find((p) => p.id === target_person_id);
+    if (!target || !ids.includes(target.id)) { res.status(422).json({ detail: "target_person_id must be one of the selected people" }); return; }
+    for (const id of ids) {
+      if (id === target.id) continue;
+      const idx = people.findIndex((p) => p.id === id);
+      if (idx < 0) { skipped.push(id); continue; }
+      const src = people[idx];
+      personAppearances[target.id] = [
+        ...(personAppearances[target.id] ?? []),
+        ...(personAppearances[id] ?? []).map((a) => ({ ...a, merged_from: { person_id: id, display_name: src.display_name } })),
+      ];
+      delete personAppearances[id];
+      target.asset_count += src.asset_count;
+      people.splice(idx, 1);
+      changed++;
+    }
+  } else {
+    const status = ({ archive: "archived", reject: "rejected", restore: "active", release: "active" } as Record<string, string>)[action];
+    if (!status) { res.status(422).json({ detail: "Unknown action" }); return; }
+    for (const id of ids) {
+      const p = people.find((x) => x.id === id);
+      if (!p || (action === "release" && p.status !== "held")) { skipped.push(id); continue; }
+      if (p.status !== status) { p.status = status; p.held_reason = null; changed++; }
+    }
+  }
+  res.json({ action, changed, skipped });
+});
+
+router.get("/people/review/same-person", (_req, res) => {
+  const pairs = [["person-001", "person-004", 0.82, "high", "Face 0.71, voice 0.88"], ["person-002", "person-005", 0.61, "medium", "Face 0.58"]];
+  const items = pairs
+    .filter(([a, b]) => !pairDecisions.has([a, b].sort().join("|")))
+    .map(([a, b, c, l, r]) => ({ pa: people.find((p) => p.id === a), pb: people.find((p) => p.id === b), c, l, r }))
+    .filter((x) => x.pa && x.pb && x.pa.status === "active" && x.pb.status === "active")
+    .map(({ pa, pb, c, l, r }) => ({
+      a: brief(pa), b: brief(pb), confidence: c, confidence_label: l, reason: r,
+      face_similarity: 0.71, voice_similarity: 0.88,
+    }));
+  res.json({ items, report_id: "report-merge-1", report_created_at: now });
+});
+
+function brief(p: any) {
+  return {
+    id: p.id, display_name: p.display_name, name_source: p.name_source, thumbnail_url: p.thumbnail_url,
+    asset_count: p.asset_count, total_speaking_seconds: p.total_speaking_seconds, status: p.status, anchor: p.anchor,
+  };
+}
+
+router.post("/people/review/same-person", (req, res) => {
+  const { person_a, person_b, same, keep } = req.body ?? {};
+  if (!person_a || !person_b || person_a === person_b) { res.status(422).json({ detail: "Pick two different people" }); return; }
+  const a = people.find((p) => p.id === person_a), b = people.find((p) => p.id === person_b);
+  if (!a || !b) { res.status(404).json({ detail: "One of these people no longer exists" }); return; }
+  pairDecisions.add([a.id, b.id].sort().join("|"));
+  let merged_into: string | null = null;
+  if (same) {
+    const target = keep === b.id ? b : a, source = target === a ? b : a;
+    const moved = (personAppearances[source.id] ?? []).map((x) => ({ ...x, merged_from: { person_id: source.id, display_name: source.display_name } }));
+    personAppearances[target.id] = [...(personAppearances[target.id] ?? []), ...moved];
+    const set = (confirmedSamples[target.id] ??= new Set());
+    for (const x of moved) set.add(sampleKey(x.media_id, x.speaker_label, x.face_cluster_id));
+    target.anchor = true;
+    target.confirmed_sample_count = set.size;
+    target.asset_count += source.asset_count;
+    people.splice(people.indexOf(source), 1);
+    merged_into = target.id;
+  }
+  res.json({ merged_into });
+});
+
+router.get("/people/maintenance/reports", (_req, res) => {
+  res.json({ items: maintenanceReports.map(({ params, report, result, ...rest }) => rest) });
+});
+
+router.get("/people/maintenance/reports/:reportId", (req, res) => {
+  const r = maintenanceReports.find((x) => x.id === req.params.reportId);
+  if (!r) { res.status(404).json({ detail: "Report not found" }); return; }
+  res.json(r);
+});
+
+router.post("/people/maintenance/:kind/dry-run", (req, res) => {
+  const kind = req.params.kind;
+  let report: any;
+  if (kind === "merge") {
+    report = { proposals: [{ id: "m1", target: brief(people[0]), source: brief(people[3]), confidence: 0.82, confidence_label: "high", reason: "Face 0.71, voice 0.88" }], counts: { proposals: 1 } };
+  } else if (kind === "cleanup") {
+    const c = people.filter((p) => p.low_evidence && p.status === "active").map((p) => ({ ...brief(p), quality_score: p.quality_score }));
+    report = { candidates: c, counts: { candidates: c.length } };
+  } else if (kind === "face-names") {
+    report = {
+      groups: [{ name: "Marcus Webb", people: [{ id: "person-002", display_name: "Marcus Webb", anchor: false }], mismatched: [],
+                 needs_anchor: [{ id: "person-002", display_name: "Marcus Webb", voice_named_faces: 1 }] }],
+      counts: { names: 1, mismatched_faces: 0, people_needing_anchor: 1 },
+    };
+  } else { res.status(404).json({ detail: "Unknown maintenance job" }); return; }
+  const row = { id: `report-${kind}-${maintenanceReports.length + 1}`, kind, status: "ready", created_at: new Date().toISOString(),
+                created_by: "admin", applied_at: null, applied_by: null, counts: report.counts, params: { dry_run: true }, report, result: null };
+  maintenanceReports.unshift(row);
+  const { params, report: _r, result, ...summary } = row;
+  res.status(201).json(summary);
+});
+
+router.post("/people/maintenance/reports/:reportId/apply", (req, res) => {
+  const r = maintenanceReports.find((x) => x.id === req.params.reportId);
+  if (!r) { res.status(404).json({ detail: "Report not found" }); return; }
+  if (req.body?.confirm_report_id !== r.id) { res.status(409).json({ detail: "confirm_report_id must repeat this report's id" }); return; }
+  if (r.status !== "ready") { res.status(409).json({ detail: `Report is ${r.status}; run a new dry run` }); return; }
+  r.status = "applied"; r.applied_at = new Date().toISOString(); r.applied_by = "admin";
+  r.result = { applied: 0, skipped: [], applied_ids: [] };
+  res.json(r.result);
+});
+
+router.get("/people/:id/review-grid", (req, res) => {
+  const p = people.find((x) => x.id === req.params.id);
+  if (!p) { res.status(404).json({ detail: "Person not found" }); return; }
+  const apps = personAppearances[p.id] ?? [];
+  const set = confirmedSamples[p.id] ?? new Set();
+  const items = apps.filter((a) => a.face_cluster_id).map((a, i) => ({
+    appearance_id: `${p.id}-${i}`, media_id: a.media_id, media_filename: a.filename, speaker_label: a.speaker_label,
+    face_cluster_id: a.face_cluster_id, thumbnail_url: a.thumbnail_url, speaking_seconds: a.speaking_seconds,
+    confirmed: set.has(sampleKey(a.media_id, a.speaker_label, a.face_cluster_id)), distance: Math.round((0.5 - i * 0.15) * 1000) / 1000,
+  })).sort((x, y) => (y.distance ?? 0) - (x.distance ?? 0));
+  res.json({ person_id: p.id, items, voice_only_count: apps.filter((a) => !a.face_cluster_id).length });
+});
+
+router.post("/people/:id/review-prompted", (req, res) => {
+  const p = people.find((x) => x.id === req.params.id);
+  if (!p) { res.status(404).json({ detail: "Person not found" }); return; }
+  p.review_prompted = true;
+  res.status(204).end();
+});
+
+router.post("/people/:id/confirm", (req, res) => {
+  const p = people.find((x) => x.id === req.params.id);
+  if (!p) { res.status(404).json({ detail: "Person not found" }); return; }
+  const apps: any[] = personAppearances[p.id] ?? [];
+  const samples: any[] = Array.isArray(req.body?.samples) ? req.body.samples : [];
+  const remove: any[] = Array.isArray(req.body?.remove) ? req.body.remove : [];
+  const have = new Set(apps.map((a) => sampleKey(a.media_id, a.speaker_label, a.face_cluster_id)));
+  for (const s of samples) {
+    if (!have.has(sampleKey(s.media_id, s.speaker_label, s.face_cluster_id))) { res.status(404).json({ detail: `Clip ${s.media_id} is not on this person` }); return; }
+  }
+  const set = (confirmedSamples[p.id] ??= new Set());
+  let removed = 0;
+  for (const r of remove) {
+    const a = apps.find((x) => x.media_id === r.media_id && x.face_cluster_id === r.face_cluster_id);
+    if (!a) { res.status(404).json({ detail: `Face in ${r.media_id} is not on this person` }); return; }
+    set.delete(sampleKey(a.media_id, a.speaker_label, a.face_cluster_id));
+    if (a.speaker_label) a.face_cluster_id = null; else apps.splice(apps.indexOf(a), 1);
+    removed++;
+  }
+  if (!samples.length && !removed) { res.status(422).json({ detail: "No clips to confirm" }); return; }
+  let added = 0;
+  for (const s of samples) {
+    const k = sampleKey(s.media_id, s.speaker_label, s.face_cluster_id);
+    if (!set.has(k)) { set.add(k); added++; }
+  }
+  p.confirmed_sample_count = set.size;
+  p.anchor = set.size > 0;
+  p.review_prompted = true;
+  res.json({ person_id: p.id, added, removed, confirmed_sample_count: set.size });
 });
 
 // Must be registered before /people/:id, or "co-appearances" is treated as an id.
@@ -3461,7 +3688,13 @@ router.post("/people/enroll", upload.single("photo"), (req, res) => {
 router.get("/people/:id", (req, res) => {
   const p = people.find((x) => x.id === req.params.id);
   if (!p) { res.status(404).json({ error: "Not found" }); return; }
-  res.json({ ...p, appearances: personAppearances[p.id] ?? [] });
+  const set = confirmedSamples[p.id] ?? new Set<string>();
+  res.json({
+    ...p,
+    appearances: (personAppearances[p.id] ?? []).map((a) => ({
+      off_camera: false, ...a, confirmed: set.has(sampleKey(a.media_id, a.speaker_label, a.face_cluster_id)),
+    })),
+  });
 });
 
 router.get("/people/:id/appearances/:mediaId", (req, res) => {

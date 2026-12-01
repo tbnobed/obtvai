@@ -32,7 +32,11 @@ import {
   useClearFaceSearch,
   useUpdatePersonPhoto,
   useDeletePersonPhoto,
+  useConfirmPerson,
+  useMarkPersonReviewPrompted,
+  getGetPersonReviewGridQueryKey,
 } from "@workspace/api-client-react";
+import ReviewConfirmDialog from "@/components/people/review-confirm-dialog";
 import type { FaceSearchResult, PersonAppearance, VoiceGeneration, VoiceSettings, VoiceSettingsEngine } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -57,8 +61,10 @@ import {
   AudioWaveform, Upload, Trash2, Loader2, Play, Download, Plus, Sparkles,
   SlidersHorizontal, ChevronDown, ChevronUp, Eye, Undo2, Check, Search,
   RefreshCw, Globe, ScanSearch, ExternalLink, AlertTriangle,
-  LayoutGrid, List, ChevronLeft, ChevronRight, Clapperboard,
+  LayoutGrid, List, ChevronLeft, ChevronRight, Clapperboard, BadgeCheck, MicOff,
 } from "lucide-react";
+
+const PLACEHOLDER_NAME = /^(person ?[0-9]+|speaker[_ -]*[0-9]+|vo ?[0-9]*|unknown.*|unidentified.*)$/i;
 import { useLocation } from "wouter";
 
 const XTTS_LANGUAGES: { code: string; label: string }[] = [
@@ -898,6 +904,37 @@ export default function PersonDetail() {
         faceSearchActive(query.state.data?.face_search) ? 4000 : false,
     },
   });
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const markPrompted = useMarkPersonReviewPrompted();
+  const confirmClip = useConfirmPerson();
+  const autoPrompted = useRef<string | null>(null);
+  // Open "Review and confirm" once, on the first visit to a named person
+  // whose faces have never been reviewed.
+  useEffect(() => {
+    if (!person || person.id !== id || autoPrompted.current === id) return;
+    autoPrompted.current = id;
+    const named = !!person.name_source && !PLACEHOLDER_NAME.test(person.display_name.trim());
+    if (named && !person.review_prompted && !person.anchor) {
+      setReviewOpen(true);
+      markPrompted.mutate({ id }, {
+        onSuccess: () => queryClient.invalidateQueries({ queryKey: getListPeopleQueryKey() }),
+      });
+    }
+  }, [person, id]);
+  const handleConfirmClip = (a: PersonAppearance) => {
+    confirmClip.mutate(
+      { id, data: { samples: [{ media_id: a.media_id, speaker_label: a.speaker_label ?? null, face_cluster_id: a.face_cluster_id ?? null }] } },
+      {
+        onSuccess: () => {
+          queryClient.invalidateQueries({ queryKey: getGetPersonQueryKey(id) });
+          queryClient.invalidateQueries({ queryKey: getGetPersonReviewGridQueryKey(id) });
+          queryClient.invalidateQueries({ queryKey: getListPeopleQueryKey() });
+        },
+        onError: (e) => window.alert((e as { data?: { detail?: string } })?.data?.detail ?? "Confirm failed"),
+      },
+    );
+  };
+
   const [mergeOpen, setMergeOpen] = useState(false);
   const [mergeSearch, setMergeSearch] = useState("");
   const [mergeSource, setMergeSource] = useState<{
@@ -1200,7 +1237,26 @@ export default function PersonDetail() {
                 {person.name_source === "manual" ? "manually named" : "auto-identified"}
               </Badge>
             )}
+            {person.anchor && (
+              <Badge variant="outline" className="text-xs gap-1" title="Confirmed samples: identification prefers this person and never blends new clips into its prints">
+                <BadgeCheck className="h-3 w-3 text-primary" /> {person.confirmed_sample_count ?? 0} confirmed
+              </Badge>
+            )}
+            {person.status && person.status !== "active" && (
+              <Badge variant="secondary" className="text-xs" title={person.held_reason ?? undefined}>
+                {{ held: "held", archived: "archived", rejected: "not a person" }[person.status] ?? person.status}
+              </Badge>
+            )}
+            {person.name_hint && person.name_hint !== person.display_name && (
+              <Badge variant="outline" className="text-xs" title="Name suggested from transcripts — not applied automatically">
+                suggested: {person.name_hint}
+              </Badge>
+            )}
+            <Button size="sm" variant="outline" className="h-7 gap-1.5" onClick={() => setReviewOpen(true)}>
+              <BadgeCheck className="h-3.5 w-3.5" /> Review and confirm
+            </Button>
           </div>
+          <ReviewConfirmDialog personId={id} personName={person.display_name} open={reviewOpen} onOpenChange={setReviewOpen} />
           <div className="flex items-center gap-4 mt-2 text-sm text-muted-foreground">
             <span className="flex items-center gap-1">
               <Film className="h-4 w-4" />
@@ -1699,6 +1755,7 @@ export default function PersonDetail() {
                       merged from {(a.merged_from as { display_name?: string }).display_name}
                     </Badge>
                   )}
+                  <ClipFlags a={a} onConfirm={() => handleConfirmClip(a)} busy={confirmClip.isPending} />
                   <div className="mt-auto pt-1.5 flex items-center justify-between gap-2">
                     <button
                       type="button"
@@ -1763,6 +1820,7 @@ export default function PersonDetail() {
                           merged from {(a.merged_from as { display_name?: string }).display_name}
                         </Badge>
                       )}
+                      <ClipFlags a={a} onConfirm={() => handleConfirmClip(a)} busy={confirmClip.isPending} />
                     </div>
                     <span className="text-xs text-muted-foreground flex-shrink-0">
                       {formatDuration(a.duration_seconds)}
@@ -1826,6 +1884,33 @@ export default function PersonDetail() {
         </div>
       )}
       </div>
+    </div>
+  );
+}
+
+function ClipFlags({ a, onConfirm, busy }: { a: PersonAppearance; onConfirm: () => void; busy: boolean }) {
+  return (
+    <div className="flex flex-wrap items-center gap-1 mt-1">
+      {a.off_camera && (
+        <Badge variant="outline" className="w-fit text-[10px] font-normal gap-1" title="Voice heard, but no on-screen face was speaking it (narration or voiceover)">
+          <MicOff className="h-3 w-3" /> off camera
+        </Badge>
+      )}
+      {a.confirmed ? (
+        <Badge variant="outline" className="w-fit text-[10px] font-normal gap-1 border-primary/40 text-primary">
+          <BadgeCheck className="h-3 w-3" /> confirmed
+        </Badge>
+      ) : (
+        <button
+          type="button"
+          className="text-[10px] text-muted-foreground hover:text-primary flex items-center gap-1"
+          disabled={busy}
+          onClick={(e) => { e.preventDefault(); e.stopPropagation(); onConfirm(); }}
+          title="Confirm this clip really is this person"
+        >
+          <BadgeCheck className="h-3 w-3" /> Confirm
+        </button>
+      )}
     </div>
   );
 }

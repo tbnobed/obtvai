@@ -32,4 +32,8 @@ export interface PersonAppearance {
      * @nullable
      */
   merged_from?: PersonAppearanceMergedFrom;
+  /** Lip-sync detection ran and this voice matched no on-screen face (narration / voiceover) */
+  off_camera?: boolean;
+  /** This clip is a confirmed sample of the person */
+  confirmed?: boolean;
 }

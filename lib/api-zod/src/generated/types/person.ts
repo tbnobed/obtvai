@@ -43,4 +43,23 @@ export interface Person {
   voice_settings?: VoiceSettings;
   /** Latest web face-search state/results for this person */
   face_search?: FaceSearchResult | null;
+  /** active | held (runaway-cluster hold) | archived | rejected (not a person) */
+  status?: string;
+  /** @nullable */
+  held_reason?: string | null;
+  /** Has confirmed samples; identification prefers this person and never blends new clips into its prints */
+  anchor?: boolean;
+  confirmed_sample_count?: number;
+  /**
+     * Name suggested from transcripts but not applied (needs a human)
+     * @nullable
+     */
+  name_hint?: string | null;
+  /** @nullable */
+  on_screen_seconds?: number | null;
+  /** @nullable */
+  quality_score?: number | null;
+  low_evidence?: boolean;
+  /** The "Review and confirm" grid has already been shown for this person */
+  review_prompted?: boolean;
 }

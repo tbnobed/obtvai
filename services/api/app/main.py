@@ -119,7 +119,20 @@ _COLUMN_MIGRATIONS = [
     ("render_jobs", "unreviewed", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("reel_jobs", "unreviewed", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("person_appearances", "merged_from", "JSONB"),
+    ("person_appearances", "off_camera", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("people", "face_search", "JSONB"),
+    ("people", "status", "VARCHAR NOT NULL DEFAULT 'active'"),
+    ("people", "held_reason", "TEXT"),
+    ("people", "status_changed_at", "TIMESTAMP"),
+    ("people", "anchor", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("people", "anchor_samples", "JSONB"),
+    ("people", "name_hint", "VARCHAR"),
+    ("people", "on_screen_seconds", "DOUBLE PRECISION"),
+    ("people", "face_genericness", "DOUBLE PRECISION"),
+    ("people", "quality_score", "DOUBLE PRECISION"),
+    ("people", "stats_updated_at", "TIMESTAMP"),
+    ("people", "review_prompted_at", "TIMESTAMP"),
+    ("audit_logs", "detail", "TEXT"),
     ("media_assets", "recorded_at", "TIMESTAMP"),
     ("media_assets", "source_path", "TEXT"),
     ("campaign_deliverables", "dispatch_state", "TEXT NOT NULL DEFAULT 'not_started'"),
@@ -516,7 +529,7 @@ async def lifespan(app: FastAPI):
     _AUTO_RETRY_TYPES = (
         "sprite", "visual_embed", "index", "scene_detect", "face_detect",
         "audio_extract", "transcribe", "diarize", "qc", "proxy", "analyze",
-        "creative", "identify", "insights", "florence_caption",
+        "creative", "identify", "insights", "florence_caption", "active_speaker",
     )
     _MAX_AUTO_RETRIES = 3
 
@@ -688,6 +701,8 @@ app.include_router(search.router, prefix="/api")
 app.include_router(jobs.router, prefix="/api")
 app.include_router(ai.router, prefix="/api")
 app.include_router(clips.router, prefix="/api")
+from .routers import people_review
+app.include_router(people_review.router, prefix="/api")  # before people: /people/review/*, /people/maintenance/*
 app.include_router(people.router, prefix="/api")
 app.include_router(insights.router, prefix="/api")
 app.include_router(renders.router, prefix="/api")

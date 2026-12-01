@@ -55,3 +55,19 @@ async def record_audit(
             await db.commit()
     except Exception:  # noqa: BLE001 — auditing must never break the request
         logger.exception("audit write failed for %s %s", method, path)
+
+
+def add_audit_entry(db, *, actor=None, username: str | None = None, method: str, path: str,
+                    detail: str | None = None, status_code: int = 200) -> None:
+    """Add an explicit audit row to the caller's session so it commits (or
+    rolls back) atomically with the change it describes — used for people
+    merges, unmerges and maintenance applies, including CLI runs."""
+    db.add(AuditLog(
+        created_at=datetime.utcnow(),
+        user_id=getattr(actor, "id", None),
+        username=username or getattr(actor, "username", None),
+        method=method,
+        path=path[:500],
+        status_code=status_code,
+        detail=(detail or None) and detail[:4000],
+    ))

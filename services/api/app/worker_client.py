@@ -60,6 +60,7 @@ async def enqueue_job(job_type: str, media_id: str | None, job_id: str, extra: d
         "dub": ("gpu", "tasks.dub.generate_dub"),
         "dub_preview": ("gpu", "tasks.dub_passages.preview"),
         "identify": ("gpu", "tasks.identify.identify_people"),
+        "active_speaker": ("gpu", "tasks.active_speaker.detect_active_speakers"),
         "insights": ("gpu", "tasks.insights.generate_insights"),
         "media_report": ("gpu", "tasks.media_report.generate_media_report"),
         "trends": ("cpu", "tasks.trends.fetch_trends"),

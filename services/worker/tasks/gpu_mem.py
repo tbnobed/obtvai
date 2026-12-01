@@ -37,6 +37,7 @@ _CACHES = [
     ("tasks.analyze", "_llm", "none"),
     ("tasks.translate", "_translator", "none"),
     ("tasks.face_detect", "_face_app", "none"),
+    ("tasks.light_asd", "_cache", "clear"),
     ("tasks.voice", "_xtts_cache", "clear"),
     ("tasks.voice", "_turbo_cache", "clear"),
     ("tasks.voice", "_qwen3_cache", "clear"),

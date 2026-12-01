@@ -4,7 +4,10 @@ import {
   useReanalyzePeople,
   useUpdatePerson,
   useDeletePerson,
+  useBulkPeople,
   getListPeopleQueryKey,
+  getGetSamePersonQueueQueryKey,
+  type Person,
 } from "@workspace/api-client-react";
 import { Link } from "wouter";
 import {
@@ -26,6 +29,15 @@ import {
   ArrowDownAZ,
   TrendingUp,
   BadgeCheck,
+  CheckSquare,
+  Square,
+  Ban,
+  Archive,
+  RotateCcw,
+  GitMerge,
+  PauseCircle,
+  EyeOff,
+  Eye,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,6 +47,19 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useQueryClient } from "@tanstack/react-query";
 import CoAppearanceMap from "@/components/co-appearance-map";
 import EnrollPersonDialog from "@/components/enroll-person-dialog";
+import SamePersonQueue from "@/components/people/same-person-queue";
+import PeopleMaintenanceDialog from "@/components/people/people-maintenance-dialog";
+import { useIsAdmin } from "@/lib/auth";
+
+type Tab = "named" | "unreviewed" | "unidentified" | "review" | "archived" | "same";
+const TABS: { id: Tab; label: string; title: string }[] = [
+  { id: "named", label: "Named", title: "People with a real name or confirmed faces" },
+  { id: "unreviewed", label: "Not reviewed", title: "Named people whose faces nobody has confirmed yet" },
+  { id: "unidentified", label: "Unidentified", title: "People without a name yet" },
+  { id: "same", label: "Same person?", title: "Possible duplicates waiting for an answer" },
+  { id: "review", label: "Held", title: "People held because one run matched them to too many videos" },
+  { id: "archived", label: "Archived", title: "Archived people and faces marked Not a person" },
+];
 
 function formatSpeaking(seconds: number): string {
   const h = Math.floor(seconds / 3600);
@@ -84,16 +109,36 @@ export default function People() {
     () => localStorage.getItem("people-faces-only") !== "false"
   );
   
-  const [namedOnly, setNamedOnly] = useState<boolean>(
-    () => localStorage.getItem("people-named-only") === "true"
-  );
+  const [tab, setTab] = useState<Tab>(() => {
+    const t = localStorage.getItem("people-tab") as Tab | null;
+    return t && TABS.some((x) => x.id === t) ? t : "named";
+  });
+  const [showLowEvidence, setShowLowEvidence] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Map<string, Person>>(new Map());
+  const [mergeTarget, setMergeTarget] = useState<string | null>(null);
+  const isAdmin = useIsAdmin();
 
-  const toggleNamedOnly = () => {
-    setNamedOnly((v) => {
-      localStorage.setItem("people-named-only", String(!v));
-      return !v;
-    });
+  const switchTab = (t: Tab) => {
+    setTab(t);
+    localStorage.setItem("people-tab", t);
     setPage(0);
+    setSelected(new Map());
+    setMergeTarget(null);
+  };
+
+  const toggleSelected = (person: Person) =>
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (next.has(person.id)) next.delete(person.id);
+      else next.set(person.id, person);
+      return next;
+    });
+
+  const endSelecting = () => {
+    setSelecting(false);
+    setSelected(new Map());
+    setMergeTarget(null);
   };
 
   const toggleFacesOnly = () => {
@@ -118,8 +163,17 @@ export default function People() {
     ...(query ? { q: query } : {}),
     sort,
     ...(facesOnly ? { faces_only: true } : {}),
-    ...(namedOnly ? { named_only: true } : {}),
-  });
+    tab: tab === "same" ? "named" : tab,
+    ...(tab === "unidentified" && showLowEvidence ? { show_low_evidence: true } : {}),
+  }, { query: { enabled: tab !== "same", queryKey: getListPeopleQueryKey({
+    limit: PAGE_SIZE,
+    offset: page * PAGE_SIZE,
+    ...(query ? { q: query } : {}),
+    sort,
+    ...(facesOnly ? { faces_only: true } : {}),
+    tab: tab === "same" ? "named" : tab,
+    ...(tab === "unidentified" && showLowEvidence ? { show_low_evidence: true } : {}),
+  }) } });
   
   const people = data?.items;
   const total = data?.total ?? 0;
@@ -135,6 +189,7 @@ export default function People() {
   const reanalyzeMutation = useReanalyzePeople();
   const updatePerson = useUpdatePerson();
   const deletePerson = useDeletePerson();
+  const bulk = useBulkPeople();
   const queryClient = useQueryClient();
   const [queuedMessage, setQueuedMessage] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -200,6 +255,32 @@ export default function People() {
     });
   };
 
+  const runBulk = (action: "archive" | "reject" | "restore" | "release" | "merge") => {
+    const ids = [...selected.keys()];
+    if (!ids.length || bulk.isPending) return;
+    const names = [...selected.values()].map((p) => p.display_name);
+    if (action === "merge") {
+      const target = mergeTarget && selected.get(mergeTarget);
+      if (!target || ids.length < 2) return;
+      if (!window.confirm(`Merge ${ids.length - 1} selected people into "${target.display_name}"? Each merge can be undone from ${target.display_name}'s page.`)) return;
+    }
+    if (action === "reject" && !window.confirm(`Mark ${ids.length} selected as Not a person? Their faces will no longer be called a person. You can restore them from Archived.`)) return;
+    bulk.mutate(
+      { data: { action, person_ids: ids, target_person_id: action === "merge" ? mergeTarget : null } },
+      {
+        onSuccess: (r) => {
+          const verb = { archive: "Archived", reject: "Marked as not a person:", restore: "Restored", release: "Released", merge: "Merged" }[action];
+          setQueuedMessage(`${verb} ${r.changed} of ${ids.length}${r.skipped?.length ? ` (${r.skipped.length} skipped)` : ""}${ids.length <= 3 ? ` — ${names.join(", ")}` : ""}.`);
+          setSelected(new Map());
+          setMergeTarget(null);
+          queryClient.invalidateQueries({ queryKey: getListPeopleQueryKey() });
+          queryClient.invalidateQueries({ queryKey: getGetSamePersonQueueQueryKey() });
+        },
+        onError: (e) => setQueuedMessage((e as { data?: { detail?: string } })?.data?.detail ?? "That action failed — check the API server."),
+      }
+    );
+  };
+
   const maxSpeaking = people && people.length > 0 
     ? Math.max(...people.map((p) => p.total_speaking_seconds ?? 0)) 
     : 1;
@@ -226,6 +307,7 @@ export default function People() {
             )}
           </div>
           <div className="flex flex-wrap items-center gap-3">
+            {isAdmin && <PeopleMaintenanceDialog />}
             <Button
               variant="outline"
               onClick={handleReanalyze}
@@ -245,6 +327,68 @@ export default function People() {
           <div className="mb-6 px-4 py-3 rounded-xl border border-primary/20 bg-primary/5 text-sm text-primary shadow-sm flex items-center gap-3">
             <Check className="h-4 w-4 shrink-0" />
             {queuedMessage}
+          </div>
+        )}
+
+        {view !== "map" && (
+          <div className="flex flex-wrap gap-1 mb-6 border-b border-border/50">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => switchTab(t.id)}
+                title={t.title}
+                className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
+                  tab === t.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {view !== "map" && selecting && tab !== "same" && (
+          <div className="sticky top-0 z-20 mb-6 px-4 py-3 rounded-xl border border-primary/30 bg-card/95 backdrop-blur shadow-sm flex flex-wrap items-center gap-3 text-sm">
+            <span className="font-medium">{selected.size} selected</span>
+            {tab === "archived" ? (
+              <Button size="sm" variant="outline" disabled={!selected.size || bulk.isPending} onClick={() => runBulk("restore")}>
+                <RotateCcw className="h-4 w-4 mr-1" /> Restore
+              </Button>
+            ) : (
+              <>
+                {tab === "review" && (
+                  <Button size="sm" variant="outline" disabled={!selected.size || bulk.isPending} onClick={() => runBulk("release")}>
+                    <PauseCircle className="h-4 w-4 mr-1" /> Release hold
+                  </Button>
+                )}
+                <div className="flex items-center gap-1.5">
+                  <select
+                    className="h-8 rounded-md border border-border bg-background px-2 text-xs max-w-[14rem]"
+                    value={mergeTarget ?? ""}
+                    onChange={(e) => setMergeTarget(e.target.value || null)}
+                    disabled={selected.size < 2}
+                    title="Which person keeps the identity"
+                  >
+                    <option value="">Merge into…</option>
+                    {[...selected.values()].map((p) => (
+                      <option key={p.id} value={p.id}>{p.display_name}</option>
+                    ))}
+                  </select>
+                  <Button size="sm" variant="outline" disabled={selected.size < 2 || !mergeTarget || bulk.isPending} onClick={() => runBulk("merge")}>
+                    <GitMerge className="h-4 w-4 mr-1" /> Merge
+                  </Button>
+                </div>
+                <Button size="sm" variant="outline" disabled={!selected.size || bulk.isPending} onClick={() => runBulk("reject")}>
+                  <Ban className="h-4 w-4 mr-1" /> Not a person
+                </Button>
+                <Button size="sm" variant="outline" disabled={!selected.size || bulk.isPending} onClick={() => runBulk("archive")}>
+                  <Archive className="h-4 w-4 mr-1" /> Archive
+                </Button>
+              </>
+            )}
+            <button className="ml-auto text-xs text-muted-foreground hover:text-foreground" onClick={() => setSelected(new Map())} disabled={!selected.size}>
+              Clear selection
+            </button>
           </div>
         )}
 
@@ -306,20 +450,38 @@ export default function People() {
                   {facesOnly ? <ScanFace className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                   {facesOnly ? "Faces only" : "All speakers"}
                 </Button>
-                <Button
-                  size="sm"
-                  variant={namedOnly ? "secondary" : "outline"}
-                  className={`h-10 rounded-full px-4 gap-2 shadow-sm transition-colors ${
-                    namedOnly
-                      ? "bg-primary/15 text-primary border-primary/30 hover:bg-primary/25"
-                      : "bg-card/50 border-border/50 hover:bg-card"
-                  }`}
-                  onClick={toggleNamedOnly}
-                  title={namedOnly ? 'Showing only identified people — click to include "Person N" and speaker placeholders' : 'Including unidentified "Person N" / SPEAKER_X placeholders — click to show identified people only'}
-                >
-                  <BadgeCheck className="h-4 w-4" />
-                  {namedOnly ? "Identified only" : "Everyone"}
-                </Button>
+                {tab === "unidentified" && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className={`h-10 rounded-full px-4 gap-2 shadow-sm transition-colors ${
+                      showLowEvidence
+                        ? "bg-primary/15 text-primary border-primary/30 hover:bg-primary/25"
+                        : "bg-card/50 border-border/50 hover:bg-card"
+                    }`}
+                    onClick={() => { setShowLowEvidence((v) => !v); setPage(0); }}
+                    title="Low-evidence people: brief or tiny faces seen once, with no name"
+                  >
+                    {showLowEvidence ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                    {showLowEvidence ? "Showing low-evidence" : "Low-evidence hidden"}
+                  </Button>
+                )}
+                {tab !== "same" && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className={`h-10 rounded-full px-4 gap-2 shadow-sm transition-colors ${
+                      selecting
+                        ? "bg-primary/15 text-primary border-primary/30 hover:bg-primary/25"
+                        : "bg-card/50 border-border/50 hover:bg-card"
+                    }`}
+                    onClick={() => (selecting ? endSelecting() : setSelecting(true))}
+                    title="Select several people to merge, archive, or mark as not a person"
+                  >
+                    <CheckSquare className="h-4 w-4" />
+                    {selecting ? "Done selecting" : "Select"}
+                  </Button>
+                )}
               </>
             )}
             {view !== "map" && <EnrollPersonDialog />}
@@ -341,6 +503,8 @@ export default function People() {
           <div className="flex-1 flex flex-col rounded-2xl border border-border/50 overflow-hidden bg-card/20 shadow-inner relative">
             <CoAppearanceMap />
           </div>
+        ) : tab === "same" ? (
+          <SamePersonQueue />
         ) : isLoading ? (
           view === "list" ? (
             <div className="flex flex-col gap-2">
@@ -365,11 +529,18 @@ export default function People() {
                 
                 return (
                   <Card key={person.id} className="group mb-2 border-border/50 bg-card/40 hover:bg-card hover:border-primary/40 hover:shadow-[0_0_15px_-10px_hsl(var(--primary))] transition-all duration-300 relative overflow-hidden cursor-pointer">
-                    <Link href={`/people/${person.id}`} className="absolute inset-0 z-0 block">
-                      <span className="sr-only">View {person.display_name}</span>
-                    </Link>
+                    {selecting ? (
+                      <button type="button" className="absolute inset-0 z-0 block" onClick={() => toggleSelected(person)}>
+                        <span className="sr-only">Select {person.display_name}</span>
+                      </button>
+                    ) : (
+                      <Link href={`/people/${person.id}`} className="absolute inset-0 z-0 block">
+                        <span className="sr-only">View {person.display_name}</span>
+                      </Link>
+                    )}
                     
                     <CardContent className="p-3 flex items-center gap-4 relative z-10 pointer-events-none">
+                      {selecting && (selected.has(person.id) ? <CheckSquare className="h-5 w-5 text-primary shrink-0" /> : <Square className="h-5 w-5 text-muted-foreground shrink-0" />)}
                       <div className="rounded-full p-[2px] shrink-0" style={{ background: `conic-gradient(hsl(var(--primary)) ${ringDeg}deg, hsl(var(--muted)) ${ringDeg}deg)` }}>
                          <div className="h-10 w-10 rounded-full overflow-hidden bg-muted border-2 border-background">
                             {person.thumbnail_url ? <img src={`/api/thumbnails/${person.thumbnail_url}`} className="w-full h-full object-cover" /> : <User className="h-5 w-5 text-muted-foreground/50 m-auto mt-2.5" />}
@@ -387,6 +558,7 @@ export default function People() {
                           <div className="flex items-center gap-2 pointer-events-none">
                             <p className="text-sm font-semibold truncate group-hover:text-primary transition-colors">{person.display_name}</p>
                             {isUnnamed && <div className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" title="Unnamed" />}
+                            <StatusBadges person={person} />
                           </div>
                         )}
                       </div>
@@ -402,7 +574,7 @@ export default function People() {
                          </div>
                       </div>
                   
-                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 pointer-events-auto">
+                      <div className={`flex items-center gap-1 opacity-0 transition-opacity shrink-0 pointer-events-auto ${selecting ? "hidden" : "group-hover:opacity-100"}`}>
                          <Button size="icon" variant="ghost" className="h-8 w-8 text-primary hover:bg-primary/10" onClick={(e) => startEdit(e, person.id, person.display_name)} title="Rename"><Pencil className="h-4 w-4" /></Button>
                          <Button size="icon" variant="ghost" className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={(e) => handleDelete(e, person.id, person.display_name)} title="Delete"><Trash2 className="h-4 w-4" /></Button>
                       </div>
@@ -419,9 +591,15 @@ export default function People() {
                 
                 return (
                   <Card key={person.id} className="group border-border/50 bg-card/40 hover:border-primary/40 hover:shadow-[0_0_20px_-10px_hsl(var(--primary))] transition-all duration-300 relative h-full overflow-hidden cursor-pointer p-0">
-                    <Link href={`/people/${person.id}`} className="absolute inset-0 z-0 block">
-                      <span className="sr-only">View {person.display_name}</span>
-                    </Link>
+                    {selecting ? (
+                      <button type="button" className="absolute inset-0 z-0 block" onClick={() => toggleSelected(person)}>
+                        <span className="sr-only">Select {person.display_name}</span>
+                      </button>
+                    ) : (
+                      <Link href={`/people/${person.id}`} className="absolute inset-0 z-0 block">
+                        <span className="sr-only">View {person.display_name}</span>
+                      </Link>
+                    )}
 
                     <div className="relative aspect-[4/5] w-full overflow-hidden pointer-events-none">
                       {person.thumbnail_url ? (
@@ -437,11 +615,19 @@ export default function People() {
                       {/* legibility gradient over the lower part of the face */}
                       <div className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
 
-                      {isUnnamed && (
+                      {selecting ? (
+                        <div className={`absolute top-2 right-2 h-6 w-6 rounded-md flex items-center justify-center ${selected.has(person.id) ? "bg-primary text-primary-foreground" : "bg-black/50 text-white"}`}>
+                          {selected.has(person.id) ? <Check className="h-4 w-4" /> : <Square className="h-4 w-4" />}
+                        </div>
+                      ) : isUnnamed && (
                         <div className="absolute top-2 right-2 w-4 h-4 rounded-full bg-black/50 backdrop-blur flex items-center justify-center" title="Unnamed person">
                           <div className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
                         </div>
                       )}
+                      {selecting && selected.has(person.id) && <div className="absolute inset-0 ring-2 ring-inset ring-primary rounded-[inherit]" />}
+                      <div className="absolute top-2 left-2 flex gap-1 group-hover:opacity-0 transition-opacity">
+                        <StatusBadges person={person} overlay />
+                      </div>
 
                       {/* name + stats over the photo */}
                       <div className="absolute inset-x-0 bottom-0 p-2.5 flex flex-col gap-1">
@@ -467,7 +653,7 @@ export default function People() {
                       </div>
 
                       {/* hover actions */}
-                      <div className="absolute top-2 left-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-auto">
+                      <div className={`absolute top-2 left-2 flex gap-1 opacity-0 transition-opacity pointer-events-auto ${selecting ? "hidden" : "group-hover:opacity-100"}`}>
                         <Button size="icon" variant="secondary" className="h-7 w-7 rounded-full bg-black/50 backdrop-blur text-white hover:bg-primary/60" onClick={(e) => startEdit(e, person.id, person.display_name)} title="Rename"><Pencil className="h-3.5 w-3.5" /></Button>
                         <Button size="icon" variant="secondary" className="h-7 w-7 rounded-full bg-black/50 backdrop-blur text-white hover:bg-destructive/70" onClick={(e) => handleDelete(e, person.id, person.display_name)} title="Delete"><Trash2 className="h-3.5 w-3.5" /></Button>
                       </div>
@@ -503,6 +689,17 @@ export default function People() {
             </div>
           )}
           </>
+        ) : tab !== "named" && !query ? (
+          <p className="text-sm text-muted-foreground py-16 text-center">
+            {{
+              unreviewed: "Every named person has had their faces reviewed.",
+              unidentified: showLowEvidence ? "No unidentified people." : "No unidentified people (low-evidence people are hidden).",
+              review: "Nobody is held.",
+              archived: "Nothing is archived.",
+              same: "",
+              named: "",
+            }[tab]}
+          </p>
         ) : query ? (
           <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground py-20">
             <div className="h-20 w-20 rounded-full bg-muted/50 flex items-center justify-center mb-6 border border-border">
@@ -527,5 +724,28 @@ export default function People() {
         )}
       </div>
     </div>
+  );
+}
+
+function StatusBadges({ person, overlay = false }: { person: Person; overlay?: boolean }) {
+  const cls = overlay
+    ? "rounded bg-black/60 backdrop-blur px-1.5 py-0.5 text-[9px] font-medium text-white flex items-center gap-1"
+    : "rounded border border-border px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground flex items-center gap-1";
+  return (
+    <>
+      {person.anchor && (
+        <span className={cls} title={`${person.confirmed_sample_count ?? 0} confirmed samples`}>
+          <BadgeCheck className="h-3 w-3 text-primary" /> Confirmed
+        </span>
+      )}
+      {person.status === "held" && (
+        <span className={cls} title={person.held_reason ?? "Held for review"}>
+          <PauseCircle className="h-3 w-3 text-amber-500" /> Held
+        </span>
+      )}
+      {person.status === "rejected" && <span className={cls}><Ban className="h-3 w-3" /> Not a person</span>}
+      {person.status === "archived" && <span className={cls}><Archive className="h-3 w-3" /> Archived</span>}
+      {person.low_evidence && <span className={cls} title="Little evidence: brief or small face, no name">Low evidence</span>}
+    </>
   );
 }

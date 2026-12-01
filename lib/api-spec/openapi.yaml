@@ -1400,6 +1400,20 @@ paths:
           description: Only include people with a real name (enrolled, renamed, or auto-recognized) — hides "Person N" / speaker-label placeholders
           schema:
             type: boolean
+        - name: tab
+          in: query
+          required: false
+          description: "People page view — named (real names + confirmed), unreviewed (named, faces never confirmed), unidentified, review (held), archived (archived + not a person). Omit for every active/held person."
+          schema:
+            type: string
+            enum: [named, unreviewed, unidentified, review, archived]
+        - name: show_low_evidence
+          in: query
+          required: false
+          description: Include low-evidence people in the unidentified view
+          schema:
+            type: boolean
+            default: false
       responses:
         "200":
           description: OK
@@ -1481,6 +1495,201 @@ paths:
                 $ref: "#/components/schemas/PersonEnrollResult"
         "422":
           description: No face detected in the photo
+
+  /people/bulk:
+    post:
+      operationId: bulkPeople
+      tags: [people]
+      summary: "Multi-select actions: archive, not a person (reject), restore, release hold, merge into one"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PeopleBulkRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PeopleBulkResult"
+
+  /people/review/same-person:
+    get:
+      operationId: getSamePersonQueue
+      tags: [people]
+      summary: Unanswered "Same person?" pairs from the latest merge dry run
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SamePersonQueue"
+    post:
+      operationId: decideSamePerson
+      tags: [people]
+      summary: Answer a "Same person?" pair (yes merges as confirmed; no is remembered)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SamePersonDecision"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SamePersonDecisionResult"
+
+  /people/maintenance/reports:
+    get:
+      operationId: listPeopleMaintenanceReports
+      tags: [people]
+      summary: Recent people maintenance reports (admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaintenanceReportList"
+
+  /people/maintenance/reports/{report_id}:
+    get:
+      operationId: getPeopleMaintenanceReport
+      tags: [people]
+      summary: One maintenance report with its full dry-run contents (admin)
+      parameters:
+        - name: report_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaintenanceReport"
+
+  /people/maintenance/reports/{report_id}/apply:
+    post:
+      operationId: applyPeopleMaintenanceReport
+      tags: [people]
+      summary: Apply a reviewed dry-run report (must repeat the report id)
+      parameters:
+        - name: report_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MaintenanceApplyRequest"
+      responses:
+        "200":
+          description: Applied
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "409":
+          description: Report stale, already applied, or confirmation mismatch
+
+  /people/maintenance/{kind}/dry-run:
+    post:
+      operationId: runPeopleMaintenanceDryRun
+      tags: [people]
+      summary: Build a report of what a maintenance job would do; changes nothing (admin)
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [merge, cleanup, face-names]
+      responses:
+        "201":
+          description: Report created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaintenanceReportSummary"
+
+  /people/{id}/review-grid:
+    get:
+      operationId: getPersonReviewGrid
+      tags: [people]
+      summary: This person's faces for "Review and confirm", outliers first
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewGrid"
+
+  /people/{id}/review-prompted:
+    post:
+      operationId: markPersonReviewPrompted
+      tags: [people]
+      summary: Record that the review grid was shown (auto-open happens only once)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Recorded
+
+  /people/{id}/confirm:
+    post:
+      operationId: confirmPerson
+      tags: [people]
+      summary: Confirm the selected faces as this person and remove the deselected ones
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PersonConfirmRequest"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonConfirmResult"
 
   /people/{id}:
     get:
@@ -6410,6 +6619,28 @@ components:
             - $ref: "#/components/schemas/FaceSearchResult"
             - type: "null"
           description: Latest web face-search state/results for this person
+        status:
+          type: string
+          description: "active | held (runaway-cluster hold) | archived | rejected (not a person)"
+        held_reason:
+          type: ["string", "null"]
+        anchor:
+          type: boolean
+          description: Has confirmed samples; identification prefers this person and never blends new clips into its prints
+        confirmed_sample_count:
+          type: integer
+        name_hint:
+          type: ["string", "null"]
+          description: Name suggested from transcripts but not applied (needs a human)
+        on_screen_seconds:
+          type: ["number", "null"]
+        quality_score:
+          type: ["number", "null"]
+        low_evidence:
+          type: boolean
+        review_prompted:
+          type: boolean
+          description: The "Review and confirm" grid has already been shown for this person
 
     FaceSearchCandidate:
       type: object
@@ -6479,6 +6710,12 @@ components:
             display_name:
               type: string
               description: Display name the original person had at merge time
+        off_camera:
+          type: boolean
+          description: Lip-sync detection ran and this voice matched no on-screen face (narration / voiceover)
+        confirmed:
+          type: boolean
+          description: This clip is a confirmed sample of the person
 
     PersonDetail:
       allOf:
@@ -6696,6 +6933,239 @@ components:
         merged_from_person_id:
           type: string
           description: Original id of the merged-in person whose appearances should be pulled back out (from PersonAppearance.merged_from)
+
+    PersonSampleRef:
+      type: object
+      required: [media_id]
+      properties:
+        media_id:
+          type: string
+        speaker_label:
+          type: ["string", "null"]
+        face_cluster_id:
+          type: ["string", "null"]
+
+    PersonConfirmRequest:
+      type: object
+      properties:
+        all_current:
+          type: boolean
+        samples:
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonSampleRef"
+        remove:
+          type: array
+          description: Faces deselected in the review grid — taken off this person (a voice on the same clip stays)
+          items:
+            $ref: "#/components/schemas/PersonSampleRef"
+
+    PersonConfirmResult:
+      type: object
+      required: [person_id, confirmed_sample_count]
+      properties:
+        person_id:
+          type: string
+        added:
+          type: integer
+        removed:
+          type: integer
+        confirmed_sample_count:
+          type: integer
+
+    ReviewGridItem:
+      type: object
+      required: [appearance_id, media_id, face_cluster_id, confirmed]
+      properties:
+        appearance_id:
+          type: string
+        media_id:
+          type: string
+        media_filename:
+          type: ["string", "null"]
+        speaker_label:
+          type: ["string", "null"]
+        face_cluster_id:
+          type: string
+        thumbnail_url:
+          type: ["string", "null"]
+        speaking_seconds:
+          type: ["number", "null"]
+        confirmed:
+          type: boolean
+        distance:
+          type: ["number", "null"]
+          description: 1 - cosine similarity to the centre of this person's faces (outliers first)
+
+    ReviewGrid:
+      type: object
+      required: [person_id, items]
+      properties:
+        person_id:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReviewGridItem"
+        voice_only_count:
+          type: integer
+
+    PeopleBulkRequest:
+      type: object
+      required: [action, person_ids]
+      properties:
+        action:
+          type: string
+          enum: [archive, reject, restore, release, merge]
+        person_ids:
+          type: array
+          items:
+            type: string
+        target_person_id:
+          type: ["string", "null"]
+
+    PeopleBulkResult:
+      type: object
+      required: [action, changed]
+      properties:
+        action:
+          type: string
+        changed:
+          type: integer
+        skipped:
+          type: array
+          items:
+            type: string
+
+    PersonBrief:
+      type: object
+      required: [id, display_name]
+      properties:
+        id:
+          type: string
+        display_name:
+          type: string
+        name_source:
+          type: ["string", "null"]
+        thumbnail_url:
+          type: ["string", "null"]
+        asset_count:
+          type: integer
+        total_speaking_seconds:
+          type: number
+        status:
+          type: string
+        anchor:
+          type: boolean
+
+    SamePersonPair:
+      type: object
+      required: [a, b, confidence, confidence_label, reason]
+      properties:
+        a:
+          $ref: "#/components/schemas/PersonBrief"
+        b:
+          $ref: "#/components/schemas/PersonBrief"
+        confidence:
+          type: number
+        confidence_label:
+          type: string
+        reason:
+          type: string
+        face_similarity:
+          type: ["number", "null"]
+        voice_similarity:
+          type: ["number", "null"]
+
+    SamePersonQueue:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SamePersonPair"
+        report_id:
+          type: ["string", "null"]
+        report_created_at:
+          type: ["string", "null"]
+
+    SamePersonDecision:
+      type: object
+      required: [person_a, person_b, same]
+      properties:
+        person_a:
+          type: string
+        person_b:
+          type: string
+        same:
+          type: boolean
+        keep:
+          type: ["string", "null"]
+
+    SamePersonDecisionResult:
+      type: object
+      properties:
+        merged_into:
+          type: ["string", "null"]
+
+    MaintenanceReportSummary:
+      type: object
+      required: [id, kind, status, created_at, counts]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [merge, cleanup, face-names]
+        status:
+          type: string
+        created_at:
+          type: string
+        created_by:
+          type: ["string", "null"]
+        applied_at:
+          type: ["string", "null"]
+        applied_by:
+          type: ["string", "null"]
+        counts:
+          type: object
+          additionalProperties:
+            type: number
+
+    MaintenanceReport:
+      allOf:
+        - $ref: "#/components/schemas/MaintenanceReportSummary"
+        - type: object
+          properties:
+            params:
+              type: ["object", "null"]
+            report:
+              type: ["object", "null"]
+              additionalProperties: true
+            result:
+              type: ["object", "null"]
+              additionalProperties: true
+
+    MaintenanceReportList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MaintenanceReportSummary"
+
+    MaintenanceApplyRequest:
+      type: object
+      required: [confirm_report_id]
+      properties:
+        confirm_report_id:
+          type: string
+        item_ids:
+          type: ["array", "null"]
+          items:
+            type: string
 
     PeoplePage:
       type: object

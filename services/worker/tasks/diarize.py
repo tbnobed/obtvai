@@ -152,11 +152,9 @@ def run_diarization(self, media_id: str, job_id: str):
         update_job(db, job_id, status="success", finished_at=datetime.utcnow(), progress=100.0)
         append_log(db, job_id, f"Diarization complete: {n_speakers} speakers found")
 
-        # Queue cross-asset person identification
-        from tasks.base import create_job
-        ident_job_id = create_job(db, media_id, "identify")
-        from tasks.identify import identify_people
-        identify_people.delay(media_id, ident_job_id)
+        # Lip-sync check (voice ↔ on-screen face), which then queues identify
+        from tasks.active_speaker import queue_active_speaker, parent_queue_of
+        queue_active_speaker(db, media_id, parent_queue_of(self))
 
     except Exception as e:
         db.rollback()

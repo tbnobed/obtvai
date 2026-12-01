@@ -24,7 +24,7 @@ async def list_audit_log(
     conds = []
     if q:
         like = f"%{q}%"
-        conds.append(or_(AuditLog.path.ilike(like), AuditLog.username.ilike(like)))
+        conds.append(or_(AuditLog.path.ilike(like), AuditLog.username.ilike(like), AuditLog.detail.ilike(like)))
     if username:
         conds.append(AuditLog.username == username.strip().lower())
     if method:
@@ -43,6 +43,6 @@ async def list_audit_log(
         items=[AuditLogOut(
             id=r.id, created_at=r.created_at, user_id=r.user_id,
             username=r.username, method=r.method, path=r.path,
-            status_code=r.status_code, ip=r.ip,
+            status_code=r.status_code, ip=r.ip, detail=r.detail,
         ) for r in rows],
     )

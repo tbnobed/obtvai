@@ -391,7 +391,7 @@ async def move_media(payload: MediaMoveInput, db: AsyncSession = Depends(get_db)
 
 RUNNABLE_STAGES = {
     "proxy", "audio_extract", "transcribe", "diarize", "scene_detect", "qc", "qc_editorial",
-    "visual_embed", "face_detect", "index", "analyze", "creative", "identify",
+    "visual_embed", "face_detect", "index", "analyze", "creative", "identify", "active_speaker",
     "sprite", "florence_caption", "bagel_caption",
 }
 

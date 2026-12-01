@@ -13,19 +13,22 @@ import json
 import os
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from sqlalchemy.exc import OperationalError
 from app import celery_app
 from db import get_session
 from tasks.base import update_job, append_log
 from tasks.inference_queue import RemoteInferenceTask, inference_queue
+from tasks.identity_rules import (
+    ANCHOR_PREFERENCE_MARGIN, HOLD_WINDOW_HOURS, STATUS_ACTIVE, STATUS_HELD,
+    is_machine_label, normalize_name, quality_score, should_hold,
+)
 
 VOICE_SIM_THRESHOLD = 0.75
 FACE_SIM_THRESHOLD = 0.55   # ArcFace (InsightFace buffalo_l) similarities run
                             # lower than FaceNet's: same-person ~0.5-0.8,
                             # different-person <0.3. The FaceNet-era 0.70
                             # would reject almost every true match.
-FACE_ATTACH_OVERLAP = 0.25
 FACE_VETO_THRESHOLD = 0.15  # ArcFace same-person sims run 0.5-0.8, different-person
                             # <0.3. If a voice match's attached face scores below
                             # this against the person's face, they are visibly
@@ -133,6 +136,17 @@ class _SimIndex:
         return out
 
 
+# people rows: [id, display_name, name_source, voice, face, thumb, status, anchor]
+def _status(p) -> str:
+    return (p[6] if len(p) > 6 else None) or STATUS_ACTIVE
+
+
+def _preferred(p) -> bool:
+    """Only confirmed anchors win close matches. Named people that have not
+    been reviewed match like everyone else."""
+    return bool(len(p) > 7 and p[7])
+
+
 def _score_candidates(db, job_id, speaker_signals, people, voice_index, face_index):
     """Score every speaker↔person pair; returns (rank, sim, speaker, idx).
 
@@ -173,6 +187,8 @@ def _score_candidates(db, job_id, speaker_signals, people, voice_index, face_ind
                             )
                             continue
                     rank = (sim - VOICE_SIM_THRESHOLD) / (1.0 - VOICE_SIM_THRESHOLD)
+                    if _preferred(p):
+                        rank += ANCHOR_PREFERENCE_MARGIN / (1.0 - VOICE_SIM_THRESHOLD)
                     voice_cands.append((rank, sim, spk, idx))
                     continue
             if face and p[4]:
@@ -192,6 +208,8 @@ def _score_candidates(db, job_id, speaker_signals, people, voice_index, face_ind
                             )
                             continue
                     rank = (sim - FACE_SIM_THRESHOLD) / (1.0 - FACE_SIM_THRESHOLD)
+                    if _preferred(p):
+                        rank += ANCHOR_PREFERENCE_MARGIN / (1.0 - FACE_SIM_THRESHOLD)
                     face_cands.append((rank, sim, spk, idx))
         # Voice is the primary signal: face-based matches for this speaker
         # only compete when no person voice-matched at all.
@@ -199,17 +217,24 @@ def _score_candidates(db, job_id, speaker_signals, people, voice_index, face_ind
     return candidates
 
 
-def _best_face(face_index, embedding):
+def _best_face(face_index, embedding, preferred=None):
     """(idx, sim) of the first person with the highest face similarity at or
     above FACE_SIM_THRESHOLD, or (None, 0.0) — same as the original strict
-    `sim > best_sim` scan in people order."""
+    `sim > best_sim` scan in people order. With a `preferred` mask (named
+    people and anchors), a preferred person within ANCHOR_PREFERENCE_MARGIN of
+    the best wins over a non-preferred one."""
     import numpy as np
     fs = face_index.sims(embedding)
     with np.errstate(invalid="ignore"):
         ok = fs >= FACE_SIM_THRESHOLD
     if not ok.any():
         return None, 0.0
-    idx = int(np.argmax(np.where(ok, fs, -np.inf)))
+    scored = np.where(ok, fs, -np.inf)
+    if preferred is not None:
+        pref = np.zeros(len(scored), dtype=bool)
+        pref[: min(len(preferred), len(scored))] = preferred[: len(scored)]
+        scored = scored + np.where(pref & ok, ANCHOR_PREFERENCE_MARGIN, 0.0)
+    idx = int(np.argmax(scored))
     return idx, float(fs[idx])
 
 
@@ -261,7 +286,7 @@ def _extract_name(db, media_id: str, speaker: str, tokenizer, model) -> str | No
         name = result.get("name")
         if isinstance(name, str):
             name = name.strip()
-            if 1 < len(name) <= 60 and name.lower() not in ("null", "unknown", "speaker"):
+            if not is_machine_label(name):
                 return name
     except Exception:
         pass
@@ -406,6 +431,81 @@ def _profile_person(db, person_id: str, tokenizer, model, job_id: str, use_web: 
     db.commit()
 
 
+def _apply_runaway_holds(db, job_id, person_ids) -> list[str]:
+    """Hold unnamed, unanchored people that suddenly collect many face-only
+    clips (the Person 337 pattern) so they stop growing until reviewed."""
+    from sqlalchemy import text
+    held = []
+    for pid in person_ids:
+        row = db.execute(text("""
+            SELECT p.display_name, p.name_source, coalesce(p.status, 'active'), coalesce(p.anchor, FALSE),
+                   count(a.id) FILTER (WHERE a.speaker_label IS NULL
+                                       AND a.created_at > :cutoff),
+                   count(a.id) FILTER (WHERE a.speaker_label IS NULL),
+                   count(a.id)
+            FROM people p LEFT JOIN person_appearances a ON a.person_id = p.id
+            WHERE p.id = :pid
+            GROUP BY p.id
+        """), {"pid": pid, "cutoff": datetime.utcnow() - timedelta(hours=HOLD_WINDOW_HOURS)}).fetchone()
+        if not row:
+            continue
+        name, name_source, status, anchor, recent_fo, fo, total = row
+        if status != STATUS_ACTIVE or anchor or name_source == "manual":
+            continue
+        if not should_hold(int(recent_fo), int(fo), int(total)):
+            continue
+        reason = (f"{int(recent_fo)} face-only clips in {HOLD_WINDOW_HOURS}h "
+                  f"({int(fo)} of {int(total)} clips never speak)")
+        db.execute(text("""
+            UPDATE people SET status = 'held', held_reason = :reason, status_changed_at = :now
+            WHERE id = :pid AND coalesce(status, 'active') = 'active'
+        """), {"pid": pid, "reason": reason, "now": datetime.utcnow()})
+        held.append(pid)
+        append_log(db, job_id, f"Held {name} for review: {reason}")
+    return held
+
+
+def _library_face_mean(db):
+    from sqlalchemy import text
+    if db.execute(text("SELECT to_regclass('identity_settings')")).scalar() is None:
+        return None
+    row = db.execute(text("SELECT value FROM identity_settings WHERE key = 'face_mean'")).fetchone()
+    return row[0] if row and row[0] else None
+
+
+def _refresh_person_stats(db, person_ids) -> None:
+    """Recompute speaking / on-screen seconds, face genericness and the
+    quality score used by the People hide rule."""
+    from sqlalchemy import text
+    if not person_ids:
+        return
+    mean = _library_face_mean(db)
+    rows = db.execute(text("""
+        SELECT p.id, p.face_embedding,
+               coalesce(sum(a.speaking_seconds), 0),
+               coalesce(sum((
+                   SELECT sum(greatest(0, (x->>'end_time')::float - (x->>'start_time')::float))
+                   FROM face_clusters fc, jsonb_array_elements(coalesce(fc.appearances, '[]'::jsonb)) x
+                   WHERE fc.cluster_id = a.face_cluster_id
+               )), 0)
+        FROM people p LEFT JOIN person_appearances a ON a.person_id = p.id
+        WHERE p.id = ANY(:ids)
+        GROUP BY p.id
+    """), {"ids": list(person_ids)}).fetchall()
+    for pid, face, speaking, screen in rows:
+        generic = None
+        if mean and face and len(face) == len(mean):
+            generic = _cosine(face, mean)
+        db.execute(text("""
+            UPDATE people SET on_screen_seconds = :screen, face_genericness = :g,
+                              quality_score = :q, stats_updated_at = :now
+            WHERE id = :pid
+        """), {
+            "pid": pid, "screen": float(screen), "g": generic,
+            "q": quality_score(float(speaking), float(screen), generic), "now": datetime.utcnow(),
+        })
+
+
 @celery_app.task(bind=True, base=RemoteInferenceTask, name="tasks.identify.identify_people", queue=inference_queue())
 def identify_people(self, media_id: str, job_id: str):
     db = get_session()
@@ -451,38 +551,32 @@ def identify_people(self, media_id: str, job_id: str):
             append_log(db, job_id, "No speakers or faces to identify yet")
             return
 
-        # Speaker speaking intervals (for attaching face clusters to speakers)
-        speaker_intervals: dict[str, list[tuple[float, float]]] = {}
-        for spk, s, e in db.execute(
-            text("""
-                SELECT speaker, start_time, end_time FROM transcript_segments
-                WHERE media_id = :mid AND speaker IS NOT NULL
-            """),
+        # Speaker → face links come ONLY from lip-sync evidence (active
+        # speaker detection). Scene overlap is not evidence: voiceover
+        # narrates B-roll and reaction shots, which used to give the
+        # narrator's name to whoever happened to be on screen. With no
+        # active-speaker run for this asset, no voice is tied to a face.
+        from tasks.speaker_links import links_from_sync
+        asd_ran = db.execute(
+            text("SELECT 1 FROM active_speaker_runs WHERE media_id = :mid"), {"mid": media_id}
+        ).fetchone() is not None
+        sync_rows = db.execute(
+            text("""SELECT speaker_label, face_cluster_id, synced_windows, synced_seconds
+                    FROM speaker_face_sync WHERE media_id = :mid"""),
             {"mid": media_id},
-        ).fetchall():
-            speaker_intervals.setdefault(spk, []).append((float(s), float(e)))
-
-        def _overlap_fraction(appearances, intervals) -> float:
-            total = 0.0
-            overlap = 0.0
-            for a in appearances or []:
-                a0, a1 = float(a["start_time"]), float(a["end_time"])
-                total += max(0.0, a1 - a0)
-                for i0, i1 in intervals:
-                    overlap += max(0.0, min(a1, i1) - max(a0, i0))
-            return overlap / total if total > 0 else 0.0
-
+        ).fetchall()
+        cluster_by_id = {row[0]: row for row in clusters}
         cluster_for_speaker: dict[str, tuple] = {}
         attached_clusters = set()
-        for row in clusters:
-            best_spk, best_frac = None, 0.0
-            for spk, intervals in speaker_intervals.items():
-                frac = _overlap_fraction(row[3], intervals)
-                if frac > best_frac:
-                    best_frac, best_spk = frac, spk
-            if best_spk and best_frac >= FACE_ATTACH_OVERLAP and best_spk not in cluster_for_speaker:
-                cluster_for_speaker[best_spk] = row
-                attached_clusters.add(row[0])
+        for spk, cid in links_from_sync(
+            [r for r in sync_rows if r[1] in cluster_by_id]
+        ).items():
+            cluster_for_speaker[spk] = cluster_by_id[cid]
+            attached_clusters.add(cid)
+        if not asd_ran:
+            append_log(db, job_id, "No active speaker detection for this asset — voices are not tied to faces")
+        elif cluster_for_speaker:
+            append_log(db, job_id, f"Lip-synced voice/face links: {len(cluster_for_speaker)}")
 
         # ── Rebuild this asset's appearances from scratch ──────────────────
         db.execute(
@@ -491,16 +585,41 @@ def identify_people(self, media_id: str, job_id: str):
         )
         db.commit()
 
-        people = db.execute(
-            text("SELECT id, display_name, name_source, voice_embedding, face_embedding, thumbnail_url FROM people")
+        people_rows = db.execute(
+            text("""SELECT id, display_name, name_source, voice_embedding, face_embedding,
+                           thumbnail_url, status, anchor, anchor_samples
+                    FROM people""")
         ).fetchall()
-        people = [list(p) for p in people]
+        people = [list(p[:8]) for p in people_rows]
         match_started = time.monotonic()
         voice_index = _SimIndex([p[3] for p in people])
         face_index = _SimIndex([p[4] for p in people])
+        preferred_mask = [_preferred(p) for p in people]
+        index_of = {p[0]: i for i, p in enumerate(people)}
+        active_names = {
+            normalize_name(p[1]) for p in people
+            if p[2] is not None and _status(p) == STATUS_ACTIVE and not is_machine_label(p[1])
+        }
+
+        # Confirmed anchor samples for THIS asset pin their speaker / face
+        # cluster to the anchor before any similarity matching happens.
+        pinned_speaker: dict[str, int] = {}
+        pinned_cluster: dict[str, int] = {}
+        for p in people_rows:
+            if not p[7] or not p[8]:
+                continue
+            for sample in p[8]:
+                if not isinstance(sample, dict) or sample.get("media_id") != media_id:
+                    continue
+                if sample.get("speaker_label"):
+                    pinned_speaker[sample["speaker_label"]] = index_of[p[0]]
+                if sample.get("face_cluster_id"):
+                    pinned_cluster[sample["face_cluster_id"]] = index_of[p[0]]
+        del people_rows
 
         tokenizer = model = None
         touched: list[str] = []
+        stats_only: list[str] = []  # new face-only people: stats + hold, no LLM profile
         new_people = 0
 
         def _ensure_llm():
@@ -533,9 +652,17 @@ def identify_people(self, media_id: str, job_id: str):
                 cluster,
             )
 
-        candidates = _score_candidates(db, job_id, speaker_signals, people, voice_index, face_index)
         assignment: dict[str, tuple[int, float]] = {}
-        for rank, sim, spk, idx in candidates:
+        for spk, idx in pinned_speaker.items():
+            if spk in speaker_signals and people[idx][0] not in assigned_pids:
+                assignment[spk] = (idx, 1.0)
+                assigned_pids.add(people[idx][0])
+                append_log(db, job_id, f"Speaker {spk} pinned to anchor {people[idx][1]} (confirmed sample)")
+        candidates = _score_candidates(
+            db, job_id, {k: v for k, v in speaker_signals.items() if k not in assignment},
+            people, voice_index, face_index,
+        )
+        for rank, sim, spk, idx in sorted(candidates, key=lambda c: -c[0]):
             if spk in assignment or people[idx][0] in assigned_pids:
                 continue
             assignment[spk] = (idx, sim)
@@ -550,33 +677,57 @@ def identify_people(self, media_id: str, job_id: str):
                 pid = str(uuid.uuid4())
                 tok, mdl = _ensure_llm()
                 name = _extract_name(db, media_id, spk, tok, mdl)
+                name_hint = None
+                if name and normalize_name(name) in active_names:
+                    # A name match alone never attaches: the prints above did
+                    # not match that person, so this stays a separate unnamed
+                    # person carrying the name as a hint for the review queue.
+                    name_hint, name = name, None
                 if name:
                     name_source = "auto"
+                    active_names.add(normalize_name(name))
                 else:
                     count = db.execute(text("SELECT COUNT(*) FROM people")).fetchone()[0]
                     name = f"Person {count + 1}"
                     name_source = None
                 db.execute(
                     text("""
-                        INSERT INTO people (id, display_name, name_source, thumbnail_url,
-                                            voice_embedding, face_embedding, created_at)
-                        VALUES (:id, :name, :src, :thumb, CAST(:voice AS jsonb), CAST(:face AS jsonb), :now)
+                        INSERT INTO people (id, display_name, name_source, name_hint, status, anchor,
+                                            thumbnail_url, voice_embedding, face_embedding, created_at)
+                        VALUES (:id, :name, :src, :hint, 'active', FALSE,
+                                :thumb, CAST(:voice AS jsonb), CAST(:face AS jsonb), :now)
                     """),
                     {
                         "id": pid,
                         "name": name,
                         "src": name_source,
+                        "hint": name_hint,
                         "thumb": cluster[2] if cluster else None,
                         "voice": json.dumps([float(x) for x in voice]) if voice else None,
                         "face": json.dumps([float(x) for x in face]) if face else None,
                         "now": datetime.utcnow(),
                     },
                 )
-                people.append([pid, name, name_source, voice, face, cluster[2] if cluster else None])
+                people.append([pid, name, name_source, voice, face, cluster[2] if cluster else None,
+                               STATUS_ACTIVE, False])
                 voice_index.set(len(people) - 1, voice)
                 face_index.set(len(people) - 1, face)
+                preferred_mask.append(False)
                 new_people += 1
-                append_log(db, job_id, f"New person: {name} (speaker {spk})")
+                append_log(
+                    db, job_id,
+                    f"New person: {name} (speaker {spk})"
+                    + (f" — name hint '{name_hint}' kept separate: prints did not match" if name_hint else ""),
+                )
+            elif _status(match) != STATUS_ACTIVE or (len(match) > 7 and match[7]):
+                # Anchors keep their fixed confirmed-sample centroid; held,
+                # archived and rejected people never absorb new samples.
+                pid = match[0]
+                append_log(
+                    db, job_id,
+                    f"Matched speaker {spk} to {match[1]} (sim {best_sim:.2f}; "
+                    f"{'anchor' if _status(match) == STATUS_ACTIVE else _status(match)}, print unchanged)",
+                )
             else:
                 pid = match[0]
                 # Weight the person's existing embedding by how many assets
@@ -618,8 +769,8 @@ def identify_people(self, media_id: str, job_id: str):
                 text("""
                     INSERT INTO person_appearances
                       (id, person_id, media_id, speaker_label, face_cluster_id,
-                       speaking_seconds, segment_count, first_spoken_at, created_at)
-                    VALUES (:id, :pid, :mid, :spk, :cid, :secs, :segs, :first, :now)
+                       speaking_seconds, segment_count, first_spoken_at, off_camera, created_at)
+                    VALUES (:id, :pid, :mid, :spk, :cid, :secs, :segs, :first, :off, :now)
                 """),
                 {
                     "id": str(uuid.uuid4()),
@@ -627,6 +778,7 @@ def identify_people(self, media_id: str, job_id: str):
                     "mid": media_id,
                     "spk": spk,
                     "cid": cluster[0] if cluster else None,
+                    "off": bool(asd_ran and not cluster),
                     "secs": float(secs) if secs is not None else None,
                     "segs": int(segs),
                     "first": float(first_at) if first_at is not None else None,
@@ -661,17 +813,27 @@ def identify_people(self, media_id: str, job_id: str):
                     f"Skipped weak face-only cluster {row[0]} ({screen_secs:.1f}s on screen, {n_appearances} appearances)",
                 )
                 continue
-            best_idx, best_sim = _best_face(face_index, row[1])
+            import numpy as np
+            if row[0] in pinned_cluster:
+                best_idx, best_sim = pinned_cluster[row[0]], 1.0
+            else:
+                best_idx, best_sim = _best_face(face_index, row[1], np.asarray(preferred_mask, dtype=bool))
             best_p = people[best_idx] if best_idx is not None else None
+            if best_p is not None and _status(best_p) == STATUS_HELD:
+                append_log(
+                    db, job_id,
+                    f"Face-only cluster {row[0]} matches {best_p[1]}, which is held for review — not attached",
+                )
+                continue
             if best_p is None:
                 pid = str(uuid.uuid4())
                 count = db.execute(text("SELECT COUNT(*) FROM people")).fetchone()[0]
                 name = f"Person {count + 1}"
                 db.execute(
                     text("""
-                        INSERT INTO people (id, display_name, name_source, thumbnail_url,
+                        INSERT INTO people (id, display_name, name_source, status, anchor, thumbnail_url,
                                             voice_embedding, face_embedding, created_at)
-                        VALUES (:id, :name, NULL, :thumb, NULL, CAST(:face AS jsonb), :now)
+                        VALUES (:id, :name, NULL, 'active', FALSE, :thumb, NULL, CAST(:face AS jsonb), :now)
                     """),
                     {
                         "id": pid,
@@ -690,9 +852,11 @@ def identify_people(self, media_id: str, job_id: str):
                     {"id": str(uuid.uuid4()), "pid": pid, "mid": media_id, "cid": row[0], "now": datetime.utcnow()},
                 )
                 db.commit()
-                people.append([pid, name, None, None, [float(x) for x in row[1]], row[2]])
+                people.append([pid, name, None, None, [float(x) for x in row[1]], row[2], STATUS_ACTIVE, False])
                 voice_index.set(len(people) - 1, None)
                 face_index.set(len(people) - 1, people[-1][4])
+                preferred_mask.append(False)
+                stats_only.append(pid)
                 new_people += 1
                 append_log(
                     db, job_id,
@@ -718,7 +882,11 @@ def identify_people(self, media_id: str, job_id: str):
                     {"id": str(uuid.uuid4()), "pid": best_p[0], "mid": media_id, "cid": row[0], "now": datetime.utcnow()},
                 )
                 touched.append(best_p[0])
-                append_log(db, job_id, f"Face-only appearance matched to {best_p[1]} (sim {best_sim:.2f})")
+                append_log(
+                    db, job_id,
+                    f"Face-only appearance matched to {best_p[1]} (sim {best_sim:.2f})"
+                    + (f" [{_status(best_p)}]" if _status(best_p) != STATUS_ACTIVE else ""),
+                )
             db.commit()
 
         append_log(
@@ -729,11 +897,20 @@ def identify_people(self, media_id: str, job_id: str):
         # Drop auto-created people that no longer have any appearances (stale
         # from re-runs). Manually named people are never auto-deleted — the
         # user invested in labeling them, so keep them for future matching.
+        # Archived / rejected / held people and anchors are kept: their prints
+        # are what stops the same junk or the same identity regenerating.
         db.execute(text("""
             DELETE FROM people
             WHERE id NOT IN (SELECT DISTINCT person_id FROM person_appearances)
               AND (name_source IS NULL OR name_source != 'manual')
+              AND coalesce(status, 'active') = 'active'
+              AND NOT coalesce(anchor, FALSE)
         """))
+        db.commit()
+
+        touched = list(dict.fromkeys(touched))
+        _apply_runaway_holds(db, job_id, touched + stats_only)
+        _refresh_person_stats(db, touched + stats_only)
         db.commit()
 
         # ── AI profiles for everyone touched ────────────────────────────────
@@ -745,7 +922,12 @@ def identify_people(self, media_id: str, job_id: str):
         db.commit()
         locked = False
 
-        touched = list(dict.fromkeys(touched))
+        touched = [
+            pid for pid in touched
+            if (db.execute(text("SELECT coalesce(status, 'active') FROM people WHERE id = :pid"),
+                           {"pid": pid}).scalar() or "") == STATUS_ACTIVE
+        ]
+        db.commit()
         if touched:
             update_job(db, job_id, progress=60.0)
             append_log(db, job_id, f"Generating AI profiles for {len(touched)} people...")

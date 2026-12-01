@@ -182,12 +182,10 @@ def detect_faces(self, media_id: str, job_id: str):
             update_job(db, job_id, status="success", finished_at=datetime.utcnow(), progress=100.0)
             rej_note = ", ".join(f"{k}={v}" for k, v in rejects.items() if v)
             append_log(db, job_id, f"No faces found (candidates rejected: {rej_note or 'none detected by SCRFD'})")
-            # Still re-run identify so person appearances reflect the (now
-            # empty) cluster set instead of stale face links from prior runs.
-            from tasks.base import create_job
-            ident_job_id = create_job(db, media_id, "identify")
-            from tasks.identify import identify_people
-            identify_people.delay(media_id, ident_job_id)
+            # Still re-run active speaker + identify so person appearances
+            # reflect the (now empty) cluster set instead of stale face links.
+            from tasks.active_speaker import queue_active_speaker, parent_queue_of
+            queue_active_speaker(db, media_id, parent_queue_of(self))
             return
 
         rej_note = ", ".join(f"{k}={v}" for k, v in rejects.items() if v)
@@ -282,12 +280,10 @@ def detect_faces(self, media_id: str, job_id: str):
         update_asset(db, media_id, processing_stage="face_detect_complete", processing_progress=92.0)
         append_log(db, job_id, f"Detected {n_clusters} face clusters")
 
-        # Queue cross-asset person identification (idempotent; also triggered
-        # by diarize — whichever finishes last sees the full picture)
-        from tasks.base import create_job
-        ident_job_id = create_job(db, media_id, "identify")
-        from tasks.identify import identify_people
-        identify_people.delay(media_id, ident_job_id)
+        # Lip-sync check then identify (idempotent; also triggered by
+        # diarize — whichever finishes last sees the full picture)
+        from tasks.active_speaker import queue_active_speaker, parent_queue_of
+        queue_active_speaker(db, media_id, parent_queue_of(self))
 
     except Exception as e:
         db.rollback()

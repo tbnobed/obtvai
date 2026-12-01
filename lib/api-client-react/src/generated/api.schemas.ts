@@ -1111,6 +1111,25 @@ export interface Person {
   voice_settings?: VoiceSettings;
   /** Latest web face-search state/results for this person */
   face_search?: FaceSearchResult | null;
+  /** active | held (runaway-cluster hold) | archived | rejected (not a person) */
+  status?: string;
+  /** @nullable */
+  held_reason?: string | null;
+  /** Has confirmed samples; identification prefers this person and never blends new clips into its prints */
+  anchor?: boolean;
+  confirmed_sample_count?: number;
+  /**
+     * Name suggested from transcripts but not applied (needs a human)
+     * @nullable
+     */
+  name_hint?: string | null;
+  /** @nullable */
+  on_screen_seconds?: number | null;
+  /** @nullable */
+  quality_score?: number | null;
+  low_evidence?: boolean;
+  /** The "Review and confirm" grid has already been shown for this person */
+  review_prompted?: boolean;
 }
 
 /**
@@ -1149,6 +1168,10 @@ export interface PersonAppearance {
      * @nullable
      */
   merged_from?: PersonAppearanceMergedFrom;
+  /** Lip-sync detection ran and this voice matched no on-screen face (narration / voiceover) */
+  off_camera?: boolean;
+  /** This clip is a confirmed sample of the person */
+  confirmed?: boolean;
 }
 
 export type PersonDetail = Person & {
@@ -1280,6 +1303,183 @@ export interface PersonSplitRequest {
 export interface PersonUnmergeRequest {
   /** Original id of the merged-in person whose appearances should be pulled back out (from PersonAppearance.merged_from) */
   merged_from_person_id: string;
+}
+
+export interface PersonSampleRef {
+  media_id: string;
+  /** @nullable */
+  speaker_label?: string | null;
+  /** @nullable */
+  face_cluster_id?: string | null;
+}
+
+export interface PersonConfirmRequest {
+  all_current?: boolean;
+  samples?: PersonSampleRef[];
+  /** Faces deselected in the review grid — taken off this person (a voice on the same clip stays) */
+  remove?: PersonSampleRef[];
+}
+
+export interface PersonConfirmResult {
+  person_id: string;
+  added?: number;
+  removed?: number;
+  confirmed_sample_count: number;
+}
+
+export interface ReviewGridItem {
+  appearance_id: string;
+  media_id: string;
+  /** @nullable */
+  media_filename?: string | null;
+  /** @nullable */
+  speaker_label?: string | null;
+  face_cluster_id: string;
+  /** @nullable */
+  thumbnail_url?: string | null;
+  /** @nullable */
+  speaking_seconds?: number | null;
+  confirmed: boolean;
+  /**
+     * 1 - cosine similarity to the centre of this person's faces (outliers first)
+     * @nullable
+     */
+  distance?: number | null;
+}
+
+export interface ReviewGrid {
+  person_id: string;
+  items: ReviewGridItem[];
+  voice_only_count?: number;
+}
+
+export type PeopleBulkRequestAction = typeof PeopleBulkRequestAction[keyof typeof PeopleBulkRequestAction];
+
+
+export const PeopleBulkRequestAction = {
+  archive: 'archive',
+  reject: 'reject',
+  restore: 'restore',
+  release: 'release',
+  merge: 'merge',
+} as const;
+
+export interface PeopleBulkRequest {
+  action: PeopleBulkRequestAction;
+  person_ids: string[];
+  /** @nullable */
+  target_person_id?: string | null;
+}
+
+export interface PeopleBulkResult {
+  action: string;
+  changed: number;
+  skipped?: string[];
+}
+
+export interface PersonBrief {
+  id: string;
+  display_name: string;
+  /** @nullable */
+  name_source?: string | null;
+  /** @nullable */
+  thumbnail_url?: string | null;
+  asset_count?: number;
+  total_speaking_seconds?: number;
+  status?: string;
+  anchor?: boolean;
+}
+
+export interface SamePersonPair {
+  a: PersonBrief;
+  b: PersonBrief;
+  confidence: number;
+  confidence_label: string;
+  reason: string;
+  /** @nullable */
+  face_similarity?: number | null;
+  /** @nullable */
+  voice_similarity?: number | null;
+}
+
+export interface SamePersonQueue {
+  items: SamePersonPair[];
+  /** @nullable */
+  report_id?: string | null;
+  /** @nullable */
+  report_created_at?: string | null;
+}
+
+export interface SamePersonDecision {
+  person_a: string;
+  person_b: string;
+  same: boolean;
+  /** @nullable */
+  keep?: string | null;
+}
+
+export interface SamePersonDecisionResult {
+  /** @nullable */
+  merged_into?: string | null;
+}
+
+export type MaintenanceReportSummaryKind = typeof MaintenanceReportSummaryKind[keyof typeof MaintenanceReportSummaryKind];
+
+
+export const MaintenanceReportSummaryKind = {
+  merge: 'merge',
+  cleanup: 'cleanup',
+  'face-names': 'face-names',
+} as const;
+
+export type MaintenanceReportSummaryCounts = {[key: string]: number};
+
+export interface MaintenanceReportSummary {
+  id: string;
+  kind: MaintenanceReportSummaryKind;
+  status: string;
+  created_at: string;
+  /** @nullable */
+  created_by?: string | null;
+  /** @nullable */
+  applied_at?: string | null;
+  /** @nullable */
+  applied_by?: string | null;
+  counts: MaintenanceReportSummaryCounts;
+}
+
+/**
+ * @nullable
+ */
+export type MaintenanceReportParams = { [key: string]: unknown } | null;
+
+/**
+ * @nullable
+ */
+export type MaintenanceReportReport = { [key: string]: unknown } | null;
+
+/**
+ * @nullable
+ */
+export type MaintenanceReportResult = { [key: string]: unknown } | null;
+
+export type MaintenanceReport = MaintenanceReportSummary & {
+  /** @nullable */
+  params?: MaintenanceReportParams;
+  /** @nullable */
+  report?: MaintenanceReportReport;
+  /** @nullable */
+  result?: MaintenanceReportResult;
+};
+
+export interface MaintenanceReportList {
+  items: MaintenanceReportSummary[];
+}
+
+export interface MaintenanceApplyRequest {
+  confirm_report_id: string;
+  /** @nullable */
+  item_ids?: string[] | null;
 }
 
 export interface PeoplePage {
@@ -4464,6 +4664,10 @@ export type ListPeopleParams = {
   faces_only?: boolean;
   /** Only include people with a real name (enrolled, renamed, or auto-recognized) — hides "Person N" / speaker-label placeholders */
   named_only?: boolean;
+  /** People page view — named (real names + confirmed), unreviewed (named, faces never confirmed), unidentified, review (held), archived (archived + not a person). Omit for every active/held person. */
+  tab?: ListPeopleTab;
+  /** Include low-evidence people in the unidentified view */
+  show_low_evidence?: boolean;
 };
 
 export type ListPeopleSort = typeof ListPeopleSort[keyof typeof ListPeopleSort];
@@ -4472,6 +4676,17 @@ export type ListPeopleSort = typeof ListPeopleSort[keyof typeof ListPeopleSort];
 export const ListPeopleSort = {
   appearances: 'appearances',
   name: 'name',
+} as const;
+
+export type ListPeopleTab = typeof ListPeopleTab[keyof typeof ListPeopleTab];
+
+
+export const ListPeopleTab = {
+  named: 'named',
+  unreviewed: 'unreviewed',
+  unidentified: 'unidentified',
+  review: 'review',
+  archived: 'archived',
 } as const;
 
 export type GetCoAppearancesParams = {
@@ -4488,6 +4703,12 @@ export type GetCoMomentsParams = {
   person_a: string;
   person_b: string;
 };
+
+export type GetSamePersonQueueParams = {
+  limit?: number;
+};
+
+export type ApplyPeopleMaintenanceReport200 = { [key: string]: unknown };
 
 export type ListGraphicsGenerationsParams = {
   limit?: number;

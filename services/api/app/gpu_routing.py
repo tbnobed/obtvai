@@ -6,6 +6,7 @@ INGEST_TASKS = frozenset({
     "tasks.diarize.run_diarization",
     "tasks.visual_embed.embed_scenes",
     "tasks.face_detect.detect_faces",
+    "tasks.active_speaker.detect_active_speakers",
     "tasks.florence_caption.caption_scenes",
 })
 

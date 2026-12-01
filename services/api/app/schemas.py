@@ -707,6 +707,15 @@ class PersonOut(BaseModel):
     voice_preset: Optional[str] = None
     voice_settings: Optional[dict] = None
     face_search: Optional[dict] = None
+    status: str = "active"
+    held_reason: Optional[str] = None
+    anchor: bool = False
+    confirmed_sample_count: int = 0
+    name_hint: Optional[str] = None
+    on_screen_seconds: Optional[float] = None
+    quality_score: Optional[float] = None
+    low_evidence: bool = False
+    review_prompted: bool = False
 
 
 class PersonAppearanceOut(BaseModel):
@@ -720,6 +729,11 @@ class PersonAppearanceOut(BaseModel):
     segment_count: Optional[int] = None
     first_spoken_at: Optional[float] = None
     merged_from: Optional[dict] = None
+    # Lip-sync detection ran and this voice matched no on-screen face
+    # (narration / voiceover).
+    off_camera: bool = False
+    # This clip is a confirmed sample of the person (anchor evidence).
+    confirmed: bool = False
 
 
 class PersonDetailOut(PersonOut):
@@ -774,6 +788,115 @@ class PersonSplitIn(BaseModel):
 
 class PersonUnmergeIn(BaseModel):
     merged_from_person_id: str
+
+
+class PersonSampleRef(BaseModel):
+    media_id: str
+    speaker_label: Optional[str] = None
+    face_cluster_id: Optional[str] = None
+
+
+class PersonConfirmIn(BaseModel):
+    # Confirm every current clip of this person, or only the listed ones.
+    all_current: bool = False
+    samples: List[PersonSampleRef] = []
+    # Faces the reviewer deselected in the review grid: the face is taken off
+    # this person (a voice on the same clip stays).
+    remove: List[PersonSampleRef] = []
+
+
+class ReviewGridItemOut(BaseModel):
+    appearance_id: str
+    media_id: str
+    media_filename: Optional[str] = None
+    speaker_label: Optional[str] = None
+    face_cluster_id: str
+    thumbnail_url: Optional[str] = None
+    speaking_seconds: Optional[float] = None
+    confirmed: bool = False
+    # 1 - cosine similarity to the centre of this person's faces; outliers first.
+    distance: Optional[float] = None
+
+
+class ReviewGridOut(BaseModel):
+    person_id: str
+    items: List[ReviewGridItemOut]
+    voice_only_count: int = 0
+
+
+class PeopleBulkIn(BaseModel):
+    action: Literal["archive", "reject", "restore", "release", "merge"]
+    person_ids: List[str] = Field(min_length=1, max_length=500)
+    target_person_id: Optional[str] = None
+
+
+class PeopleBulkOut(BaseModel):
+    action: str
+    changed: int
+    skipped: List[str] = []
+
+
+class PersonBriefOut(BaseModel):
+    id: str
+    display_name: str
+    name_source: Optional[str] = None
+    thumbnail_url: Optional[str] = None
+    asset_count: int = 0
+    total_speaking_seconds: float = 0
+    status: str = "active"
+    anchor: bool = False
+
+
+class SamePersonPairOut(BaseModel):
+    a: PersonBriefOut
+    b: PersonBriefOut
+    confidence: float
+    confidence_label: str
+    reason: str
+    face_similarity: Optional[float] = None
+    voice_similarity: Optional[float] = None
+
+
+class SamePersonQueueOut(BaseModel):
+    items: List[SamePersonPairOut]
+    report_id: Optional[str] = None
+    report_created_at: Optional[datetime] = None
+
+
+class SamePersonDecisionIn(BaseModel):
+    person_a: str
+    person_b: str
+    same: bool
+    # When same=True: which of the two keeps the identity (defaults to a).
+    keep: Optional[str] = None
+
+
+class MaintenanceReportSummaryOut(BaseModel):
+    id: str
+    kind: str
+    status: str
+    created_at: datetime
+    created_by: Optional[str] = None
+    applied_at: Optional[datetime] = None
+    applied_by: Optional[str] = None
+    counts: dict = {}
+
+
+class MaintenanceReportOut(MaintenanceReportSummaryOut):
+    params: Optional[dict] = None
+    report: Optional[dict] = None
+    result: Optional[dict] = None
+
+
+class MaintenanceReportListOut(BaseModel):
+    items: List[MaintenanceReportSummaryOut]
+
+
+class MaintenanceApplyIn(BaseModel):
+    # Must repeat the report id: an explicit confirmation of the reviewed report.
+    confirm_report_id: str
+    # Optional subset of proposal / candidate ids; default = everything listed.
+    item_ids: Optional[List[str]] = None
 
 
 class VoiceSampleOut(BaseModel):
@@ -1841,6 +1964,7 @@ class AuditLogOut(BaseModel):
     path: str
     status_code: int
     ip: Optional[str] = None
+    detail: Optional[str] = None
 
 
 class AuditLogList(BaseModel):

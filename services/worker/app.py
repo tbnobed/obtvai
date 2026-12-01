@@ -20,6 +20,7 @@ celery_app = Celery(
         "tasks.qc",
         "tasks.visual_embed",
         "tasks.face_detect",
+        "tasks.active_speaker",
         "tasks.index",
         "tasks.analyze",
         "tasks.creative",

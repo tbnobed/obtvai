@@ -25,7 +25,7 @@ from .catalog_recovery import failure_kind, pause, record_failure
 PIPELINE_JOB_TYPES = (
     "ingest", "catalog_ingest", "proxy", "audio_extract", "qc", "qc_editorial",
     "scene_detect", "visual_embed", "face_detect", "florence_caption", "sprite",
-    "transcribe", "diarize", "index", "analyze", "identify", "creative", "sentiment",
+    "transcribe", "diarize", "active_speaker", "index", "analyze", "identify", "creative", "sentiment",
 )
 
 

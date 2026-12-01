@@ -236,6 +236,22 @@ class Person(Base):
     key_topics: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     face_search: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # People control: lifecycle (active | held | archived | rejected), anchors
+    # with a fixed centroid built only from confirmed samples, and derived
+    # evidence used by the default hide rule. See identity_rules.py.
+    status: Mapped[str] = mapped_column(String, default="active", server_default="active", nullable=False)
+    held_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status_changed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    anchor: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
+    anchor_samples: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    name_hint: Mapped[str | None] = mapped_column(String, nullable=True)
+    on_screen_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+    face_genericness: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quality_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    stats_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # When the "Review and confirm" grid was first shown for this person
+    # (opened automatically once on the first visit to a named person).
+    review_prompted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, onupdate=datetime.utcnow)
 
@@ -258,6 +274,9 @@ class PersonAppearance(Base):
     # Merge provenance: {"person_id", "display_name", "name_source"} of the
     # original owner when this appearance arrived via a person merge.
     merged_from: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # True when active speaker detection ran and this voice was never lip-synced
+    # to an on-screen face in the asset (narration / voiceover).
+    off_camera: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     person: Mapped["Person"] = relationship("Person", back_populates="appearances")
@@ -819,6 +838,74 @@ class AuditLog(Base):
     path: Mapped[str] = mapped_column(Text, nullable=False)
     status_code: Mapped[int] = mapped_column(Integer, nullable=False)
     ip: Mapped[str | None] = mapped_column(String, nullable=True)
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class IdentitySetting(Base):
+    """Small key/value store for identification (e.g. the library's mean face
+    direction used to score face genericness)."""
+    __tablename__ = "identity_settings"
+
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    value: Mapped[list | dict | None] = mapped_column(JSONB, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class PersonPairDecision(Base):
+    """A reviewer's answer to "Same person?". 'different' pairs are never
+    proposed again by the queue or the merge job."""
+    __tablename__ = "person_pair_decisions"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
+    person_a: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    person_b: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    decision: Mapped[str] = mapped_column(String, nullable=False)  # same | different
+    decided_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class ActiveSpeakerRun(Base):
+    """One active-speaker-detection pass over an asset. Its presence tells
+    identify that speaker↔face links may only come from lip-sync evidence."""
+    __tablename__ = "active_speaker_runs"
+
+    media_id: Mapped[str] = mapped_column(String, ForeignKey("media_assets.id", ondelete="CASCADE"), primary_key=True)
+    model: Mapped[str] = mapped_column(String, nullable=False)
+    windows_tested: Mapped[int] = mapped_column(Integer, default=0)
+    summary: Mapped[dict | None] = mapped_column(JSONB, nullable=True)  # per speaker: tested/visible/synced windows
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class SpeakerFaceSync(Base):
+    """Lip-sync evidence: how often a diarized speaker's speech was in sync
+    with a given face cluster's lips in one asset."""
+    __tablename__ = "speaker_face_sync"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
+    media_id: Mapped[str] = mapped_column(String, ForeignKey("media_assets.id", ondelete="CASCADE"), nullable=False, index=True)
+    speaker_label: Mapped[str] = mapped_column(String, nullable=False)
+    face_cluster_id: Mapped[str] = mapped_column(String, nullable=False)
+    synced_windows: Mapped[int] = mapped_column(Integer, default=0)
+    synced_seconds: Mapped[float] = mapped_column(Float, default=0.0)
+    mean_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class PeopleMaintenanceReport(Base):
+    """Dry-run report for a manual people maintenance job (merge | cleanup).
+    Nothing changes until an admin applies a reviewed report."""
+    __tablename__ = "people_maintenance_reports"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
+    kind: Mapped[str] = mapped_column(String, nullable=False)  # merge | cleanup
+    status: Mapped[str] = mapped_column(String, nullable=False, default="ready")  # ready | applied | stale
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    params: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    report: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    applied_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
 
 class EditorialRecord(Base):

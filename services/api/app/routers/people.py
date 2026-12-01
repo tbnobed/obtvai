@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, delete
 from ..database import get_db
@@ -26,20 +28,13 @@ from ..schemas import (
     PersonEnrollOut,
 )
 
+from ..identity_rules import (
+    LOW_EVIDENCE_SCORE, STATUS_ACTIVE, STATUS_ARCHIVED, STATUS_HELD, STATUS_REJECTED,
+    is_low_evidence, is_machine_label,
+)
+from .. import people_maintenance as pm
+
 router = APIRouter(prefix="/people", tags=["people"])
-
-
-def _blend(a, b):
-    """Average two embedding vectors and renormalize; tolerates missing sides."""
-    if not a:
-        return b
-    if not b or len(a) != len(b):
-        return a
-    merged = [(x + y) / 2.0 for x, y in zip(a, b)]
-    norm = sum(v * v for v in merged) ** 0.5
-    if norm <= 0:
-        return a
-    return [v / norm for v in merged]
 
 
 def _person_out(person: Person, asset_count: int, speaking: float, segments: int) -> PersonOut:
@@ -58,6 +53,19 @@ def _person_out(person: Person, asset_count: int, speaking: float, segments: int
         voice_preset=person.voice_preset,
         voice_settings=person.voice_settings,
         face_search=person.face_search,
+        status=person.status or "active",
+        held_reason=person.held_reason,
+        anchor=bool(person.anchor),
+        confirmed_sample_count=len(person.anchor_samples or []),
+        name_hint=person.name_hint,
+        on_screen_seconds=person.on_screen_seconds,
+        quality_score=person.quality_score,
+        review_prompted=person.review_prompted_at is not None,
+        low_evidence=bool(
+            not person.anchor
+            and not (person.name_source and not is_machine_label(person.display_name))
+            and is_low_evidence(person.quality_score)
+        ),
     )
 
 
@@ -89,12 +97,39 @@ async def list_people(
     sort: str = Query("appearances", pattern="^(appearances|name)$"),
     faces_only: bool | None = Query(None),
     named_only: bool | None = Query(None),
+    tab: str | None = Query(None, pattern="^(named|unreviewed|unidentified|review|archived)$"),
+    show_low_evidence: bool = Query(False),
     db: AsyncSession = Depends(get_db),
 ):
+    """People list. Without `tab`: every active/held person (legacy callers,
+    pickers). With `tab`: the People page views —
+    named (real names + anchors), unreviewed (named but faces never confirmed),
+    unidentified (the rest), review (held), and
+    archived (archived + "Not a person"). Named/unidentified hide
+    low-evidence people unless show_low_evidence."""
     count_stmt = select(func.count(Person.id))
     stmt = select(Person, _STATS.c.assets, _STATS.c.speaking, _STATS.c.segments).outerjoin(
         _STATS, _STATS.c.person_id == Person.id
     )
+    named = _named_only_filter() | Person.anchor.is_(True)
+    conds = []
+    if tab is None:
+        conds.append(Person.status.in_((STATUS_ACTIVE, STATUS_HELD)))
+    elif tab == "review":
+        conds.append(Person.status == STATUS_HELD)
+    elif tab == "archived":
+        conds.append(Person.status.in_((STATUS_ARCHIVED, STATUS_REJECTED)))
+    elif tab == "unreviewed":
+        conds.append(Person.status == STATUS_ACTIVE)
+        conds.append(_named_only_filter() & Person.anchor.is_(False))
+    else:
+        conds.append(Person.status == STATUS_ACTIVE)
+        conds.append(named if tab == "named" else ~named)
+        if not show_low_evidence and tab == "unidentified":
+            conds.append(Person.quality_score.is_(None) | (Person.quality_score >= LOW_EVIDENCE_SCORE))
+    for c in conds:
+        count_stmt = count_stmt.where(c)
+        stmt = stmt.where(c)
     if faces_only:
         # Voice-only speakers (diarized but never face-matched, e.g. off-camera
         # crew) have no face embedding, no face-crop thumbnail, and no
@@ -117,12 +152,14 @@ async def list_people(
         stmt = stmt.where(named_filter)
     if q and q.strip():
         needle = f"%{q.strip()}%"
-        count_stmt = count_stmt.where(Person.display_name.ilike(needle))
-        stmt = stmt.where(Person.display_name.ilike(needle))
+        match = Person.display_name.ilike(needle) | Person.name_hint.ilike(needle)
+        count_stmt = count_stmt.where(match)
+        stmt = stmt.where(match)
     if sort == "name":
         stmt = stmt.order_by(func.lower(Person.display_name), Person.created_at)
     else:
         stmt = stmt.order_by(
+            Person.anchor.desc(),
             func.coalesce(_STATS.c.assets, 0).desc(),
             func.coalesce(_STATS.c.speaking, 0).desc(),
             Person.created_at,
@@ -157,20 +194,17 @@ async def reanalyze_people(db: AsyncSession = Depends(get_db)):
     # stale identities (e.g. over-merged "blob" people built under older, looser
     # similarity thresholds) can't keep absorbing speakers on the re-run.
     # Manually named people are kept — their embeddings still match future runs.
-    await db.execute(
-        delete(PersonAppearance).where(
-            PersonAppearance.person_id.in_(
-                select(Person.id).where(
-                    (Person.name_source.is_(None)) | (Person.name_source != "manual")
-                )
-            )
-        )
+    # Confirmed anchors and archived / "Not a person" records are kept too:
+    # their prints stop the same faces from being regenerated.
+    disposable = (
+        ((Person.name_source.is_(None)) | (Person.name_source != "manual"))
+        & Person.anchor.is_(False)
+        & Person.status.in_((STATUS_ACTIVE, STATUS_HELD))
     )
     await db.execute(
-        delete(Person).where(
-            (Person.name_source.is_(None)) | (Person.name_source != "manual")
-        )
+        delete(PersonAppearance).where(PersonAppearance.person_id.in_(select(Person.id).where(disposable)))
     )
+    await db.execute(delete(Person).where(disposable))
 
     assets = (
         await db.execute(select(MediaAsset.id).where(MediaAsset.status == "ready"))
@@ -246,6 +280,7 @@ def _face_cosine(a, b) -> float:
 
 @router.post("/enroll", response_model=PersonEnrollOut, status_code=201)
 async def enroll_person(
+    request: Request,
     photo: UploadFile = File(...),
     display_name: str = Form(...),
     db: AsyncSession = Depends(get_db),
@@ -295,11 +330,20 @@ async def enroll_person(
     # an in-flight identification pass.
     await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('obtv_identify'))"))
 
+    # A reference photo is a confirmed sample: the enrolled person becomes an
+    # anchor whose face print is built only from confirmed samples.
     person = Person(
         display_name=name,
         name_source="manual",
         thumbnail_url=thumb_name,
         face_embedding=emb,
+        anchor=True,
+        anchor_samples=[{
+            "kind": "photo", "face_embedding": [float(x) for x in emb],
+            "thumbnail_url": thumb_name, "via": "enroll",
+            "confirmed_by": getattr(getattr(request.state, "user", None), "username", None),
+            "confirmed_at": datetime.utcnow().isoformat(),
+        }],
     )
     db.add(person)
     await db.flush()
@@ -660,6 +704,7 @@ async def get_person(id: str, db: AsyncSession = Depends(get_db)):
         )
     ).all()
     base = _person_out(person, assets or 0, speaking or 0, segments or 0)
+    confirmed = {pm._sample_key(s) for s in (person.anchor_samples or [])}
     return PersonDetailOut(
         **base.model_dump(),
         appearances=[
@@ -674,6 +719,8 @@ async def get_person(id: str, db: AsyncSession = Depends(get_db)):
                 segment_count=pa.segment_count,
                 first_spoken_at=pa.first_spoken_at,
                 merged_from=pa.merged_from,
+                off_camera=bool(pa.off_camera),
+                confirmed=("clip", pa.media_id, pa.speaker_label, pa.face_cluster_id) in confirmed,
             )
             for pa, asset in app_rows
         ],
@@ -1021,6 +1068,14 @@ async def split_person(id: str, body: PersonSplitIn, db: AsyncSession = Depends(
     db.add(new_person)
     await db.flush()
     appearance.person_id = new_person.id
+    if person.anchor:
+        key = ("clip", appearance.media_id, appearance.speaker_label, appearance.face_cluster_id)
+        kept = [x for x in (person.anchor_samples or []) if pm._sample_key(x) != key]
+        if len(kept) != len(person.anchor_samples or []):
+            person.anchor_samples = kept
+            person.anchor = bool(kept)
+            if kept:
+                await pm.rebuild_anchor_centroid(db, person)
     await db.commit()
 
     person_row, assets, speaking, segments = await _get_person_with_stats(new_person.id, db)
@@ -1028,9 +1083,17 @@ async def split_person(id: str, body: PersonSplitIn, db: AsyncSession = Depends(
 
 
 @router.post("/{id}/merge", response_model=PersonOut)
-async def merge_person(id: str, body: PersonMergeIn, db: AsyncSession = Depends(get_db)):
+async def merge_person(id: str, body: PersonMergeIn, request: Request, db: AsyncSession = Depends(get_db)):
+    """Manual merge: the user states these are the same person, so the
+    source's clips become confirmed samples (target becomes an anchor).
+    Audit-logged; reversible via unmerge."""
     if body.source_person_id == id:
         raise HTTPException(status_code=400, detail="Cannot merge a person into themselves")
+    from sqlalchemy import text
+
+    # Serialize against the identify worker (same advisory lock); re-read both
+    # rows under the lock since identify may have pruned/changed them.
+    await db.execute(text(pm.IDENTIFY_LOCK))
     target = (await db.execute(select(Person).where(Person.id == id))).scalar_one_or_none()
     if not target:
         raise HTTPException(status_code=404, detail="Person not found")
@@ -1039,204 +1102,28 @@ async def merge_person(id: str, body: PersonMergeIn, db: AsyncSession = Depends(
     ).scalar_one_or_none()
     if not source:
         raise HTTPException(status_code=404, detail="Source person not found")
-
-    # Serialize against the identify worker: same advisory lock it holds, so a
-    # merge can never interleave with an in-flight identification pass. The
-    # xact variant releases automatically on commit/rollback.
-    from sqlalchemy import text, update as sa_update
-    from ..models import VoiceSample
-
-    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('obtv_identify'))"))
-
-    # Re-read both rows under the lock; identify may have pruned/changed them.
-    target = (await db.execute(select(Person).where(Person.id == id))).scalar_one_or_none()
-    source = (
-        await db.execute(select(Person).where(Person.id == body.source_person_id))
-    ).scalar_one_or_none()
-    if not target or not source:
-        await db.rollback()
-        raise HTTPException(status_code=409, detail="Person changed during merge — retry")
-
-    # Stamp merge provenance BEFORE re-parenting so every moved appearance
-    # remembers who it belonged to (unmerge relies on this). Rows that already
-    # carry provenance from an earlier merge keep their original owner.
-    await db.execute(
-        sa_update(PersonAppearance)
-        .where(
-            PersonAppearance.person_id == source.id,
-            PersonAppearance.merged_from.is_(None),
-        )
-        .values(
-            merged_from={
-                "person_id": source.id,
-                "display_name": source.display_name,
-                "name_source": source.name_source,
-            }
-        )
-    )
-    await db.execute(
-        sa_update(PersonAppearance)
-        .where(PersonAppearance.person_id == source.id)
-        .values(person_id=target.id)
-    )
-    # Carry the source's voice samples to the target — voice_samples has
-    # ON DELETE CASCADE on person_id, so without this re-parent, merging a
-    # person silently destroys their cloned-voice profile.
-    await db.execute(
-        sa_update(VoiceSample)
-        .where(VoiceSample.person_id == source.id)
-        .values(person_id=target.id)
-    )
-    if not target.thumbnail_url and source.thumbnail_url:
-        target.thumbnail_url = source.thumbnail_url
-    # Blend embeddings (average + renormalize) so the merged identity keeps
-    # matching both original voices/faces in future identify runs, instead of
-    # re-splitting the person the user just merged.
-    target.face_embedding = _blend(target.face_embedding, source.face_embedding)
-    target.voice_embedding = _blend(target.voice_embedding, source.voice_embedding)
-    await db.execute(delete(Person).where(Person.id == source.id))
+    await pm.merge_into(db, target, source, actor=request.state.user, via="manual merge")
     await db.commit()
 
     person, assets, speaking, segments = await _get_person_with_stats(id, db)
     return _person_out(person, assets or 0, speaking or 0, segments or 0)
 
 
-def _avg_norm(vectors: list) -> list | None:
-    """Average a list of embedding vectors and renormalize; skips mismatched
-    lengths (keyed off the first vector) and returns None when nothing usable."""
-    vecs = [v for v in vectors if v]
-    if not vecs:
-        return None
-    dim = len(vecs[0])
-    vecs = [v for v in vecs if len(v) == dim]
-    avg = [sum(col) / len(vecs) for col in zip(*vecs)]
-    norm = sum(v * v for v in avg) ** 0.5
-    if norm <= 0:
-        return None
-    return [v / norm for v in avg]
-
-
-async def _identity_from_appearances(apps, db: AsyncSession):
-    """Rebuild voice/face embeddings + thumbnail from appearances' source
-    assets (speaker embeddings per diarized label, face-cluster embeddings) —
-    never from blended person embeddings, which is what causes bad merges to
-    stick. Returns (voice_embedding, face_embedding, thumbnail_url)."""
-    media_ids = {a.media_id for a in apps}
-    assets = {}
-    if media_ids:
-        assets = {
-            m.id: m
-            for m in (
-                await db.execute(select(MediaAsset).where(MediaAsset.id.in_(media_ids)))
-            ).scalars()
-        }
-    cluster_ids = [a.face_cluster_id for a in apps if a.face_cluster_id]
-    clusters = {}
-    if cluster_ids:
-        clusters = {
-            c.cluster_id: c
-            for c in (
-                await db.execute(
-                    select(FaceCluster).where(FaceCluster.cluster_id.in_(cluster_ids))
-                )
-            ).scalars()
-        }
-
-    voice_embs: list = []
-    face_embs: list = []
-    thumb: str | None = None
-    for a in apps:
-        if a.speaker_label:
-            asset = assets.get(a.media_id)
-            if asset and asset.speaker_embeddings:
-                emb = asset.speaker_embeddings.get(a.speaker_label)
-                if emb:
-                    voice_embs.append(emb)
-        if a.face_cluster_id:
-            cluster = clusters.get(a.face_cluster_id)
-            if cluster:
-                if cluster.embedding:
-                    face_embs.append(cluster.embedding)
-                if not thumb and cluster.thumbnail_url:
-                    thumb = cluster.thumbnail_url
-    return _avg_norm(voice_embs), _avg_norm(face_embs), thumb
-
-
 @router.post("/{id}/unmerge", response_model=PersonOut)
-async def unmerge_person(id: str, body: PersonUnmergeIn, db: AsyncSession = Depends(get_db)):
+async def unmerge_person(id: str, body: PersonUnmergeIn, request: Request, db: AsyncSession = Depends(get_db)):
     """Undo a merge: every appearance stamped with merged_from=<person> moves
-    back out into a restored person carrying the original name. Identity
-    signals are rebuilt from the source assets themselves (not the blended
-    embeddings the merge created)."""
+    back out into a restored person carrying the original name, status and
+    anchor state. Identity signals are rebuilt from the source assets (or
+    confirmed samples), never from blended embeddings. Audit-logged."""
     from sqlalchemy import text
 
-    # Same lock the identify worker holds, so an unmerge can't interleave
-    # with an in-flight identification pass.
-    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('obtv_identify'))"))
-
+    await db.execute(text(pm.IDENTIFY_LOCK))
     person = (await db.execute(select(Person).where(Person.id == id))).scalar_one_or_none()
     if not person:
         raise HTTPException(status_code=404, detail="Person not found")
-
-    apps = (
-        (
-            await db.execute(
-                select(PersonAppearance).where(
-                    PersonAppearance.person_id == id,
-                    PersonAppearance.merged_from["person_id"].astext
-                    == body.merged_from_person_id,
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    if not apps:
-        raise HTTPException(
-            status_code=404,
-            detail="No appearances from that merge remain on this person",
-        )
-
-    info = apps[0].merged_from or {}
-
-    # Rebuild the restored person's identity signals from the source assets so
-    # future identify runs match them — never from the target's blended
-    # embeddings, which is what caused the bad merge to stick.
-    voice_emb, face_emb, thumb = await _identity_from_appearances(apps, db)
-
-    restored = Person(
-        display_name=info.get("display_name") or "Restored person",
-        name_source=info.get("name_source"),
-        thumbnail_url=thumb,
-        voice_embedding=voice_emb,
-        face_embedding=face_emb,
-    )
-    db.add(restored)
-    await db.flush()
-    for a in apps:
-        a.person_id = restored.id
-        a.merged_from = None
-
-    # The merge blended the removed person's voice/face into the target's
-    # embeddings; rebuild the target from its remaining appearances so identify
-    # runs don't silently re-absorb the restored person later. Keep the old
-    # embedding when the rebuild yields nothing usable (e.g. enrollment-only
-    # people with no diarized/face-clustered footage).
-    remaining = (
-        (
-            await db.execute(
-                select(PersonAppearance).where(PersonAppearance.person_id == id)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    if remaining:
-        t_voice, t_face, _ = await _identity_from_appearances(remaining, db)
-        if t_voice:
-            person.voice_embedding = t_voice
-        if t_face:
-            person.face_embedding = t_face
+    restored = await pm.unmerge(db, person, body.merged_from_person_id, actor=request.state.user)
+    if restored is None:
+        raise HTTPException(status_code=404, detail="No appearances from that merge remain on this person")
     await db.commit()
 
     person_row, assets_n, speaking, segments = await _get_person_with_stats(restored.id, db)
