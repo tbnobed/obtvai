@@ -90,3 +90,4 @@
 - [People naming decisions](people-naming-decisions.md) — never voice-based bulk rename/merge of auto people; user reviews the 79 "Alan Jackson" via face-names report.
 - [Production deploy reality](production-deploy-reality.md) — prod runs overlay images from compose.json files, not a checkout; old-host checkout is the retired stack.
 - [Celery Redis priorities](celery-redis-pitfalls.md) — kombu BRPOPs all queues' priority 0 before any priority 9; backfill publishes at 9; move queued msgs atomically via Lua.
+- [Person profile sampling](person-profile-sampling.md) — bios must sample many assets; host speech about guests poisons bios; manual names keep bio until rebuild.

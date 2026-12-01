@@ -53,6 +53,63 @@ FACE_ONLY_MIN_APPEARANCES = 3   # ...AND seen in at least this many scenes to cr
                                 # (was OR — hands/blurs seen briefly in a few scenes
                                 # became junk "people" with 0 speaking time)
 _PROFILE_CHARS = 12000
+_PROFILE_LINES_PER_ASSET = 3    # longest lines taken from each appearance
+_PROFILE_ASSET_CHARS = 600      # per-appearance cap so one episode cannot fill the prompt
+_PROFILE_LINE_CHARS = 300
+
+
+def confirmed_media_ids(anchor_samples) -> set:
+    """Media ids of appearances an editor confirmed for this person."""
+    ids = set()
+    for s in anchor_samples or []:
+        if isinstance(s, dict) and s.get("media_id"):
+            ids.add(s["media_id"])
+    return ids
+
+
+def sample_profile_lines(rows, confirmed: set, budget: int = _PROFILE_CHARS) -> list[str]:
+    """Spread the profile prompt across the person's whole library.
+
+    rows: (media_id, speaker, start_time, text, speaking_seconds), already
+    limited to each appearance's longest lines. Confirmed appearances come
+    first, then the ones where the person speaks most. Each appearance gets a
+    small character cap, so a single interview can no longer supply the whole
+    prompt (and its guest's biography). Ordering is deterministic so a rebuild
+    is reproducible. Excerpts of different videos are separated by '---'.
+    """
+    by_asset: dict = {}
+    for media_id, speaker, start, line, seconds in rows:
+        line = " ".join(str(line or "").split())
+        if not line:
+            continue
+        key = (media_id, speaker)
+        entry = by_asset.setdefault(key, {"seconds": float(seconds or 0), "lines": []})
+        entry["lines"].append((float(start or 0), line[:_PROFILE_LINE_CHARS]))
+    order = sorted(
+        by_asset.items(),
+        key=lambda kv: (kv[0][0] not in confirmed, -kv[1]["seconds"], str(kv[0][0]), str(kv[0][1])),
+    )
+    out: list[str] = []
+    total = 0
+    for _key, entry in order:
+        chosen, used = [], 0
+        # Keep the longest lines up to the per-asset cap, then restore speaking order.
+        for start, line in sorted(entry["lines"], key=lambda x: (-len(x[1]), x[0])):
+            if used + len(line) > _PROFILE_ASSET_CHARS and chosen:
+                continue
+            chosen.append((start, line))
+            used += len(line)
+        block = [line for _s, line in sorted(chosen)]
+        size = sum(len(l) for l in block) + 4
+        if total + size > budget:
+            if out:
+                break
+            continue
+        if out:
+            out.append("---")
+        out.extend(block)
+        total += size
+    return out
 
 
 def _cosine(a, b) -> float:
@@ -332,27 +389,31 @@ def _profile_person(db, person_id: str, tokenizer, model, job_id: str, use_web: 
     """Regenerate summary / speech_style / key_topics from everything this person has said."""
     from sqlalchemy import text
     from tasks.analyze import _generate, _extract_json
+    # Only each appearance's longest lines are fetched; the sampler below
+    # spreads the budget across the person's whole library.
     rows = db.execute(
         text("""
-            SELECT ts.text FROM person_appearances pa
-            JOIN transcript_segments ts
-              ON ts.media_id = pa.media_id AND ts.speaker = pa.speaker_label
-            WHERE pa.person_id = :pid AND pa.speaker_label IS NOT NULL
-            ORDER BY ts.media_id, ts.start_time
+            SELECT media_id, speaker, start_time, text, speaking_seconds FROM (
+              SELECT ts.media_id, ts.speaker, ts.start_time, ts.text,
+                     coalesce(pa.speaking_seconds, 0) AS speaking_seconds,
+                     row_number() OVER (PARTITION BY ts.media_id, ts.speaker
+                                        ORDER BY length(ts.text) DESC, ts.start_time) AS rn
+              FROM person_appearances pa
+              JOIN transcript_segments ts
+                ON ts.media_id = pa.media_id AND ts.speaker = pa.speaker_label
+              WHERE pa.person_id = :pid AND pa.speaker_label IS NOT NULL
+            ) ranked WHERE rn <= :per_asset
         """),
-        {"pid": person_id},
+        {"pid": person_id, "per_asset": _PROFILE_LINES_PER_ASSET},
     ).fetchall()
-    texts = []
-    total = 0
-    for (t,) in rows:
-        if total + len(t) > _PROFILE_CHARS:
-            break
-        texts.append(t)
-        total += len(t)
     name_row = db.execute(
-        text("SELECT display_name FROM people WHERE id = :pid"), {"pid": person_id}
+        text("SELECT display_name, name_source, anchor_samples FROM people WHERE id = :pid"),
+        {"pid": person_id},
     ).fetchone()
     display_name = name_row[0] if name_row else "this person"
+    manually_named = bool(name_row and name_row[1] == "manual")
+    confirmed = confirmed_media_ids(name_row[2] if name_row else None)
+    texts = sample_profile_lines(rows, confirmed, _PROFILE_CHARS)
     if not texts and not use_web:
         append_log(db, job_id, f"No transcript text for {display_name} — nothing to profile")
         return
@@ -365,24 +426,46 @@ def _profile_person(db, person_id: str, tokenizer, model, job_id: str, use_web: 
     if use_web:
         ctx = _web_search_context(display_name, db, job_id)
         if ctx:
-            web_block = (
-                f"\nWeb search results for \"{display_name}\" (these may describe a "
-                "DIFFERENT person with the same name — only use facts that are "
-                "consistent with what the person says in the transcript below; "
-                "if the results clearly match, you may use them to state their "
-                "real role/affiliation):\n" + ctx + "\n"
-            )
+            if manually_named:
+                guidance = (
+                    "an editor set this name by hand, so it is authoritative. Results "
+                    "may still include other people with the same name: use the "
+                    "result(s) that fit the context of this video library (the "
+                    "organizations, shows and subjects in the excerpts below) to "
+                    "state their real role/affiliation. The excerpts do not have to "
+                    "repeat a fact for you to use it, but never use a fact the "
+                    "excerpts contradict"
+                )
+            else:
+                guidance = (
+                    "these may describe a DIFFERENT person with the same name — only "
+                    "use facts that are consistent with what the person says in the "
+                    "excerpts below; if the results clearly match, you may use them "
+                    "to state their real role/affiliation"
+                )
+            web_block = f"\nWeb search results for \"{display_name}\" ({guidance}):\n" + ctx + "\n"
     if texts:
         prompt = (
-            f"The following are things {display_name} has said across a video library.\n"
+            f"The following are excerpts of things {display_name} has said, sampled "
+            "from many different videos in a broadcast library. Excerpts from "
+            "different videos are separated by '---'.\n"
             f"The person's name is {display_name}. Refer to them ONLY by this name, "
-            "even if the transcript mentions or suggests other names (those may be "
+            "even if the excerpts mention or suggest other names (those may be "
             "people they are talking about or introducing).\n"
+            "IMPORTANT: this person is often a host or interviewer. When they speak "
+            "to or about someone else — \"you\", \"your book\", \"your ministry\", a "
+            "guest's job, books, credentials or life story — those facts describe "
+            "THAT OTHER PERSON, never this person. Base the bio only on what they "
+            "say about themselves, the role they visibly play across the excerpts "
+            "(e.g. host, interviewer, preacher, guest), and the web results if "
+            "provided. Do not build the bio around any single guest or episode; "
+            "if their own role is unclear, describe the role they play rather than "
+            "inventing a profession.\n"
             + web_block +
-            "Analyze them and respond with ONLY a JSON object of this exact shape:\n"
+            "Respond with ONLY a JSON object of this exact shape:\n"
             '{"summary": "1-2 sentence bio of who this person appears to be and their role", '
             '"speech_style": "1-2 sentences describing how they speak: tone, pacing, vocabulary, verbal habits", '
-            '"key_topics": ["up to 6 short topic phrases they talk about most"]}\n\n'
+            '"key_topics": ["up to 6 short topic phrases they talk about most across the excerpts"]}\n\n'
             + "\n".join(texts)
         )
     else:
@@ -934,11 +1017,18 @@ def identify_people(self, media_id: str, job_id: str):
             tok, mdl = _ensure_llm()
             for i, pid in enumerate(touched, 1):
                 name_row = db.execute(
-                    text("SELECT display_name FROM people WHERE id = :pid"), {"pid": pid}
+                    text("SELECT display_name, name_source, summary FROM people WHERE id = :pid"),
+                    {"pid": pid},
                 ).fetchone()
                 db.commit()
-                append_log(db, job_id, f"Profile {i}/{len(touched)}: {name_row[0] if name_row else pid}")
                 update_job(db, job_id, progress=60.0 + 38.0 * i / len(touched))
+                # A hand-named person's existing bio (generated or hand-edited)
+                # only changes when an editor presses rebuild; ingesting another
+                # episode must not silently rewrite it.
+                if name_row and name_row[1] == "manual" and (name_row[2] or "").strip():
+                    append_log(db, job_id, f"Profile {i}/{len(touched)}: {name_row[0]} kept (manually named; rebuild to refresh)")
+                    continue
+                append_log(db, job_id, f"Profile {i}/{len(touched)}: {name_row[0] if name_row else pid}")
                 # Retry once on deadlock/lock-timeout: transient collisions
                 # with API startup migrations or concurrent identify runs.
                 for attempt in (1, 2):
