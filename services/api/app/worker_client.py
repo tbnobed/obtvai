@@ -15,7 +15,15 @@ _celery.conf.task_serializer = "json"
 _celery.conf.broker_connection_retry_on_startup = True
 
 
-async def _publish(queue: str, task_name: str, kwargs: dict, task_id: str, *, interactive: bool = False):
+# Redis broker priorities: 0 is consumed first, 9 last. Workers BRPOP every
+# queue's priority-0 list before any priority-9 list, so background backfill
+# only runs when no normal work is waiting on any queue the worker consumes.
+NORMAL_PRIORITY = 0
+BACKFILL_PRIORITY = 9
+
+
+async def _publish(queue: str, task_name: str, kwargs: dict, task_id: str, *, interactive: bool = False,
+                   priority: int = NORMAL_PRIORITY):
     queue = publication_queue(queue, task_name, interactive=interactive)
     # send_task is blocking (sync Redis connection), so run it off the event loop.
     await run_in_threadpool(
@@ -24,6 +32,7 @@ async def _publish(queue: str, task_name: str, kwargs: dict, task_id: str, *, in
         kwargs=kwargs,
         queue=queue,
         task_id=task_id,
+        priority=priority,
     )
 
 
@@ -81,7 +90,10 @@ async def enqueue_job(job_type: str, media_id: str | None, job_id: str, extra: d
     # the task identity stable lets the worker resume its own running job after
     # a broker/ack gap instead of treating the retry as a different producer.
     task_id = job_id if job_type in ("ingest", "catalog_ingest") else str(uuid.uuid4())
-    await _publish(queue, task_name, payload, task_id, interactive=interactive)
+    # Lip-sync backfill (then_identify=False, incl. its auto-retries) yields to new ingest.
+    backfill = job_type == "active_speaker" and (extra or {}).get("then_identify") is False
+    await _publish(queue, task_name, payload, task_id, interactive=interactive,
+                   priority=BACKFILL_PRIORITY if backfill else NORMAL_PRIORITY)
     return job_id
 
 

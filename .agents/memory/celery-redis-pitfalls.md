@@ -58,3 +58,9 @@ Commit independent scene results one row at a time; never retain row locks while
 **Why:** Concurrent embedding and caption stages acquired scene rows in different orders, producing repeated deadlocks and durable catalog pauses even after the affected asset later succeeded.
 
 **How to apply:** Apply this transaction boundary to every scene-result writer, including alternate caption engines. Reconcile successful processing before retrying stale catalog entries. Verify all connected worker hosts have the fix before resuming admission.
+
+## Redis broker priorities (backfill yields to ingest)
+kombu 5.4 Redis transport: priority_steps [0,3,6,9], key `<queue>\x06\x16<pri>`, and BRPOP lists every queue's
+priority-0 key before any priority-9 key, so priority-9 work runs only when the worker's queues have nothing
+else. 0 = first. Restores after visibility timeout keep `properties.priority`. Already-queued messages can be
+re-prioritized without cancelling by an atomic Lua move that rewrites `"priority": 0` -> 9 (validate before DEL).

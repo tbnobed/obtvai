@@ -87,3 +87,6 @@
 - [LLM JSON invalid escapes](llm-json-escapes.md) — models emit \' in JSON; normalize invalid escapes before json.loads or content-specific assets fail every retry.
 - [Library poster frames](library-poster-frames.md) — never frame 0 (bars/slate); create_proxy also runs on old-host ingest-cpu, deploy there too.
 - [Ghost Celery tasks block drains](phantom-running-jobs.md) — a dead child can stay "active" in inspect forever; drain loops must not wait on it.
+- [People naming decisions](people-naming-decisions.md) — never voice-based bulk rename/merge of auto people; user reviews the 79 "Alan Jackson" via face-names report.
+- [Production deploy reality](production-deploy-reality.md) — prod runs overlay images from compose.json files, not a checkout; old-host checkout is the retired stack.
+- [Celery Redis priorities](celery-redis-pitfalls.md) — kombu BRPOPs all queues' priority 0 before any priority 9; backfill publishes at 9; move queued msgs atomically via Lua.
