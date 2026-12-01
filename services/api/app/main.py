@@ -553,6 +553,9 @@ async def lifespan(app: FastAPI):
                 with os.scandir("/" + parts[1]) as entries:
                     if next(entries, None) is None:
                         return None  # mount empty or not mounted
+            except OSError:
+                return None  # mount absent or unreadable: never "missing"
+            try:
                 os.stat(p)
                 return None  # this source exists
             except FileNotFoundError:
