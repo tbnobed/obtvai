@@ -210,7 +210,8 @@ def score_asset(db, media_id: str, log=print, progress=lambda pct: None):
 
 
 @celery_app.task(bind=True, name="tasks.active_speaker.detect_active_speakers", queue="gpu")
-def detect_active_speakers(self, media_id: str, job_id: str):
+def detect_active_speakers(self, media_id: str, job_id: str, then_identify: bool = True):
+    """then_identify=False (manual backfill) records lip-sync only; re-identify is run separately."""
     db = get_session()
     try:
         from sqlalchemy import text
@@ -251,6 +252,8 @@ def detect_active_speakers(self, media_id: str, job_id: str):
         append_log(db, job_id, f"Lip sync found in {synced} of {sum(v['tested'] for v in summary.values())} "
                                f"windows; {len(sync)} speaker/face pairs recorded")
         update_job(db, job_id, status="success", finished_at=datetime.utcnow(), progress=100.0)
+        if not then_identify:
+            return
 
         ident_job_id = create_job(db, media_id, "identify")
         from tasks.identify import identify_people

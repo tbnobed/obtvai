@@ -542,7 +542,7 @@ async def lifespan(app: FastAPI):
             try:
                 async with AsyncSessionLocal() as db:
                     rows = (await db.execute(sql_text(
-                        "SELECT id, media_id, job_type, retry_count FROM processing_jobs "
+                        "SELECT id, media_id, job_type, retry_count, params FROM processing_jobs "
                         "WHERE status = 'error' AND job_type = ANY(:types) "
                         "AND retry_count < :max_r "
                         "AND finished_at < (now() AT TIME ZONE 'utc') - interval '3 minutes' "
@@ -550,7 +550,7 @@ async def lifespan(app: FastAPI):
                         "ORDER BY finished_at LIMIT 20"
                     ), {"types": list(_AUTO_RETRY_TYPES), "max_r": _MAX_AUTO_RETRIES})).fetchall()
                     requeued = 0
-                    for job_id, media_id, job_type, retry_count in rows:
+                    for job_id, media_id, job_type, retry_count, params in rows:
                         res = await db.execute(sql_text(
                             "UPDATE processing_jobs SET status = 'pending', "
                             "retry_count = retry_count + 1, error_message = NULL, "
@@ -562,7 +562,9 @@ async def lifespan(app: FastAPI):
                             continue
                         await db.commit()
                         try:
-                            await enqueue_job(job_type, media_id, job_id)
+                            # Lip-sync backfill jobs carry then_identify=False; keep it on retry.
+                            extra = params if job_type == "active_speaker" and params else None
+                            await enqueue_job(job_type, media_id, job_id, extra=extra)
                             requeued += 1
                         except Exception as e:
                             # Broker briefly down: put the job back to error so
