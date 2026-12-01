@@ -20,3 +20,6 @@ Inventory symlinks separately when copying primary-local media during migration.
 **Why:** A local proxy tree included a link to an already missing Curator render. Blind dereferencing would mix local and NAS storage responsibilities, while discarding it would hide an existing availability problem.
 
 **How to apply:** Verify allowed link destinations against real NAS mounts, preserve reference identity, and explicitly report confirmed pre-existing missing targets. Do not silently skip, substitute or present them as newly healthy files.
+
+Auto-retry marks jobs "Source missing: ..." only when the storage mount is present and non-empty; an absent or
+unreadable mount is never treated as missing (an SMB outage must not permanently fail jobs).
