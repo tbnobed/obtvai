@@ -46,7 +46,7 @@ VOICE_VETO_THRESHOLD = 0.2  # pyannote same-speaker sims run ~0.75+; if a face
                             # match's voices score below this, the attached face
                             # is likely the wrong on-screen person — reject
 FACE_ONLY_MIN_SECONDS = 10.0    # face-only cluster must be on screen this long...
-FACE_ONLY_MIN_APPEARANCES = 3   # ...AND seen in at least this many scenes to become a person
+FACE_ONLY_MIN_APPEARANCES = 3   # ...AND seen in at least this many scenes to create OR match a person
                                 # (was OR — hands/blurs seen briefly in a few scenes
                                 # became junk "people" with 0 speaking time)
 _PROFILE_CHARS = 12000
@@ -649,17 +649,21 @@ def identify_people(self, media_id: str, job_id: str):
         for row in clusters:
             if row[0] in attached_clusters:
                 continue
+            # The same strength bar applies to matching an existing person as to
+            # creating one. Brief, blurry or background faces converge on a
+            # generic "average face" print, so matching them unconditionally
+            # turned one person into a hub that absorbed thousands of clips.
+            screen_secs = _cluster_screen_seconds(row[3])
+            n_appearances = len(row[3] or [])
+            if screen_secs < FACE_ONLY_MIN_SECONDS or n_appearances < FACE_ONLY_MIN_APPEARANCES:
+                append_log(
+                    db, job_id,
+                    f"Skipped weak face-only cluster {row[0]} ({screen_secs:.1f}s on screen, {n_appearances} appearances)",
+                )
+                continue
             best_idx, best_sim = _best_face(face_index, row[1])
             best_p = people[best_idx] if best_idx is not None else None
             if best_p is None:
-                screen_secs = _cluster_screen_seconds(row[3])
-                n_appearances = len(row[3] or [])
-                if screen_secs < FACE_ONLY_MIN_SECONDS or n_appearances < FACE_ONLY_MIN_APPEARANCES:
-                    append_log(
-                        db, job_id,
-                        f"Skipped weak face-only cluster {row[0]} ({screen_secs:.1f}s on screen, {n_appearances} appearances)",
-                    )
-                    continue
                 pid = str(uuid.uuid4())
                 count = db.execute(text("SELECT COUNT(*) FROM people")).fetchone()[0]
                 name = f"Person {count + 1}"
