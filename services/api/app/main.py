@@ -532,6 +532,34 @@ async def lifespan(app: FastAPI):
         "creative", "identify", "insights", "florence_caption", "active_speaker",
     )
     _MAX_AUTO_RETRIES = 3
+    _SOURCE_MISSING = "Source missing: "
+
+    def _missing_source(original_path, proxy_path):
+        """The asset's source path when every recorded source file is gone, else None.
+
+        Missing-ness is only trusted when each path's storage mount (e.g. /curator)
+        is reachable and non-empty: during an SMB outage every file looks missing,
+        and those jobs must keep their normal retries. Any non-"not found" error is
+        treated as unknown, never as missing. Blocking: call via a thread.
+        """
+        paths = [p for p in (proxy_path, original_path) if p]
+        if not paths:
+            return None
+        for p in paths:
+            parts = p.split("/")
+            if len(parts) < 3 or parts[0] or not parts[1]:
+                return None
+            try:
+                with os.scandir("/" + parts[1]) as entries:
+                    if next(entries, None) is None:
+                        return None  # mount empty or not mounted
+                os.stat(p)
+                return None  # this source exists
+            except FileNotFoundError:
+                continue
+            except OSError:
+                return None
+        return paths[0]
 
     async def _auto_retry_loop():
         from sqlalchemy import text as sql_text
@@ -542,15 +570,32 @@ async def lifespan(app: FastAPI):
             try:
                 async with AsyncSessionLocal() as db:
                     rows = (await db.execute(sql_text(
-                        "SELECT id, media_id, job_type, retry_count, params FROM processing_jobs "
-                        "WHERE status = 'error' AND job_type = ANY(:types) "
-                        "AND retry_count < :max_r "
-                        "AND finished_at < (now() AT TIME ZONE 'utc') - interval '3 minutes' "
-                        "AND created_at > (now() AT TIME ZONE 'utc') - interval '48 hours' "
-                        "ORDER BY finished_at LIMIT 20"
-                    ), {"types": list(_AUTO_RETRY_TYPES), "max_r": _MAX_AUTO_RETRIES})).fetchall()
-                    requeued = 0
-                    for job_id, media_id, job_type, retry_count, params in rows:
+                        "SELECT j.id, j.media_id, j.job_type, j.retry_count, j.params, "
+                        "m.original_path, m.proxy_path FROM processing_jobs j "
+                        "LEFT JOIN media_assets m ON m.id = j.media_id "
+                        "WHERE j.status = 'error' AND j.job_type = ANY(:types) "
+                        "AND j.retry_count < :max_r "
+                        "AND coalesce(j.error_message, '') NOT LIKE :missing "
+                        "AND j.finished_at < (now() AT TIME ZONE 'utc') - interval '3 minutes' "
+                        "AND j.created_at > (now() AT TIME ZONE 'utc') - interval '48 hours' "
+                        "ORDER BY j.finished_at LIMIT 20"
+                    ), {"types": list(_AUTO_RETRY_TYPES), "max_r": _MAX_AUTO_RETRIES,
+                        "missing": _SOURCE_MISSING + "%"})).fetchall()
+                    requeued = skipped = 0
+                    for job_id, media_id, job_type, retry_count, params, original_path, proxy_path in rows:
+                        missing = (await asyncio.to_thread(_missing_source, original_path, proxy_path)
+                                   if media_id else None)
+                        if missing:
+                            # A re-run cannot succeed: fail for good with a clear reason.
+                            # Manual Retry still works once the file is restored.
+                            res = await db.execute(sql_text(
+                                "UPDATE processing_jobs SET error_message = :msg "
+                                "WHERE id = :id AND status = 'error'"
+                            ), {"id": job_id, "msg": _SOURCE_MISSING + missing
+                                + " no longer exists; not retried automatically"})
+                            await db.commit()
+                            skipped += res.rowcount or 0
+                            continue
                         res = await db.execute(sql_text(
                             "UPDATE processing_jobs SET status = 'pending', "
                             "retry_count = retry_count + 1, error_message = NULL, "
@@ -578,6 +623,8 @@ async def lifespan(app: FastAPI):
                             await db.commit()
                     if requeued:
                         print(f"[{_ts()}] Watchdog: auto-retried {requeued} failed job(s)")
+                    if skipped:
+                        print(f"[{_ts()}] Watchdog: {skipped} failed job(s) not retried: source missing")
             except Exception as e:
                 print(f"[{_ts()}] Watchdog error: {e}")
             await asyncio.sleep(180)
