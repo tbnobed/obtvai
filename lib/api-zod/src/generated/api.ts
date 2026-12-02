@@ -2342,7 +2342,8 @@ export const ListIdentifyRunsResponse = zod.object({
 export const StartIdentifyRunBody = zod.object({
   "scope": zod.enum(['assets', 'person', 'library']),
   "media_ids": zod.array(zod.string()).nullish(),
-  "person_id": zod.string().nullish()
+  "person_id": zod.string().nullish(),
+  "second_pass": zod.boolean().optional()
 })
 
 export const StartIdentifyRunResponse = zod.object({
@@ -2412,6 +2413,28 @@ export const ResumeIdentifyRunParams = zod.object({
 })
 
 export const ResumeIdentifyRunResponse = zod.object({
+  "id": zod.string(),
+  "scope_kind": zod.string(),
+  "scope": zod.record(zod.string(), zod.unknown()),
+  "status": zod.string(),
+  "total": zod.int(),
+  "created_by": zod.string().nullish(),
+  "created_at": zod.string(),
+  "paused_at": zod.string().nullish(),
+  "finished_at": zod.string().nullish(),
+  "counts": zod.record(zod.string(), zod.int()),
+  "report": zod.record(zod.string(), zod.unknown()).nullish()
+})
+
+
+/**
+ * @summary Undo an identify-only run (restores the clips it changed)
+ */
+export const UndoIdentifyRunParams = zod.object({
+  "run_id": zod.coerce.string()
+})
+
+export const UndoIdentifyRunResponse = zod.object({
   "id": zod.string(),
   "scope_kind": zod.string(),
   "scope": zod.record(zod.string(), zod.unknown()),

@@ -483,7 +483,8 @@ async def start_identify_run(body: IdentifyRunIn, request: Request, db: AsyncSes
     user = require_admin(request)
     await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('obtv_identify_relink_runs'))"))
     try:
-        run = await ir.create_run(db, body.scope, body.media_ids, body.person_id, pm._actor_name(user))
+        run = await ir.create_run(db, body.scope, body.media_ids, body.person_id, pm._actor_name(user),
+                                  second_pass=body.second_pass)
     except ir.ScopeError as e:
         await db.rollback()
         raise HTTPException(status_code=409 if "not finished" in str(e) else 422, detail=str(e))
@@ -530,6 +531,27 @@ async def pause_identify_run(run_id: str, request: Request, db: AsyncSession = D
 @router.post("/maintenance/identify-runs/{run_id}/resume", response_model=IdentifyRunOut)
 async def resume_identify_run(run_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     return await _pause_resume(run_id, request, db, False)
+
+
+@router.post("/maintenance/identify-runs/{run_id}/undo", response_model=IdentifyRunOut)
+async def undo_identify_run(run_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """Restore the clips this run changed, asset by asset. Clips changed since
+    the run are left as they are and listed; a Person N the second pass
+    created is deleted only if nobody touched it."""
+    user = require_admin(request)
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('obtv_identify_relink_runs'))"))
+    run = await db.get(IdentifyRelinkRun, run_id, with_for_update=True)
+    if not run:
+        raise HTTPException(status_code=404, detail="Run not found")
+    try:
+        await ir.start_undo(db, run)
+    except ir.ScopeError as e:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail=str(e))
+    pm._audit(db, user, f"/people/maintenance/identify-runs/{run_id}/undo",
+              {"action": "identify-only run undo started", "run_id": run_id})
+    await db.commit()
+    return await _run_out(db, run, False)
 
 
 @router.get("/maintenance/reanalyze-preview", response_model=ReanalyzePreviewOut)

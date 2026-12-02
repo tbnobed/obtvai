@@ -47,3 +47,44 @@ def test_link_to_confirmed_face_blocked():
     assert plan["conflicts"][0]["face_cluster_id"] == "C3"
     assert "a4" not in plan["deletes"]
     assert all(u["id"] != "a2" for u in plan["updates"])
+
+
+# ── undo ────────────────────────────────────────────────────────────────────
+from tasks.speaker_links import plan_undo  # noqa: E402
+
+
+def _clip(pid, spk=None, cid=None, off=False):
+    return {"person_id": pid, "speaker_label": spk, "face_cluster_id": cid, "off_camera": off}
+
+
+def test_undo_restores_unchanged_and_leaves_hand_edits():
+    changes = [
+        {"id": "u1", "kind": "update", "appearance_id": "a1", "before": _clip("P1", "S1", "C1"),
+         "after": _clip("P1", "S1", "C2")},
+        {"id": "u2", "kind": "update", "appearance_id": "a2", "before": _clip("P2", "S2", "C3"),
+         "after": _clip("P2", "S2", None, True)},
+        {"id": "d1", "kind": "delete", "appearance_id": "a3", "before": _clip("P3", None, "C4")},
+    ]
+    current = {"a1": _clip("P1", "S1", "C2"), "a2": _clip("P2", "S2", "C9")}  # a2 edited by hand
+    out = plan_undo(changes, current, {"P3"})
+    assert out["restores"] == [("a1", _clip("P1", "S1", "C1"))]
+    assert out["reinserts"] == [("a3", _clip("P3", None, "C4"))]
+    assert out["results"]["u2"]["status"] == "skipped"
+
+
+def test_undo_skips_folded_row_when_person_gone_or_face_taken():
+    changes = [{"id": "d1", "kind": "delete", "appearance_id": "a3", "before": _clip("P3", None, "C4")}]
+    assert plan_undo(changes, {}, set())["results"]["d1"]["status"] == "skipped"
+    taken = {"a9": _clip("P5", None, "C4")}
+    assert plan_undo(changes, taken, {"P3"})["results"]["d1"]["status"] == "skipped"
+
+
+def test_undo_removes_unchanged_inserts_only():
+    changes = [
+        {"id": "i1", "kind": "insert", "appearance_id": "n1", "after": _clip("PN", "S5", "C7")},
+        {"id": "i2", "kind": "insert", "appearance_id": "n2", "after": _clip("PN", None, "C8")},
+    ]
+    current = {"n1": _clip("PN", "S5", "C7"), "n2": _clip("PX", None, "C8")}  # n2 reassigned since
+    out = plan_undo(changes, current, set())
+    assert out["deletes"] == ["n1"]
+    assert out["results"]["i2"]["status"] == "skipped"

@@ -3560,12 +3560,23 @@ router.post("/people/review/same-person", (req, res) => {
 // ── identify-only runs (mock: the "worker" finishes one asset per poll) ──
 const identifyRuns: any[] = [];
 const identifyRunOut = (r: any, withReport: boolean) => {
-  const counts = { pending: 0, queued: 0, done: 0, skipped: 0, error: 0 } as Record<string, number>;
+  const counts = { pending: 0, queued: 0, done: 0, skipped: 0, error: 0, undo_pending: 0, undo_queued: 0, undone: 0, undo_error: 0 } as Record<string, number>;
   for (const it of r.items) counts[it.status]++;
   const { items, ...rest } = r;
   return { ...rest, counts, report: withReport ? r.report : null };
 };
 const advanceIdentifyRun = (r: any) => {
+  if (r.status === "undoing") {
+    const next = [...r.items].reverse().find((x: any) => x.status === "undo_pending");
+    if (next) next.status = "undone";
+    if (!r.items.some((x: any) => x.status === "undo_pending")) {
+      r.status = "undone"; r.finished_at = new Date().toISOString();
+      r.report.undo = { restored: 2, removed: r.report.second_pass_enabled ? 1 : 0, pending: 0, skipped_truncated: 0,
+        skipped: [{ media_id: r.items[0].media_id, title: r.report.changed_assets[0]?.title, person_id: people[1]?.id, person_name: people[1]?.display_name, kind: "update", reason: "changed since the run" }],
+        people_deleted: r.report.second_pass_enabled ? [{ id: "gone", display_name: "Person 9001" }] : [], people_kept: [] };
+    }
+    return;
+  }
   if (r.status !== "running") return;
   const next = r.items.find((x: any) => x.status === "pending");
   if (next) next.status = r.items.indexOf(next) % 3 === 2 ? "skipped" : "done";
@@ -3575,8 +3586,8 @@ router.get("/people/maintenance/identify-runs", (_req, res) => {
   res.json({ items: identifyRuns.map((r) => identifyRunOut(r, false)) });
 });
 router.post("/people/maintenance/identify-runs", (req, res) => {
-  const { scope, media_ids, person_id } = req.body ?? {};
-  if (identifyRuns.some((r) => r.status === "running" || r.status === "paused")) {
+  const { scope, media_ids, person_id, second_pass } = req.body ?? {};
+  if (identifyRuns.some((r) => r.status === "running" || r.status === "paused" || r.status === "undoing")) {
     res.status(409).json({ detail: "Another identify-only run is not finished. Resume it or wait for it to complete." }); return;
   }
   let ids: string[] = []; let scopeInfo: any = {};
@@ -3589,10 +3600,12 @@ router.post("/people/maintenance/identify-runs", (req, res) => {
   else { res.status(422).json({ detail: "Scope must be assets, person or library" }); return; }
   if (!ids.length) { res.status(422).json({ detail: "List at least one asset ID" }); return; }
   const r = {
-    id: `relink-${identifyRuns.length + 1}`, scope_kind: scope, scope: scopeInfo, status: "running", total: ids.length,
+    id: `relink-${identifyRuns.length + 1}`, scope_kind: scope, scope: { ...scopeInfo, second_pass: !!second_pass }, status: "running", total: ids.length,
     created_by: "admin", created_at: new Date().toISOString(), paused_at: null, finished_at: null,
     items: ids.map((m) => ({ media_id: m, status: "pending" })),
     report: {
+      second_pass_enabled: !!second_pass, undo: null,
+      second_pass_totals: { attached_voices: second_pass ? 1 : 0, attached_faces: 0, new_people: second_pass ? 1 : 0, voice_disagreed: 0, skipped: 0 },
       totals: { changed_assets: 1, changed_rows: 2, linked: 1, made_off_camera: 1, detached_faces: 1, folded_face_rows: 0,
                 kept_confirmed: 0, conflicts: 0, speakers_without_person: 0, ambiguous_speakers: 0 },
       skipped: { "no lip-sync result for this asset yet": 1 },
@@ -3601,7 +3614,9 @@ router.post("/people/maintenance/identify-runs", (req, res) => {
         linked: [{ speaker_label: "SPEAKER_01", person_id: people[0]?.id, person_name: people[0]?.display_name, face_cluster_id: "c1" }],
         made_off_camera: [{ speaker_label: "SPEAKER_00", person_id: people[1]?.id, person_name: people[1]?.display_name }],
         detached_faces: [{ speaker_label: "SPEAKER_00", person_id: people[1]?.id, person_name: people[1]?.display_name, face_cluster_id: "c2" }],
-        folded_face_rows: [], conflicts: [], kept_confirmed: [] }],
+        folded_face_rows: [], conflicts: [], kept_confirmed: [],
+        second_pass: second_pass ? { attached_voices: [{ speaker_label: "SPEAKER_02", person_id: people[2]?.id, person_name: people[2]?.display_name, how: "face print 0.71" }],
+          attached_faces: [], new_people: [{ person_id: "gone", person_name: "Person 9001", face_cluster_id: "c2" }], voice_disagreed: [], skipped: [] } : null }],
       changed_assets_truncated: 0, errors: [],
     },
   };
@@ -3617,6 +3632,12 @@ router.get("/people/maintenance/identify-runs/:runId", (req, res) => {
 router.post("/people/maintenance/identify-runs/:runId/:action", (req, res) => {
   const r = identifyRuns.find((x) => x.id === req.params.runId);
   if (!r) { res.status(404).json({ detail: "Run not found" }); return; }
+  if (req.params.action === "undo") {
+    if (r.status !== "completed" && r.status !== "paused") { res.status(409).json({ detail: `Only a completed or paused run can be undone (this one is ${r.status})` }); return; }
+    for (const it of r.items) if (it.status === "done") it.status = "undo_pending";
+    r.status = "undoing"; r.finished_at = null; r.paused_at = null;
+    res.json(identifyRunOut(r, false)); return;
+  }
   const pause = req.params.action === "pause";
   if (!pause && req.params.action !== "resume") { res.status(404).json({ detail: "Unknown action" }); return; }
   if (r.status !== (pause ? "running" : "paused")) { res.status(409).json({ detail: `Run is ${r.status}` }); return; }

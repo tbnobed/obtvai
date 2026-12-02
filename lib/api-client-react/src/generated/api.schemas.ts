@@ -1760,6 +1760,7 @@ export interface IdentifyRunRequest {
   media_ids?: string[] | null;
   /** @nullable */
   person_id?: string | null;
+  second_pass?: boolean;
 }
 
 export type IdentifyRunScope = { [key: string]: unknown };

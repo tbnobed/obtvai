@@ -915,6 +915,7 @@ class IdentifyRunIn(BaseModel):
     scope: str  # assets | person | library
     media_ids: Optional[List[str]] = None
     person_id: Optional[str] = None
+    second_pass: bool = False  # identify leftovers (detached faces, lip-synced voices with no person)
 
 
 class IdentifyRunOut(BaseModel):

@@ -7434,6 +7434,78 @@ export const useResumeIdentifyRun = <TError = ErrorType<unknown>,
       return useMutation(getResumeIdentifyRunMutationOptions(options), queryClient);
     }
 
+export const getUndoIdentifyRunUrl = (runId: string,) => {
+
+
+
+
+  return `/api/people/maintenance/identify-runs/${runId}/undo`
+}
+
+/**
+ * @summary Undo an identify-only run (restores the clips it changed)
+ */
+export const undoIdentifyRun = async (runId: string, options?: Parameters<typeof customFetch>[1]): Promise<IdentifyRun> => {
+
+  return customFetch<IdentifyRun>(getUndoIdentifyRunUrl(runId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getUndoIdentifyRunMutationKey = () => ['undoIdentifyRun'] as const;
+
+export const getUndoIdentifyRunMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof undoIdentifyRun>>, TError,UndoIdentifyRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof undoIdentifyRun>>, TError,UndoIdentifyRunMutationVariables, TContext> => {
+
+const mutationKey = getUndoIdentifyRunMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof undoIdentifyRun>>, UndoIdentifyRunMutationVariables> = (props) => {
+          const {runId} = props ?? {};
+
+          return  undoIdentifyRun(runId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UndoIdentifyRunMutationResult = NonNullable<Awaited<ReturnType<typeof undoIdentifyRun>>>
+
+    export type UndoIdentifyRunMutationError = ErrorType<unknown>
+    export type UndoIdentifyRunMutationVariables = {runId: string}
+
+    /** @summary Undo an identify-only run (restores the clips it changed) */
+export const useUndoIdentifyRun = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof undoIdentifyRun>>, TError,UndoIdentifyRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof undoIdentifyRun>>,
+        TError,
+        UndoIdentifyRunMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUndoIdentifyRunMutationOptions(options), queryClient);
+    }
+
 export const getGetReanalyzePreviewUrl = () => {
 
 

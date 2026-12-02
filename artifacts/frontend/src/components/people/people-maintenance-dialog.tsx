@@ -224,7 +224,7 @@ export default function PeopleMaintenanceDialog() {
               ))}
               <div className="rounded-xl border border-border/50 p-3 flex flex-col gap-2">
                 <span className="text-sm font-semibold">Identify-only run</span>
-                <span className="text-xs text-muted-foreground flex-1">Re-links voices and faces from lip-sync results on the people already in each asset. Pick asset IDs, a person's assets or the whole library. Nobody is created or deleted.</span>
+                <span className="text-xs text-muted-foreground flex-1">Re-links voices and faces from lip-sync results on the people already in each asset. Pick asset IDs, a person's assets or the whole library. Optional second pass for leftovers; every run can be undone.</span>
                 <Button size="sm" variant="outline" onClick={() => setPanel("identify")}>Open</Button>
               </div>
               <div className="rounded-xl border border-destructive/40 p-3 flex flex-col gap-2">

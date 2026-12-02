@@ -1251,14 +1251,282 @@ def regenerate_profile(person_id: str, job_id: str = "", use_web: bool = False):
         db.close()
 
 
+# ── identify-only runs (People → Maintenance) ───────────────────────────────
+
+_CLIP_COLS = ("person_id", "speaker_label", "face_cluster_id", "off_camera", "speaking_seconds",
+              "segment_count", "first_spoken_at", "merged_from", "created_at")
+
+
+def _clip_json(row) -> dict:
+    out = {}
+    for k in _CLIP_COLS:
+        v = row.get(k)
+        out[k] = v.isoformat() if isinstance(v, datetime) else v
+    return out
+
+
+def _record_change(db, run_id, item_id, media_id, seq, kind, appearance_id=None, person_id=None,
+                   before=None, after=None):
+    from sqlalchemy import text
+    db.execute(text("""
+        INSERT INTO identify_relink_changes (id, run_id, item_id, media_id, seq, kind, appearance_id,
+                                             person_id, before, after, created_at)
+        VALUES (:id, :run, :item, :mid, :seq, :kind, :aid, :pid, CAST(:before AS jsonb),
+                CAST(:after AS jsonb), :now)
+    """), {"id": str(uuid.uuid4()), "run": run_id, "item": item_id, "mid": media_id, "seq": seq,
+           "kind": kind, "aid": appearance_id, "pid": person_id,
+           "before": json.dumps(before) if before is not None else None,
+           "after": json.dumps(after) if after is not None else None, "now": datetime.utcnow()})
+
+
+def _person_snapshot(db, pid) -> dict | None:
+    """Fields an editor can change; undo deletes a created Person N only when
+    none of them changed since the run."""
+    from sqlalchemy import text
+    row = db.execute(text("""
+        SELECT display_name, name_source, name_hint, status, anchor, review_required, summary, updated_at
+        FROM people WHERE id = :pid
+    """), {"pid": pid}).fetchone()
+    if row is None:
+        return None
+    keys = ("display_name", "name_source", "name_hint", "status", "anchor", "review_required", "summary", "updated_at")
+    return {k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in zip(keys, row)}
+
+
+def _second_pass(db, media_id, links, run_id, item_id, seq, log):
+    """Identify leftovers after the re-link, under the current matching rules,
+    without touching anything else on the asset.
+
+    Leftovers: faces an identify-only run detached from a voice that no clip
+    holds now, and lip-synced voices with no clip. The synced face's print
+    decides; a voice alone never attaches; a face match whose voice print
+    clearly disagrees (VOICE_VETO_THRESHOLD) becomes a new Person N. Faces
+    held for review are not attached; too-brief faces are skipped. Nobody's
+    print is blended; a new Person N gets its print from its own clips. No
+    names from transcripts. Returns (seq, affected people, report).
+    """
+    from sqlalchemy import text
+    import numpy as np
+
+    rep = {"attached_voices": [], "new_people": [], "voice_disagreed": [], "attached_faces": [],
+           "skipped": []}
+    rows = [dict(r._mapping) for r in db.execute(text("""
+        SELECT id, person_id, speaker_label, face_cluster_id, off_camera FROM person_appearances
+        WHERE media_id = :mid"""), {"mid": media_id}).fetchall()]
+    held_clusters = {r["face_cluster_id"] for r in rows if r["face_cluster_id"]}
+    speaking_labels = {r["speaker_label"] for r in rows if r["speaker_label"]}
+
+    detached = set()
+    for (faces,) in db.execute(text("""
+        SELECT i.result->'detached_faces' FROM identify_relink_items i
+        JOIN identify_relink_runs r ON r.id = i.run_id
+        WHERE i.media_id = :mid AND i.status = 'done' AND r.status NOT IN ('undoing', 'undone')
+    """), {"mid": media_id}).fetchall():
+        for f in faces or []:
+            if isinstance(f, dict) and f.get("face_cluster_id"):
+                detached.add(f["face_cluster_id"])
+
+    clusters = {r[0]: r for r in db.execute(text("""
+        SELECT cluster_id, embedding, thumbnail_url, appearances FROM face_clusters
+        WHERE media_id = :mid AND embedding IS NOT NULL"""), {"mid": media_id}).fetchall()}
+    stats = {r[0]: r for r in db.execute(text("""
+        SELECT speaker, COUNT(*), SUM(end_time - start_time), MIN(start_time) FROM transcript_segments
+        WHERE media_id = :mid AND speaker IS NOT NULL GROUP BY speaker"""), {"mid": media_id}).fetchall()}
+    lost_voices = sorted(s for s in links if s not in speaking_labels and s in stats)
+    lost_faces = sorted(c for c in detached if c in clusters and c not in held_clusters)
+    if not lost_voices and not lost_faces:
+        return seq, [], rep
+
+    emb_row = db.execute(text("SELECT speaker_embeddings FROM media_assets WHERE id = :mid"),
+                         {"mid": media_id}).fetchone()
+    voice_map = (emb_row[0] or {}) if emb_row else {}
+    people_rows = db.execute(text("""
+        SELECT id, display_name, name_source, voice_embedding, face_embedding, thumbnail_url, status,
+               anchor, anchor_samples FROM people""")).fetchall()
+    people = [list(p[:8]) for p in people_rows]
+    index_of = {p[0]: i for i, p in enumerate(people)}
+    voice_index = _SimIndex([p[3] for p in people])
+    face_index = _SimIndex([p[4] for p in people])
+    preferred = [_preferred(p) for p in people]
+    pinned_speaker, pinned_cluster = {}, {}
+    for p in people_rows:
+        if not p[7] or not p[8]:
+            continue
+        for smp in p[8]:
+            if isinstance(smp, dict) and smp.get("media_id") == media_id:
+                if smp.get("speaker_label"):
+                    pinned_speaker[smp["speaker_label"]] = index_of[p[0]]
+                if smp.get("face_cluster_id"):
+                    pinned_cluster[smp["face_cluster_id"]] = index_of[p[0]]
+    del people_rows
+    speakers_on_asset = {r["person_id"] for r in rows if r["speaker_label"]}
+    affected: list[str] = []
+
+    def name(idx):
+        return people[idx][1]
+
+    def best_face(emb, exclude: set):
+        fs = face_index.sims(emb)
+        with np.errstate(invalid="ignore"):
+            ok = fs >= FACE_SIM_THRESHOLD
+        for pid in exclude:
+            if pid in index_of and index_of[pid] < len(ok):
+                ok[index_of[pid]] = False
+        if not ok.any():
+            return None, 0.0
+        pref = np.zeros(len(fs), dtype=bool)
+        pref[: min(len(preferred), len(fs))] = preferred[: len(fs)]
+        scored = np.where(ok, fs, -np.inf) + np.where(pref & ok, ANCHOR_PREFERENCE_MARGIN, 0.0)
+        idx = int(np.argmax(scored))
+        return idx, float(fs[idx])
+
+    def new_person(voice, face, thumb):
+        nonlocal seq
+        pid = str(uuid.uuid4())
+        count = db.execute(text("SELECT COUNT(*) FROM people")).fetchone()[0]
+        pname = f"Person {count + 1}"
+        db.execute(text("""
+            INSERT INTO people (id, display_name, name_source, status, anchor, thumbnail_url,
+                                voice_embedding, face_embedding, created_at)
+            VALUES (:id, :name, NULL, 'active', FALSE, :thumb, CAST(:voice AS jsonb), CAST(:face AS jsonb), :now)
+        """), {"id": pid, "name": pname, "thumb": thumb,
+               "voice": json.dumps([float(x) for x in voice]) if voice else None,
+               "face": json.dumps([float(x) for x in face]) if face else None, "now": datetime.utcnow()})
+        people.append([pid, pname, None, voice, face, thumb, STATUS_ACTIVE, False])
+        index_of[pid] = len(people) - 1
+        voice_index.set(len(people) - 1, voice)
+        face_index.set(len(people) - 1, face)
+        preferred.append(False)
+        seq += 1
+        _record_change(db, run_id, item_id, media_id, seq, "person", person_id=pid, after={"display_name": pname})
+        log(f"Second pass: new {pname}")
+        return pid, pname
+
+    def insert_clip(clip):
+        nonlocal seq
+        aid = str(uuid.uuid4())
+        clip = {"merged_from": None, "speaking_seconds": None, "segment_count": None, "first_spoken_at": None,
+                "speaker_label": None, "off_camera": False, **clip, "created_at": datetime.utcnow()}
+        db.execute(text("""
+            INSERT INTO person_appearances (id, person_id, media_id, speaker_label, face_cluster_id,
+                speaking_seconds, segment_count, first_spoken_at, off_camera, created_at)
+            VALUES (:id, :pid, :mid, :spk, :cid, :secs, :segs, :first, :off, :now)
+        """), {"id": aid, "pid": clip["person_id"], "mid": media_id, "spk": clip["speaker_label"],
+               "cid": clip["face_cluster_id"], "secs": clip["speaking_seconds"], "segs": clip["segment_count"],
+               "first": clip["first_spoken_at"], "off": clip["off_camera"], "now": clip["created_at"]})
+        seq += 1
+        _record_change(db, run_id, item_id, media_id, seq, "insert", appearance_id=aid,
+                       person_id=clip["person_id"], after=_clip_json(clip))
+        affected.append(clip["person_id"])
+        held_clusters.add(clip["face_cluster_id"])
+
+    # Lip-synced voices with no person.
+    for spk in lost_voices:
+        cid = links[spk]
+        _s, segs, secs, first = stats[spk]
+        voice = voice_map.get(spk)
+        cluster = clusters[cid]
+        speech = {"speaker_label": spk, "speaking_seconds": float(secs) if secs is not None else None,
+                  "segment_count": int(segs), "first_spoken_at": float(first) if first is not None else None}
+        holder = next((r for r in rows if r["face_cluster_id"] == cid), None)
+        if holder is not None and holder["speaker_label"]:
+            rep["skipped"].append({"speaker_label": spk, "face_cluster_id": cid,
+                                   "reason": "synced face is on another voice's clip (confirmed or ambiguous)"})
+            continue
+        if spk in pinned_speaker:
+            idx, how = pinned_speaker[spk], "confirmed sample"
+        elif holder is not None:
+            idx, how = index_of.get(holder["person_id"]), "face already on this person"
+        else:
+            idx, sim = best_face(cluster[1], speakers_on_asset)
+            how = f"face print {sim:.2f}"
+        if idx is not None and people[idx][0] in speakers_on_asset:
+            rep["skipped"].append({"speaker_label": spk, "person_id": people[idx][0],
+                                   "reason": "matched person already speaks as another voice on this asset"})
+            continue
+        if idx is not None and how != "confirmed sample" and voice and people[idx][3]:
+            vsim = _cosine(voice, people[idx][3])
+            if vsim < VOICE_VETO_THRESHOLD:
+                pid, pname = new_person(voice, None if holder is not None else cluster[1],
+                                        None if holder is not None else cluster[2])
+                insert_clip({"person_id": pid, **speech,
+                             "face_cluster_id": None if holder is not None else cid})
+                rep["voice_disagreed"].append({"speaker_label": spk, "face_person_id": people[idx][0],
+                                               "voice_similarity": round(vsim, 2), "person_id": pid})
+                rep["new_people"].append({"person_id": pid, "speaker_label": spk, "face_cluster_id": cid})
+                speakers_on_asset.add(pid)
+                continue
+        if idx is None:
+            pid, pname = new_person(voice, cluster[1], cluster[2])
+            insert_clip({"person_id": pid, **speech, "face_cluster_id": cid})
+            rep["new_people"].append({"person_id": pid, "speaker_label": spk, "face_cluster_id": cid})
+            speakers_on_asset.add(pid)
+            continue
+        pid = people[idx][0]
+        if holder is not None:
+            # The synced face's clip already belongs to this person: it now
+            # also carries the voice.
+            full = dict(db.execute(text("SELECT * FROM person_appearances WHERE id = :id"),
+                                   {"id": holder["id"]}).fetchone()._mapping)
+            db.execute(text("""
+                UPDATE person_appearances SET speaker_label = :spk, speaking_seconds = :secs,
+                       segment_count = :segs, first_spoken_at = :first, off_camera = FALSE WHERE id = :id
+            """), {"spk": spk, "secs": speech["speaking_seconds"], "segs": speech["segment_count"],
+                   "first": speech["first_spoken_at"], "id": holder["id"]})
+            seq += 1
+            after = {**_clip_json(full), **speech, "off_camera": False}
+            _record_change(db, run_id, item_id, media_id, seq, "update", appearance_id=holder["id"],
+                           person_id=pid, before=_clip_json(full), after=after)
+            holder["speaker_label"] = spk
+            affected.append(pid)
+        else:
+            insert_clip({"person_id": pid, **speech, "face_cluster_id": cid})
+        speakers_on_asset.add(pid)
+        rep["attached_voices"].append({"speaker_label": spk, "person_id": pid, "face_cluster_id": cid, "how": how})
+        log(f"Second pass: voice {spk} attached to {name(idx)} ({how})")
+
+    # Faces detached from a voice that nobody holds now.
+    for cid in lost_faces:
+        if cid in held_clusters:
+            continue
+        row = clusters[cid]
+        secs = sum(max(0.0, float(a["end_time"]) - float(a["start_time"])) for a in (row[3] or []))
+        n_app = len(row[3] or [])
+        if secs < FACE_ONLY_MIN_SECONDS or n_app < FACE_ONLY_MIN_APPEARANCES:
+            rep["skipped"].append({"face_cluster_id": cid, "reason": f"too brief ({secs:.0f}s, {n_app} scenes)"})
+            continue
+        if cid in pinned_cluster:
+            idx, how = pinned_cluster[cid], "confirmed sample"
+        else:
+            idx, sim = best_face(row[1], set())
+            how = f"face print {sim:.2f}"
+        if idx is not None and _status(people[idx]) == STATUS_HELD:
+            rep["skipped"].append({"face_cluster_id": cid, "person_id": people[idx][0],
+                                   "reason": "matches a person held for review"})
+            continue
+        if idx is None:
+            pid, _n = new_person(None, row[1], row[2])
+            insert_clip({"person_id": pid, "face_cluster_id": cid})
+            rep["new_people"].append({"person_id": pid, "face_cluster_id": cid})
+            continue
+        insert_clip({"person_id": people[idx][0], "face_cluster_id": cid})
+        rep["attached_faces"].append({"face_cluster_id": cid, "person_id": people[idx][0], "how": how})
+        log(f"Second pass: face {cid} attached to {name(idx)} ({how})")
+
+    return seq, list(dict.fromkeys(affected)), rep
+
+
 @celery_app.task(name="tasks.identify.relink_people", queue="llm")
-def relink_people(run_id: str, item_id: str, media_id: str):
+def relink_people(run_id: str, item_id: str, media_id: str, second_pass: bool = False):
     """Identify-only re-link of one asset (People → Maintenance run).
 
     Replaces voice-to-face links with the lip-sync result on the people
     already attached to the asset. Never creates, deletes, renames, unnames,
-    merges or re-blends anyone, and running it again changes nothing.
-    Published at low priority by the API run loop; writes its own item row.
+    merges or re-blends anyone, and running it again changes nothing. Every
+    change is saved (identify_relink_changes) so the run can be undone. With
+    second_pass, leftovers go through matching (see _second_pass).
+    Published at low priority by the API run loop; writes its own item row in
+    the same transaction as the changes.
     """
     from sqlalchemy import text
     from tasks.speaker_links import links_from_sync, plan_relink
@@ -1278,12 +1546,17 @@ def relink_people(run_id: str, item_id: str, media_id: str):
     try:
         db.execute(text("SELECT pg_advisory_lock(hashtext('obtv_identify'))"))
         locked = True
+        state = db.execute(text("SELECT status FROM identify_relink_items WHERE id = :id AND run_id = :run"),
+                           {"id": item_id, "run": run_id}).scalar()
+        if state != "queued":
+            db.commit()
+            return  # already finished (duplicate delivery) or no longer part of a run
         asd_ran = db.execute(text("SELECT 1 FROM active_speaker_runs WHERE media_id = :mid"),
                              {"mid": media_id}).fetchone() is not None
-        apps = [dict(r._mapping) for r in db.execute(text("""
-            SELECT id, person_id, speaker_label, face_cluster_id, off_camera
-            FROM person_appearances WHERE media_id = :mid
-        """), {"mid": media_id}).fetchall()]
+        full = {r.id: dict(r._mapping) for r in db.execute(text(
+            "SELECT * FROM person_appearances WHERE media_id = :mid"), {"mid": media_id}).fetchall()}
+        apps = [{k: a[k] for k in ("id", "person_id", "speaker_label", "face_cluster_id", "off_camera")}
+                for a in full.values()]
         if not asd_ran:
             finish("skipped", {"reason": "no lip-sync result for this asset yet"})
             return
@@ -1314,29 +1587,149 @@ def relink_people(run_id: str, item_id: str, media_id: str):
                         confirmed_clusters.add(s["face_cluster_id"])
 
         plan = plan_relink(apps, links, confirmed_speakers, confirmed_clusters)
+        seq = 0
         for u in plan["updates"]:
+            before = full[u["id"]]
             db.execute(text("""
                 UPDATE person_appearances SET face_cluster_id = :cid, off_camera = :off WHERE id = :id
             """), {"cid": u["face_cluster_id"], "off": u["off_camera"], "id": u["id"]})
+            seq += 1
+            _record_change(db, run_id, item_id, media_id, seq, "update", appearance_id=u["id"],
+                           person_id=before["person_id"], before=_clip_json(before),
+                           after={**_clip_json(before), "face_cluster_id": u["face_cluster_id"],
+                                  "off_camera": u["off_camera"]})
+        for aid in plan["deletes"]:
+            seq += 1
+            _record_change(db, run_id, item_id, media_id, seq, "delete", appearance_id=aid,
+                           person_id=full[aid]["person_id"], before=_clip_json(full[aid]))
         if plan["deletes"]:
             db.execute(text("DELETE FROM person_appearances WHERE id = ANY(:ids)"), {"ids": plan["deletes"]})
-        if plan["affected_people"]:
+
+        affected = list(plan["affected_people"])
+        second = None
+        if second_pass:
+            # The detached faces of THIS item count too: write the plan's
+            # result first so _second_pass sees them.
+            db.execute(text("""UPDATE identify_relink_items SET status = 'done', result = CAST(:res AS jsonb)
+                               WHERE id = :id"""),
+                       {"res": json.dumps({"detached_faces": plan["detached_faces"]}), "id": item_id})
+            seq, more, second = _second_pass(db, media_id, links, run_id, item_id, seq, lambda _m: None)
+            affected += more
+        affected = list(dict.fromkeys(affected))
+        if affected:
             # Speaking / on-screen seconds and quality score only — no names,
             # statuses, holds or prints change.
-            _refresh_person_stats(db, plan["affected_people"])
-        db.commit()
-        db.execute(text("SELECT pg_advisory_unlock(hashtext('obtv_identify'))"))
-        db.commit()
-        locked = False
+            _refresh_person_stats(db, affected)
+        if second:
+            for np_ in second["new_people"]:
+                snap = _person_snapshot(db, np_["person_id"])
+                db.execute(text("""UPDATE identify_relink_changes SET after = CAST(:a AS jsonb)
+                                   WHERE item_id = :item AND kind = 'person' AND person_id = :pid"""),
+                           {"a": json.dumps(snap), "item": item_id, "pid": np_["person_id"]})
 
         result = {k: v for k, v in plan.items() if k not in ("updates", "deletes")}
-        result["changed_rows"] = len(plan["updates"]) + len(plan["deletes"])
+        result["affected_people"] = affected
+        result["changed_rows"] = seq
         result["lip_sync_links"] = len(links)
-        finish("done", result)
+        if second is not None:
+            result["second_pass"] = second
+        db.execute(text("""
+            UPDATE identify_relink_items SET status = 'done', result = CAST(:res AS jsonb), error = NULL,
+                   finished_at = :now WHERE id = :id AND run_id = :run
+        """), {"res": json.dumps(result), "now": datetime.utcnow(), "id": item_id, "run": run_id})
+        db.commit()
     except Exception as e:  # noqa: BLE001 — recorded on the item; the run continues
         db.rollback()
         try:
             finish("error", error=f"{type(e).__name__}: {e}"[:2000])
+        except Exception:
+            db.rollback()
+    finally:
+        if locked:
+            try:
+                db.execute(text("SELECT pg_advisory_unlock(hashtext('obtv_identify'))"))
+                db.commit()
+            except Exception:
+                pass
+        db.close()
+
+
+@celery_app.task(name="tasks.identify.undo_relink", queue="llm")
+def undo_relink(run_id: str, item_id: str, media_id: str):
+    """Undo one asset of an identify-only run: restore the saved clips.
+
+    Clips changed since the run (by hand or by any other job) are left as
+    they are and reported. Never touches people; the API deletes untouched
+    Person N created by the second pass after every asset is undone.
+    """
+    from sqlalchemy import text
+    from tasks.speaker_links import plan_undo
+
+    db = get_session()
+    locked = False
+    try:
+        db.execute(text("SELECT pg_advisory_lock(hashtext('obtv_identify'))"))
+        locked = True
+        state = db.execute(text("SELECT status FROM identify_relink_items WHERE id = :id AND run_id = :run"),
+                           {"id": item_id, "run": run_id}).scalar()
+        if state != "undo_queued":
+            db.commit()
+            return
+        changes = [dict(r._mapping) for r in db.execute(text("""
+            SELECT id, kind, appearance_id, before, after FROM identify_relink_changes
+            WHERE item_id = :item AND kind IN ('update', 'delete', 'insert') ORDER BY seq
+        """), {"item": item_id}).fetchall()]
+        current = {r.id: dict(r._mapping) for r in db.execute(text("""
+            SELECT id, person_id, speaker_label, face_cluster_id, off_camera FROM person_appearances
+            WHERE media_id = :mid"""), {"mid": media_id}).fetchall()}
+        wanted = {(c["before"] or {}).get("person_id") for c in changes if c["kind"] == "delete"}
+        exist = set(db.execute(text("SELECT id FROM people WHERE id = ANY(:ids)"),
+                               {"ids": [p for p in wanted if p]}).scalars().all()) if wanted else set()
+        plan = plan_undo(changes, current, exist)
+
+        affected = set()
+        if plan["deletes"]:
+            affected.update(current[a]["person_id"] for a in plan["deletes"])
+            db.execute(text("DELETE FROM person_appearances WHERE id = ANY(:ids)"), {"ids": plan["deletes"]})
+        for aid, before in plan["restores"]:
+            db.execute(text("""
+                UPDATE person_appearances SET speaker_label = :spk, face_cluster_id = :cid, off_camera = :off,
+                       speaking_seconds = :secs, segment_count = :segs, first_spoken_at = :first
+                WHERE id = :id
+            """), {"spk": before.get("speaker_label"), "cid": before.get("face_cluster_id"),
+                   "off": bool(before.get("off_camera")), "secs": before.get("speaking_seconds"),
+                   "segs": before.get("segment_count"), "first": before.get("first_spoken_at"), "id": aid})
+            affected.add(before.get("person_id"))
+        for aid, b in plan["reinserts"]:
+            db.execute(text("""
+                INSERT INTO person_appearances (id, person_id, media_id, speaker_label, face_cluster_id,
+                    speaking_seconds, segment_count, first_spoken_at, merged_from, off_camera, created_at)
+                VALUES (:id, :pid, :mid, :spk, :cid, :secs, :segs, :first, CAST(:merged AS jsonb), :off, :created)
+            """), {"id": aid, "pid": b["person_id"], "mid": media_id, "spk": b.get("speaker_label"),
+                   "cid": b.get("face_cluster_id"), "secs": b.get("speaking_seconds"),
+                   "segs": b.get("segment_count"), "first": b.get("first_spoken_at"),
+                   "merged": json.dumps(b["merged_from"]) if b.get("merged_from") is not None else None,
+                   "off": bool(b.get("off_camera")),
+                   "created": datetime.fromisoformat(b["created_at"]) if b.get("created_at") else datetime.utcnow()})
+            affected.add(b["person_id"])
+        for cid, res in plan["results"].items():
+            db.execute(text("UPDATE identify_relink_changes SET undo = CAST(:u AS jsonb) WHERE id = :id"),
+                       {"u": json.dumps(res), "id": cid})
+        affected.discard(None)
+        if affected:
+            _refresh_person_stats(db, sorted(affected))
+        db.execute(text("""UPDATE identify_relink_items SET status = 'undone', finished_at = :now
+                           WHERE id = :id AND run_id = :run"""),
+                   {"now": datetime.utcnow(), "id": item_id, "run": run_id})
+        db.commit()
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        try:
+            db.execute(text("""UPDATE identify_relink_items SET status = 'undo_error', error = :err,
+                               finished_at = :now WHERE id = :id AND run_id = :run"""),
+                       {"err": f"Undo: {type(e).__name__}: {e}"[:2000], "now": datetime.utcnow(),
+                        "id": item_id, "run": run_id})
+            db.commit()
         except Exception:
             db.rollback()
     finally:

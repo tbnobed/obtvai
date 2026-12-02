@@ -169,3 +169,66 @@ def plan_relink(appearances, links, confirmed_speakers=(), confirmed_clusters=()
     out["speakers_without_person"] = sorted(set(links) - set(rows_by_label))
     out["affected_people"] = sorted(out["affected_people"])
     return out
+
+
+# ── undo of an identify-only run ────────────────────────────────────────────
+# A clip is "as the run left it" when these fields still match what the run
+# wrote. Anything else means someone changed it since, and undo leaves it.
+CLIP_KEY = ("person_id", "speaker_label", "face_cluster_id", "off_camera")
+
+
+def clip_key(row) -> tuple:
+    return tuple(bool(row.get(k)) if k == "off_camera" else row.get(k) for k in CLIP_KEY)
+
+
+def plan_undo(changes, current, people_exist):
+    """Undo one asset's changes (pure; newest change first).
+
+    changes: [{"id", "kind", "appearance_id", "before", "after"}] in the order
+        the run made them (kinds update / delete / insert; person rows ignored).
+    current: {appearance_id: clip dict} — the asset's clips now.
+    people_exist: ids of people that still exist.
+    Returns {"deletes": [appearance ids], "restores": [(appearance_id, before)],
+             "reinserts": [(appearance_id, before)], "results": {change id: {...}}}.
+    """
+    cur = {k: dict(v) for k, v in current.items()}
+    out = {"deletes": [], "restores": [], "reinserts": [], "results": {}}
+
+    def skip(c, reason):
+        out["results"][c["id"]] = {"status": "skipped", "reason": reason}
+
+    for c in reversed(list(changes)):
+        kind, aid, before, after = c["kind"], c.get("appearance_id"), c.get("before") or {}, c.get("after") or {}
+        if kind == "insert":
+            row = cur.get(aid)
+            if row is None:
+                skip(c, "clip already removed")
+            elif clip_key(row) != clip_key(after):
+                skip(c, "changed since the run")
+            else:
+                out["deletes"].append(aid)
+                cur.pop(aid)
+                out["results"][c["id"]] = {"status": "removed"}
+        elif kind == "update":
+            row = cur.get(aid)
+            if row is None:
+                skip(c, "clip removed since the run")
+            elif clip_key(row) != clip_key(after):
+                skip(c, "changed since the run")
+            else:
+                out["restores"].append((aid, before))
+                cur[aid] = {**row, **before}
+                out["results"][c["id"]] = {"status": "restored"}
+        elif kind == "delete":
+            cid = before.get("face_cluster_id")
+            if aid in cur:
+                skip(c, "clip exists again")
+            elif before.get("person_id") not in people_exist:
+                skip(c, "person no longer exists (merged or deleted)")
+            elif cid and any(r.get("face_cluster_id") == cid for r in cur.values()):
+                skip(c, "face is on another clip now")
+            else:
+                out["reinserts"].append((aid, before))
+                cur[aid] = dict(before)
+                out["results"][c["id"]] = {"status": "restored"}
+    return out

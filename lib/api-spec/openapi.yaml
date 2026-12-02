@@ -1745,6 +1745,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/IdentifyRun"
 
+  /people/maintenance/identify-runs/{run_id}/undo:
+    post:
+      operationId: undoIdentifyRun
+      tags: [people]
+      summary: Undo an identify-only run (restores the clips it changed)
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Undo started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentifyRun"
+
   /people/maintenance/reanalyze-preview:
     get:
       operationId: getReanalyzePreview
@@ -7684,6 +7703,8 @@ components:
             type: string
         person_id:
           type: ["string", "null"]
+        second_pass:
+          type: boolean
 
     IdentifyRun:
       type: object

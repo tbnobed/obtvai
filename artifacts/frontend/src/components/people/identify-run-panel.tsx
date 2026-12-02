@@ -7,17 +7,19 @@ import {
   useStartIdentifyRun,
   usePauseIdentifyRun,
   useResumeIdentifyRun,
+  useUndoIdentifyRun,
   useListPeople,
   getListIdentifyRunsQueryKey,
   getGetIdentifyRunQueryKey,
   getListPeopleQueryKey,
 } from "@workspace/api-client-react";
-import { ChevronLeft, Pause, Play } from "lucide-react";
+import { ChevronLeft, Pause, Play, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
+import { Checkbox } from "@/components/ui/checkbox";
 
 type Scope = "assets" | "person" | "library";
 
@@ -43,6 +45,16 @@ const TOTAL_LABELS: [string, string][] = [
   ["ambiguous_speakers", "voices on more than one person (left as is)"],
 ];
 
+const SECOND_LABELS: [string, string][] = [
+  ["attached_voices", "lip-synced voices attached to a person"],
+  ["attached_faces", "detached faces attached to a person"],
+  ["new_people", "new unnamed people created"],
+  ["voice_disagreed", "face matched but the voice clearly disagreed (new person instead)"],
+  ["skipped", "leftovers not attached (too brief, held for review, or conflicting)"],
+];
+
+const UNDO_KIND: Record<string, string> = { update: "re-linked clip", delete: "folded clip", insert: "second-pass clip" };
+
 function ClipList({ title, rows }: { title: string; rows: any[] }) {
   if (!rows?.length) return null;
   return (
@@ -64,11 +76,12 @@ function RunView({ id, onBack }: { id: string; onBack: () => void }) {
   const { data } = useGetIdentifyRun(id, {
     query: {
       queryKey: getGetIdentifyRunQueryKey(id),
-      refetchInterval: (q) => (q.state.data?.status === "running" ? 5000 : false),
+      refetchInterval: (q) => (q.state.data?.status === "running" || q.state.data?.status === "undoing" ? 5000 : false),
     },
   });
   const pause = usePauseIdentifyRun();
   const resume = useResumeIdentifyRun();
+  const undo = useUndoIdentifyRun();
   const [error, setError] = useState<string | null>(null);
   const refresh = () => {
     qc.invalidateQueries({ queryKey: getGetIdentifyRunQueryKey(id) });
@@ -81,9 +94,23 @@ function RunView({ id, onBack }: { id: string; onBack: () => void }) {
       { onSuccess: refresh, onError: (e) => setError(errDetail(e, `Could not ${which}`)) },
     );
   };
+  const onUndo = () => {
+    if (!window.confirm(
+      "Undo this run? The clips it changed get their earlier voice-to-face links back. Clips changed since the run are left as they are. " +
+      "A Person N the second pass created is deleted only if nobody touched it. You can't undo the undo.",
+    )) return;
+    setError(null);
+    undo.mutate({ runId: id }, { onSuccess: refresh, onError: (e) => setError(errDetail(e, "Could not undo")) });
+  };
   const c = (data?.counts ?? {}) as Record<string, number>;
-  const finished = (c.done ?? 0) + (c.skipped ?? 0) + (c.error ?? 0);
+  const undoing = data?.status === "undoing" || data?.status === "undone";
+  const undoTotal = (c.undo_pending ?? 0) + (c.undo_queued ?? 0) + (c.undone ?? 0) + (c.undo_error ?? 0);
+  const finished = undoing
+    ? (c.undone ?? 0) + (c.undo_error ?? 0)
+    : (c.done ?? 0) + (c.skipped ?? 0) + (c.error ?? 0) + undoTotal;
+  const progressTotal = undoing ? undoTotal : (data?.total ?? 0);
   const report = (data?.report ?? {}) as Record<string, any>;
+  const undoRep = report.undo as Record<string, any> | null | undefined;
   const orphans: any[] = report.people_without_clips ?? [];
   return (
     <div className="flex flex-col gap-3 min-h-0">
@@ -111,14 +138,28 @@ function RunView({ id, onBack }: { id: string; onBack: () => void }) {
                   <Play className="h-3.5 w-3.5 mr-1" /> Resume
                 </Button>
               )}
+              {(data.status === "completed" || data.status === "paused") && (
+                <Button size="sm" variant="outline" className="text-destructive" onClick={onUndo} disabled={undo.isPending}>
+                  <Undo2 className="h-3.5 w-3.5 mr-1" /> Undo run
+                </Button>
+              )}
             </div>
           </div>
           <div className="flex flex-col gap-1">
-            <Progress value={data.total ? (100 * finished) / data.total : 0} />
+            <Progress value={progressTotal ? (100 * finished) / progressTotal : 0} />
+            {undoing ? (
+              <p className="text-xs text-muted-foreground">
+                Undo: {finished} of {undoTotal} changed assets · {c.undone ?? 0} restored · {c.undo_error ?? 0} failed
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {finished} of {data.total} assets · {(c.done ?? 0) + undoTotal} checked · {c.skipped ?? 0} skipped · {c.error ?? 0} failed
+                {c.queued ? ` · ${c.queued} on the worker queue` : ""}
+                {data.status === "paused" && c.queued ? " (they finish; nothing new is sent)" : ""}
+              </p>
+            )}
             <p className="text-xs text-muted-foreground">
-              {finished} of {data.total} assets · {c.done ?? 0} checked · {c.skipped ?? 0} skipped · {c.error ?? 0} failed
-              {c.queued ? ` · ${c.queued} on the worker queue` : ""}
-              {data.status === "paused" && c.queued ? " (they finish; nothing new is sent)" : ""}
+              Second pass {report.second_pass_enabled ? "on" : "off"}
             </p>
           </div>
           {error && <p className="text-sm text-destructive">{error}</p>}
@@ -137,6 +178,51 @@ function RunView({ id, onBack }: { id: string; onBack: () => void }) {
                 </li>
               ))}
             </ul>
+            {report.second_pass_enabled && (
+              <div>
+                <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1">Second pass</div>
+                <ul className="text-sm grid gap-1">
+                  {SECOND_LABELS.map(([k, label]) => (
+                    <li key={k} className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">{label}</span>
+                      <span className="font-medium tabular-nums">{report.second_pass_totals?.[k] ?? 0}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {undoRep && (
+              <div>
+                <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1">Undo</div>
+                <ul className="text-sm grid gap-1">
+                  <li className="flex justify-between gap-3"><span className="text-muted-foreground">clips restored</span><span className="font-medium tabular-nums">{undoRep.restored}</span></li>
+                  <li className="flex justify-between gap-3"><span className="text-muted-foreground">second-pass clips removed</span><span className="font-medium tabular-nums">{undoRep.removed}</span></li>
+                  <li className="flex justify-between gap-3"><span className="text-muted-foreground">left alone (changed since the run)</span><span className="font-medium tabular-nums">{undoRep.skipped.length + (undoRep.skipped_truncated ?? 0)}</span></li>
+                  {undoRep.pending > 0 && <li className="flex justify-between gap-3"><span className="text-muted-foreground">not undone yet</span><span className="font-medium tabular-nums">{undoRep.pending}</span></li>}
+                </ul>
+                {undoRep.people_deleted.length > 0 && (
+                  <p className="text-xs mt-2"><span className="text-muted-foreground">Deleted (created by the second pass, untouched): </span>
+                    {undoRep.people_deleted.map((p: any) => p.display_name ?? p.id).join(", ")}</p>
+                )}
+                {undoRep.people_kept.length > 0 && (
+                  <ul className="text-xs mt-2 flex flex-col gap-0.5">
+                    <li className="text-muted-foreground">Kept (created by the second pass, touched since):</li>
+                    {undoRep.people_kept.map((p: any) => (
+                      <li key={p.id}><Link href={`/people/${p.id}`} className="hover:text-primary">{p.display_name ?? p.id}</Link>: {p.reason}</li>
+                    ))}
+                  </ul>
+                )}
+                {undoRep.skipped.length > 0 && (
+                  <ul className="text-xs mt-2 flex flex-col gap-0.5">
+                    {undoRep.skipped.map((s: any, i: number) => (
+                      <li key={i}>
+                        <span className="font-medium">{s.title ?? s.media_id}</span> · {s.person_name ?? s.person_id} · {UNDO_KIND[s.kind] ?? s.kind}: {s.reason}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
             <div>
               <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1">
                 People left with no clips ({orphans.length})
@@ -171,6 +257,24 @@ function RunView({ id, onBack }: { id: string; onBack: () => void }) {
                       <ClipList title="Face no longer tied to voice of" rows={a.detached_faces} />
                       <ClipList title="Face-only clip folded in, was on" rows={a.folded_face_rows} />
                       <ClipList title="Blocked by confirmation" rows={a.conflicts} />
+                      {a.second_pass && (
+                        <>
+                          <ClipList title="Second pass: voice attached to" rows={a.second_pass.attached_voices} />
+                          <ClipList title="Second pass: face attached to" rows={a.second_pass.attached_faces} />
+                          <ClipList title="Second pass: new" rows={a.second_pass.new_people} />
+                          {(a.second_pass.voice_disagreed ?? []).map((v: any, i: number) => (
+                            <div key={i} className="text-xs">
+                              <span className="text-muted-foreground">Voice disagreed: </span>
+                              {v.speaker_label} looked like {v.face_person_name ?? v.face_person_id} (voice similarity {v.voice_similarity}); new {v.person_name ?? v.person_id}
+                            </div>
+                          ))}
+                          {(a.second_pass.skipped ?? []).map((v: any, i: number) => (
+                            <div key={`s${i}`} className="text-xs text-muted-foreground">
+                              Second pass skipped {v.speaker_label ?? "a face"}: {v.reason}
+                            </div>
+                          ))}
+                        </>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -236,12 +340,13 @@ export default function IdentifyRunPanel({ onBack }: { onBack: () => void }) {
   const [scope, setScope] = useState<Scope>("person");
   const [ids, setIds] = useState("");
   const [person, setPerson] = useState<{ id: string; name: string } | null>(null);
+  const [secondPass, setSecondPass] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { data } = useListIdentifyRuns({
     query: { queryKey: getListIdentifyRunsQueryKey(), refetchInterval: 10000 },
   });
   const start = useStartIdentifyRun();
-  const unfinished = data?.items.find((r) => r.status === "running" || r.status === "paused");
+  const unfinished = data?.items.find((r) => r.status === "running" || r.status === "paused" || r.status === "undoing");
 
   if (viewing) return <RunView id={viewing} onBack={() => setViewing(null)} />;
 
@@ -249,10 +354,13 @@ export default function IdentifyRunPanel({ onBack }: { onBack: () => void }) {
   const ready = scope === "library" || (scope === "person" ? !!person : mediaIds.length > 0);
   const onStart = () => {
     const what = scope === "library" ? "every asset in the library" : scope === "person" ? `every asset ${person?.name} appears in` : `${mediaIds.length} asset(s)`;
-    if (!window.confirm(`Start an identify-only run on ${what}? It re-links voices and faces from the lip-sync results. Nobody is created, deleted, renamed, unnamed or merged.`)) return;
+    const tail = secondPass
+      ? " The second pass then matches faces it detached and lip-synced voices with no person to existing people by face print, or creates unnamed Person N."
+      : " Nobody is created, deleted, renamed, unnamed or merged.";
+    if (!window.confirm(`Start an identify-only run on ${what}? It re-links voices and faces from the lip-sync results.${tail} The run can be undone.`)) return;
     setError(null);
     start.mutate(
-      { data: { scope, media_ids: scope === "assets" ? mediaIds : null, person_id: scope === "person" ? person?.id : null } },
+      { data: { scope, media_ids: scope === "assets" ? mediaIds : null, person_id: scope === "person" ? person?.id : null, second_pass: secondPass } },
       {
         onSuccess: (r) => {
           qc.invalidateQueries({ queryKey: getListIdentifyRunsQueryKey() });
@@ -271,8 +379,9 @@ export default function IdentifyRunPanel({ onBack }: { onBack: () => void }) {
       <p className="text-sm text-muted-foreground">
         For each asset, replaces voice-to-face links made before lip-sync detection with links from the lip-sync result.
         A voice with no lip-synced face becomes off-camera narration and its face is no longer tied to it. Uses the people
-        already on each asset. Never creates, deletes, renames, unnames or merges anyone; people left with no clips are
-        listed in the report. Runs behind new ingest and can be paused.
+        already on each asset. Never deletes, renames, unnames or merges anyone (only the optional second pass creates
+        unnamed people); people left with no clips are listed in the report. Runs behind new ingest, can be paused, and
+        can be undone from its report.
       </p>
       <div className="rounded-xl border border-border/50 p-3 flex flex-col gap-3">
         <div className="flex gap-1">
@@ -287,6 +396,17 @@ export default function IdentifyRunPanel({ onBack }: { onBack: () => void }) {
           <Textarea rows={4} placeholder="Asset IDs, one per line or separated by commas" value={ids} onChange={(e) => setIds(e.target.value)} />
         )}
         {scope === "library" && <p className="text-xs text-muted-foreground">Every asset that has people attached.</p>}
+        <label className="flex items-start gap-2 text-sm">
+          <Checkbox checked={secondPass} onCheckedChange={(v) => setSecondPass(v === true)} className="mt-0.5" />
+          <span>
+            Second pass
+            <span className="block text-xs text-muted-foreground">
+              Faces detached from a voice and lip-synced voices with no person go through matching: the synced face's print
+              decides; a voice alone never attaches; if the voice clearly disagrees, an unnamed Person N is created instead.
+              Nobody's print is changed and no names come from transcripts.
+            </span>
+          </span>
+        </label>
         {unfinished && (
           <p className="text-xs text-amber-500">
             A run is still {unfinished.status}. Finish or resume it before starting another.
@@ -305,7 +425,8 @@ export default function IdentifyRunPanel({ onBack }: { onBack: () => void }) {
           <ul className="divide-y divide-border/50">
             {data.items.map((r) => {
               const c = r.counts as Record<string, number>;
-              const finished = (c.done ?? 0) + (c.skipped ?? 0) + (c.error ?? 0);
+              const finished = (c.done ?? 0) + (c.skipped ?? 0) + (c.error ?? 0) + (c.undo_pending ?? 0)
+                + (c.undo_queued ?? 0) + (c.undone ?? 0) + (c.undo_error ?? 0);
               return (
                 <li key={r.id}>
                   <button className="w-full py-2 flex items-center justify-between text-sm hover:text-primary" onClick={() => setViewing(r.id)}>

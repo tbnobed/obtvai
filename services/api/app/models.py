@@ -1265,3 +1265,29 @@ class IdentifyRelinkItem(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class IdentifyRelinkChange(Base):
+    """One change an identify-only run made, saved so the run can be undone.
+
+    kind: update (before/after clip fields) | delete (before = the whole clip)
+    | insert (after = the clip the second pass added) | person (a Person N the
+    second pass created; after = its state when created). undo holds the
+    outcome once the run is undone ({"status": ..., "reason": ...}).
+    """
+    __tablename__ = "identify_relink_changes"
+    __table_args__ = (Index("ix_identify_relink_changes_item", "item_id"),
+                      Index("ix_identify_relink_changes_run_kind", "run_id", "kind"))
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
+    run_id: Mapped[str] = mapped_column(String, ForeignKey("identify_relink_runs.id", ondelete="CASCADE"), nullable=False)
+    item_id: Mapped[str] = mapped_column(String, nullable=False)
+    media_id: Mapped[str] = mapped_column(String, nullable=False)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    appearance_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    person_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    before: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    after: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    undo: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
