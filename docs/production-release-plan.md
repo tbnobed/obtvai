@@ -75,7 +75,7 @@ Status: **proposal only — nothing in this document has been run.** Written 202
 
 This list comes from the read-only comparison of 2026-12-01. The overlays deployed after it (lip-sync backfill priority, source-missing auto-retry, profile sampling, duplicate names, remove name / rejected names) put the HEAD versions of their files into production, so those files are not listed. Re-run the read-only comparison (`.local/prod_repo_diff.py`) right before cutting the first tag.
 
-Count: 21 existing files differ from production and 10 files are new (group A has 7 existing files; B 2 existing + 3 new; F 1 + 2 new; H, J, K, L 1 + 1 new each; M 1 new; C, D, E, G, N 1 each; I 2).
+Size: about 30 files in total, roughly 20 that exist in production with older content and about 10 that are new. Group A's three helper scripts were not classified as existing or new in that comparison; the re-run will give the exact split.
 
 ### A. Dependency stack upgrade (largest risk, all workers and the API)
 Files:
