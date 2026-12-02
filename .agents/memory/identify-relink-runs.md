@@ -4,7 +4,13 @@ description: Rules for the lip-sync re-link run on existing people, and Curator 
 ---
 - Re-link uses only people already on the asset; never creates/deletes/renames/unnames/merges/blends. Must stay idempotent.
 - Editor-confirmed samples (anchor_samples for that asset) win over lip-sync; conflicts are reported, not applied.
-- A face detached from a voice is NOT re-attached to anyone (user wording: "no longer tied to that voice"). Revisit only if the user asks.
+- A face detached from a voice is NOT re-attached by the base pass. The optional second pass (off by default) handles leftovers:
+  synced face's print decides; voice alone never attaches; face match + voice sim < 0.2 → new unnamed Person N (reported);
+  never blends anyone's print; Person N print comes from its own clips; no transcript names.
+- Every run saves its clip changes; Undo restores only clips still as the run left them, and deletes a second-pass Person N
+  only if untouched (fields unchanged, no other clips/samples/pair answers). User wording: "keep any that were touched".
+- Normal identify (reprocess/re-ingest) wipes and rebuilds an asset's clips; user wants it to keep confirmed clips, hand-set,
+  removed and rejected names, and not blend into confirmed prints. Design proposed, NOT built until user approves.
 - Assets without an active_speaker_runs row are skipped, not changed.
 - The user runs these runs themselves (Allen Jackson's assets first, review, then the whole library). Never start one.
 **Why:** user requirements, Dec 2 2026.
