@@ -11,4 +11,4 @@ production-only content: old-host ingestion_only_app.py (now in ops/), an older 
 **Why:** the user asked to confirm deploys don't revert production; the stock deploy command can't target it.
 **How to apply:** diff live containers vs HEAD (git hash-object + --find-object) before claiming parity.
 
-Proposed release process (repo tag -> registry images -> per-machine deploy) is in docs/production-release-plan.md; awaiting user's choice of which change groups ship.
+Proposed release process (repo tag -> registry images -> per-machine deploy) is in docs/production-release-plan.md; User decisions 2026-12-02: R1 parity, R2 D,E,H-N, R3 F+G, R4 A after R580 check; B,C after Meta budget; registry on Dell; failed service rolls back and deploy stops.
