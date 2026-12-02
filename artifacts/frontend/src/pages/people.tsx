@@ -289,7 +289,7 @@ export default function People() {
     <div className={view === "map" ? "flex-1 h-full overflow-hidden flex flex-col bg-background" : "flex-1 overflow-y-auto flex flex-col bg-background"}>
       {/* ---- Header (hidden in map view so the map fills the screen) ---- */}
       {view !== "map" && (
-      <div className="relative border-b border-border bg-gradient-to-b from-primary/10 via-background to-background overflow-hidden">
+      <div className="relative shrink-0 border-b border-border bg-gradient-to-b from-primary/10 via-background to-background overflow-hidden">
         <div
           className="absolute inset-0 opacity-[0.35] pointer-events-none"
           style={{
