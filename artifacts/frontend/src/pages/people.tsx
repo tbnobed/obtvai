@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   useListPeople,
   useUpdatePerson,
@@ -46,7 +46,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { VoiceInput } from "@/components/voice-input";
 import { Card, CardContent } from "@/components/ui/card";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type Query } from "@tanstack/react-query";
 import CoAppearanceMap from "@/components/co-appearance-map";
 import EnrollPersonDialog from "@/components/enroll-person-dialog";
 import SamePersonQueue from "@/components/people/same-person-queue";
@@ -69,27 +69,21 @@ function formatSpeaking(seconds: number): string {
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
-function useCountUp(target: number, duration = 900): number {
-  const [value, setValue] = useState(0);
-  const started = useRef<number | null>(null);
-  useEffect(() => {
-    let raf = 0;
-    started.current = null;
-    const step = (t: number) => {
-      if (started.current === null) started.current = t;
-      const p = Math.min(1, (t - started.current) / duration);
-      setValue(target * (1 - Math.pow(1 - p, 3)));
-      if (p < 1) raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [target, duration]);
-  return value;
-}
-
 // Divisible by every grid column count (3, 4, 5, 6, 8, 10) so a full page
 // always ends on a complete row — no dangling empty cells.
 const PAGE_SIZE = 120;
+
+// True when the previous query was the same People list (tab, search,
+// filters, sort) and only the page differs.
+function samePeopleListExceptPage(prevQuery: Query | undefined, next: Record<string, unknown>): boolean {
+  const prev = prevQuery?.queryKey?.[1] as Record<string, unknown> | undefined;
+  if (!prev) return false;
+  const strip = (o: Record<string, unknown>) => {
+    const { offset: _offset, ...rest } = o;
+    return JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]]));
+  };
+  return strip(prev) === strip(next);
+}
 
 export default function People() {
   const [view, setView] = useState<"grid" | "list" | "map">(() => {
@@ -159,7 +153,7 @@ export default function People() {
     return () => clearTimeout(t);
   }, [searchInput]);
 
-  const { data, isLoading } = useListPeople({
+  const listParams = {
     limit: PAGE_SIZE,
     offset: page * PAGE_SIZE,
     ...(query ? { q: query } : {}),
@@ -167,26 +161,32 @@ export default function People() {
     ...(facesOnly ? { faces_only: true } : {}),
     tab: tab === "same" ? "named" : tab,
     ...(tab === "unidentified" && showLowEvidence ? { show_low_evidence: true } : {}),
-  }, { query: { enabled: tab !== "same", queryKey: getListPeopleQueryKey({
-    limit: PAGE_SIZE,
-    offset: page * PAGE_SIZE,
-    ...(query ? { q: query } : {}),
-    sort,
-    ...(facesOnly ? { faces_only: true } : {}),
-    tab: tab === "same" ? "named" : tab,
-    ...(tab === "unidentified" && showLowEvidence ? { show_low_evidence: true } : {}),
-  }) } });
+  } as const;
+  const { data, isLoading, isPlaceholderData } = useListPeople(listParams, {
+    query: {
+      enabled: tab !== "same",
+      queryKey: getListPeopleQueryKey(listParams),
+      // Moving between pages of the same list keeps the previous page on
+      // screen (dimmed) until the next one arrives, so the header total
+      // never drops to zero and re-counts.
+      placeholderData: (prev, prevQuery) => (prev && samePeopleListExceptPage(prevQuery, listParams) ? prev : undefined),
+      // While selecting, the list only changes when the user acts (bulk
+      // actions and edits invalidate it explicitly). Background refetches
+      // re-order "Most seen" as ingest adds appearances, which moved and
+      // dropped the cards being selected.
+      ...(selecting ? { staleTime: Infinity, refetchOnWindowFocus: false, refetchOnReconnect: false } : {}),
+    },
+  });
   
   const people = data?.items;
   const total = data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const animTotal = useCountUp(total);
 
   useEffect(() => {
-    if (data && page > 0 && page > totalPages - 1) {
+    if (data && !isPlaceholderData && !selecting && page > 0 && page > totalPages - 1) {
       setPage(totalPages - 1);
     }
-  }, [data, page, totalPages]);
+  }, [data, isPlaceholderData, selecting, page, totalPages]);
 
   const updatePerson = useUpdatePerson();
   const deletePerson = useDeletePerson();
@@ -341,7 +341,7 @@ export default function People() {
             <h1 className="text-4xl font-bold tracking-tight">People Directory</h1>
             {total > 0 && (
               <p className="mt-3 text-muted-foreground text-lg">
-                <span className="text-foreground font-semibold tracking-tight">{Math.round(animTotal)}</span> identities tracked across your library
+                <span className="text-foreground font-semibold tracking-tight">{total.toLocaleString()}</span> identities tracked across your library
               </p>
             )}
           </div>
@@ -561,7 +561,7 @@ export default function People() {
         ) : people?.length ? (
           <>
           {view === "list" ? (
-            <div className="flex flex-col">
+            <div className={`flex flex-col transition-opacity ${isPlaceholderData ? "opacity-50 pointer-events-none" : ""}`}>
               {people.map((person) => {
                 const isUnnamed = person.name_source !== "manual" && (person.display_name.startsWith("Person ") || person.display_name.startsWith("SPEAKER_"));
                 const ringDeg = maxSpeaking > 0 ? ((person.total_speaking_seconds ?? 0) / maxSpeaking) * 360 : 0;
@@ -623,7 +623,7 @@ export default function People() {
               })}
             </div>
           ) : (
-            <div className="grid gap-4 grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8 2xl:grid-cols-10">
+            <div className={`grid gap-4 grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8 2xl:grid-cols-10 transition-opacity ${isPlaceholderData ? "opacity-50 pointer-events-none" : ""}`}>
               {people.map((person) => {
                 const isUnnamed = person.name_source !== "manual" && (person.display_name.startsWith("Person ") || person.display_name.startsWith("SPEAKER_"));
                 const ringDeg = maxSpeaking > 0 ? ((person.total_speaking_seconds ?? 0) / maxSpeaking) * 360 : 0;
