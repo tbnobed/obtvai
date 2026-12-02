@@ -1745,6 +1745,59 @@ export interface GraphicsGenerationListResponse {
   total: number;
 }
 
+export type IdentifyRunRequestScope = typeof IdentifyRunRequestScope[keyof typeof IdentifyRunRequestScope];
+
+
+export const IdentifyRunRequestScope = {
+  assets: 'assets',
+  person: 'person',
+  library: 'library',
+} as const;
+
+export interface IdentifyRunRequest {
+  scope: IdentifyRunRequestScope;
+  /** @nullable */
+  media_ids?: string[] | null;
+  /** @nullable */
+  person_id?: string | null;
+}
+
+export type IdentifyRunScope = { [key: string]: unknown };
+
+export type IdentifyRunCounts = {[key: string]: number};
+
+/**
+ * @nullable
+ */
+export type IdentifyRunReport = { [key: string]: unknown } | null;
+
+export interface IdentifyRun {
+  id: string;
+  scope_kind: string;
+  scope: IdentifyRunScope;
+  status: string;
+  total: number;
+  /** @nullable */
+  created_by?: string | null;
+  created_at: string;
+  /** @nullable */
+  paused_at?: string | null;
+  /** @nullable */
+  finished_at?: string | null;
+  counts: IdentifyRunCounts;
+  /** @nullable */
+  report?: IdentifyRunReport;
+}
+
+export interface IdentifyRunList {
+  items: IdentifyRun[];
+}
+
+export interface ReanalyzePreview {
+  people_to_delete: number;
+  assets: number;
+}
+
 export interface ReanalyzeResult {
   /** Number of media assets queued for re-analysis */
   assets_queued: number;

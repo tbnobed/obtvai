@@ -1229,3 +1229,39 @@ class NotificationSend(Base):
     sent_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     recipients: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class IdentifyRelinkRun(Base):
+    """Identify-only run: re-links voices and faces from lip-sync results on
+    the people already attached to each asset. Never creates, deletes,
+    renames, unnames or merges anyone."""
+    __tablename__ = "identify_relink_runs"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
+    scope_kind: Mapped[str] = mapped_column(String, nullable=False)  # assets | person | library
+    scope: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="running")  # running | paused | completed
+    total: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    paused_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class IdentifyRelinkItem(Base):
+    __tablename__ = "identify_relink_items"
+    __table_args__ = (
+        UniqueConstraint("run_id", "media_id", name="uq_identify_relink_item"),
+        Index("ix_identify_relink_items_run_status", "run_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
+    run_id: Mapped[str] = mapped_column(String, ForeignKey("identify_relink_runs.id", ondelete="CASCADE"), nullable=False)
+    media_id: Mapped[str] = mapped_column(String, nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="pending")  # pending | queued | done | skipped | error
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    queued_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)

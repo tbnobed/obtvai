@@ -2317,6 +2317,125 @@ export const ApplyPeopleMaintenanceReportResponse = zod.record(zod.string(), zod
 
 
 /**
+ * @summary Recent identify-only runs (admin)
+ */
+export const ListIdentifyRunsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.string(),
+  "scope_kind": zod.string(),
+  "scope": zod.record(zod.string(), zod.unknown()),
+  "status": zod.string(),
+  "total": zod.int(),
+  "created_by": zod.string().nullish(),
+  "created_at": zod.string(),
+  "paused_at": zod.string().nullish(),
+  "finished_at": zod.string().nullish(),
+  "counts": zod.record(zod.string(), zod.int()),
+  "report": zod.record(zod.string(), zod.unknown()).nullish()
+}))
+})
+
+
+/**
+ * @summary Start an identify-only run that re-links voices and faces from lip-sync results (admin)
+ */
+export const StartIdentifyRunBody = zod.object({
+  "scope": zod.enum(['assets', 'person', 'library']),
+  "media_ids": zod.array(zod.string()).nullish(),
+  "person_id": zod.string().nullish()
+})
+
+export const StartIdentifyRunResponse = zod.object({
+  "id": zod.string(),
+  "scope_kind": zod.string(),
+  "scope": zod.record(zod.string(), zod.unknown()),
+  "status": zod.string(),
+  "total": zod.int(),
+  "created_by": zod.string().nullish(),
+  "created_at": zod.string(),
+  "paused_at": zod.string().nullish(),
+  "finished_at": zod.string().nullish(),
+  "counts": zod.record(zod.string(), zod.int()),
+  "report": zod.record(zod.string(), zod.unknown()).nullish()
+})
+
+
+/**
+ * @summary One identify-only run with progress and its report (admin)
+ */
+export const GetIdentifyRunParams = zod.object({
+  "run_id": zod.coerce.string()
+})
+
+export const GetIdentifyRunResponse = zod.object({
+  "id": zod.string(),
+  "scope_kind": zod.string(),
+  "scope": zod.record(zod.string(), zod.unknown()),
+  "status": zod.string(),
+  "total": zod.int(),
+  "created_by": zod.string().nullish(),
+  "created_at": zod.string(),
+  "paused_at": zod.string().nullish(),
+  "finished_at": zod.string().nullish(),
+  "counts": zod.record(zod.string(), zod.int()),
+  "report": zod.record(zod.string(), zod.unknown()).nullish()
+})
+
+
+/**
+ * @summary Pause an identify-only run (assets already queued still finish)
+ */
+export const PauseIdentifyRunParams = zod.object({
+  "run_id": zod.coerce.string()
+})
+
+export const PauseIdentifyRunResponse = zod.object({
+  "id": zod.string(),
+  "scope_kind": zod.string(),
+  "scope": zod.record(zod.string(), zod.unknown()),
+  "status": zod.string(),
+  "total": zod.int(),
+  "created_by": zod.string().nullish(),
+  "created_at": zod.string(),
+  "paused_at": zod.string().nullish(),
+  "finished_at": zod.string().nullish(),
+  "counts": zod.record(zod.string(), zod.int()),
+  "report": zod.record(zod.string(), zod.unknown()).nullish()
+})
+
+
+/**
+ * @summary Resume a paused identify-only run
+ */
+export const ResumeIdentifyRunParams = zod.object({
+  "run_id": zod.coerce.string()
+})
+
+export const ResumeIdentifyRunResponse = zod.object({
+  "id": zod.string(),
+  "scope_kind": zod.string(),
+  "scope": zod.record(zod.string(), zod.unknown()),
+  "status": zod.string(),
+  "total": zod.int(),
+  "created_by": zod.string().nullish(),
+  "created_at": zod.string(),
+  "paused_at": zod.string().nullish(),
+  "finished_at": zod.string().nullish(),
+  "counts": zod.record(zod.string(), zod.int()),
+  "report": zod.record(zod.string(), zod.unknown()).nullish()
+})
+
+
+/**
+ * @summary How many people Re-analyze Library would delete and how many assets it would queue (admin)
+ */
+export const GetReanalyzePreviewResponse = zod.object({
+  "people_to_delete": zod.int(),
+  "assets": zod.int()
+})
+
+
+/**
  * @summary Build a report of what a maintenance job would do; changes nothing (admin)
  */
 export const RunPeopleMaintenanceDryRunParams = zod.object({

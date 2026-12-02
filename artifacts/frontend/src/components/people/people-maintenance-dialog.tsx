@@ -22,6 +22,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import DuplicateNamesReport from "./duplicate-names-report";
+import IdentifyRunPanel from "./identify-run-panel";
+import ReanalyzeLibraryPanel from "./reanalyze-library-panel";
 
 type Kind = "merge" | "cleanup" | "face-names" | "duplicate-names";
 
@@ -168,6 +170,7 @@ export default function PeopleMaintenanceDialog() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
+  const [panel, setPanel] = useState<"identify" | "reanalyze" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { data } = useListPeopleMaintenanceReports({
     query: { enabled: open, queryKey: getListPeopleMaintenanceReportsQueryKey() },
@@ -188,7 +191,7 @@ export default function PeopleMaintenanceDialog() {
     );
   };
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) setViewing(null); }}>
+    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) { setViewing(null); setPanel(null); } }}>
       <DialogTrigger asChild>
         <Button variant="outline" className="bg-background/50 backdrop-blur-sm border-primary/20 hover:border-primary/50 hover:bg-primary/10">
           <Wrench className="h-4 w-4 mr-2 text-primary/70" /> Maintenance
@@ -201,7 +204,11 @@ export default function PeopleMaintenanceDialog() {
             Each job first makes a report and changes nothing. Review it, then apply it.
           </DialogDescription>
         </DialogHeader>
-        {viewing ? (
+        {panel === "identify" ? (
+          <IdentifyRunPanel onBack={() => setPanel(null)} />
+        ) : panel === "reanalyze" ? (
+          <ReanalyzeLibraryPanel onBack={() => setPanel(null)} />
+        ) : viewing ? (
           <ReportView id={viewing} onBack={() => setViewing(null)} />
         ) : (
           <div className="flex flex-col gap-4 min-h-0">
@@ -215,6 +222,16 @@ export default function PeopleMaintenanceDialog() {
                   </Button>
                 </div>
               ))}
+              <div className="rounded-xl border border-border/50 p-3 flex flex-col gap-2">
+                <span className="text-sm font-semibold">Identify-only run</span>
+                <span className="text-xs text-muted-foreground flex-1">Re-links voices and faces from lip-sync results on the people already in each asset. Pick asset IDs, a person's assets or the whole library. Nobody is created or deleted.</span>
+                <Button size="sm" variant="outline" onClick={() => setPanel("identify")}>Open</Button>
+              </div>
+              <div className="rounded-xl border border-destructive/40 p-3 flex flex-col gap-2">
+                <span className="text-sm font-semibold">Re-analyze Library</span>
+                <span className="text-xs text-muted-foreground flex-1">Deletes people not named or confirmed by hand and identifies everyone again from scratch. Shows how many people it deletes and asks you to type a confirmation.</span>
+                <Button size="sm" variant="outline" className="text-destructive" onClick={() => setPanel("reanalyze")}>Open</Button>
+              </div>
             </div>
             {error && <p className="text-sm text-destructive">{error}</p>}
             <div className="overflow-y-auto max-h-[40vh]">

@@ -3557,6 +3557,77 @@ router.post("/people/review/same-person", (req, res) => {
   res.json({ merged_into });
 });
 
+// ── identify-only runs (mock: the "worker" finishes one asset per poll) ──
+const identifyRuns: any[] = [];
+const identifyRunOut = (r: any, withReport: boolean) => {
+  const counts = { pending: 0, queued: 0, done: 0, skipped: 0, error: 0 } as Record<string, number>;
+  for (const it of r.items) counts[it.status]++;
+  const { items, ...rest } = r;
+  return { ...rest, counts, report: withReport ? r.report : null };
+};
+const advanceIdentifyRun = (r: any) => {
+  if (r.status !== "running") return;
+  const next = r.items.find((x: any) => x.status === "pending");
+  if (next) next.status = r.items.indexOf(next) % 3 === 2 ? "skipped" : "done";
+  if (!r.items.some((x: any) => x.status === "pending")) { r.status = "completed"; r.finished_at = new Date().toISOString(); }
+};
+router.get("/people/maintenance/identify-runs", (_req, res) => {
+  res.json({ items: identifyRuns.map((r) => identifyRunOut(r, false)) });
+});
+router.post("/people/maintenance/identify-runs", (req, res) => {
+  const { scope, media_ids, person_id } = req.body ?? {};
+  if (identifyRuns.some((r) => r.status === "running" || r.status === "paused")) {
+    res.status(409).json({ detail: "Another identify-only run is not finished. Resume it or wait for it to complete." }); return;
+  }
+  let ids: string[] = []; let scopeInfo: any = {};
+  if (scope === "assets") { ids = (media_ids ?? []).filter(Boolean); scopeInfo = { media_ids: ids }; }
+  else if (scope === "person") {
+    const p: any = people.find((x) => x.id === person_id);
+    if (!p) { res.status(422).json({ detail: "Person not found" }); return; }
+    ids = assets.slice(0, 4).map((m: any) => m.id); scopeInfo = { person_id: p.id, person_name: p.display_name };
+  } else if (scope === "library") { ids = assets.map((m: any) => m.id); }
+  else { res.status(422).json({ detail: "Scope must be assets, person or library" }); return; }
+  if (!ids.length) { res.status(422).json({ detail: "List at least one asset ID" }); return; }
+  const r = {
+    id: `relink-${identifyRuns.length + 1}`, scope_kind: scope, scope: scopeInfo, status: "running", total: ids.length,
+    created_by: "admin", created_at: new Date().toISOString(), paused_at: null, finished_at: null,
+    items: ids.map((m) => ({ media_id: m, status: "pending" })),
+    report: {
+      totals: { changed_assets: 1, changed_rows: 2, linked: 1, made_off_camera: 1, detached_faces: 1, folded_face_rows: 0,
+                kept_confirmed: 0, conflicts: 0, speakers_without_person: 0, ambiguous_speakers: 0 },
+      skipped: { "no lip-sync result for this asset yet": 1 },
+      people_without_clips: [{ id: people[4]?.id, display_name: people[4]?.display_name, name_source: null, status: "active", anchor: false }],
+      changed_assets: [{ media_id: ids[0], title: (assets.find((m: any) => m.id === ids[0]) as any)?.filename ?? ids[0],
+        linked: [{ speaker_label: "SPEAKER_01", person_id: people[0]?.id, person_name: people[0]?.display_name, face_cluster_id: "c1" }],
+        made_off_camera: [{ speaker_label: "SPEAKER_00", person_id: people[1]?.id, person_name: people[1]?.display_name }],
+        detached_faces: [{ speaker_label: "SPEAKER_00", person_id: people[1]?.id, person_name: people[1]?.display_name, face_cluster_id: "c2" }],
+        folded_face_rows: [], conflicts: [], kept_confirmed: [] }],
+      changed_assets_truncated: 0, errors: [],
+    },
+  };
+  identifyRuns.unshift(r);
+  res.status(201).json(identifyRunOut(r, false));
+});
+router.get("/people/maintenance/identify-runs/:runId", (req, res) => {
+  const r = identifyRuns.find((x) => x.id === req.params.runId);
+  if (!r) { res.status(404).json({ detail: "Run not found" }); return; }
+  advanceIdentifyRun(r);
+  res.json(identifyRunOut(r, true));
+});
+router.post("/people/maintenance/identify-runs/:runId/:action", (req, res) => {
+  const r = identifyRuns.find((x) => x.id === req.params.runId);
+  if (!r) { res.status(404).json({ detail: "Run not found" }); return; }
+  const pause = req.params.action === "pause";
+  if (!pause && req.params.action !== "resume") { res.status(404).json({ detail: "Unknown action" }); return; }
+  if (r.status !== (pause ? "running" : "paused")) { res.status(409).json({ detail: `Run is ${r.status}` }); return; }
+  r.status = pause ? "paused" : "running"; r.paused_at = pause ? new Date().toISOString() : null;
+  res.json(identifyRunOut(r, false));
+});
+router.get("/people/maintenance/reanalyze-preview", (_req, res) => {
+  const n = people.filter((p: any) => p.name_source !== "manual" && !p.anchor && (p.status ?? "active") !== "archived" && p.status !== "rejected").length;
+  res.json({ people_to_delete: n, assets: assets.filter((m: any) => m.status === "ready").length });
+});
+
 router.get("/people/maintenance/reports", (_req, res) => {
   res.json({ items: maintenanceReports.map(({ params, report, result, ...rest }) => rest) });
 });

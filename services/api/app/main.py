@@ -640,6 +640,11 @@ async def lifespan(app: FastAPI):
     from .notifications import runner as notification_runner
     notifications_task = asyncio.create_task(notification_runner.loop())
 
+    # Identify-only runs (People → Maintenance) and Curator import status sync.
+    from . import curator_import_sync, identify_relink
+    relink_task = asyncio.create_task(identify_relink.loop())
+    curator_sync_task = asyncio.create_task(curator_import_sync.loop())
+
     yield
 
 

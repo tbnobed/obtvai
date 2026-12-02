@@ -1249,3 +1249,101 @@ def regenerate_profile(person_id: str, job_id: str = "", use_web: bool = False):
         _profile_person(db, person_id, tokenizer, model, job_id, use_web=use_web)
     finally:
         db.close()
+
+
+@celery_app.task(name="tasks.identify.relink_people", queue="llm")
+def relink_people(run_id: str, item_id: str, media_id: str):
+    """Identify-only re-link of one asset (People → Maintenance run).
+
+    Replaces voice-to-face links with the lip-sync result on the people
+    already attached to the asset. Never creates, deletes, renames, unnames,
+    merges or re-blends anyone, and running it again changes nothing.
+    Published at low priority by the API run loop; writes its own item row.
+    """
+    from sqlalchemy import text
+    from tasks.speaker_links import links_from_sync, plan_relink
+
+    db = get_session()
+    locked = False
+
+    def finish(status, result=None, error=None):
+        db.execute(text("""
+            UPDATE identify_relink_items
+            SET status = :st, result = CAST(:res AS jsonb), error = :err, finished_at = :now
+            WHERE id = :id AND run_id = :run
+        """), {"st": status, "res": json.dumps(result) if result is not None else None,
+               "err": error, "now": datetime.utcnow(), "id": item_id, "run": run_id})
+        db.commit()
+
+    try:
+        db.execute(text("SELECT pg_advisory_lock(hashtext('obtv_identify'))"))
+        locked = True
+        asd_ran = db.execute(text("SELECT 1 FROM active_speaker_runs WHERE media_id = :mid"),
+                             {"mid": media_id}).fetchone() is not None
+        apps = [dict(r._mapping) for r in db.execute(text("""
+            SELECT id, person_id, speaker_label, face_cluster_id, off_camera
+            FROM person_appearances WHERE media_id = :mid
+        """), {"mid": media_id}).fetchall()]
+        if not asd_ran:
+            finish("skipped", {"reason": "no lip-sync result for this asset yet"})
+            return
+        if not apps:
+            finish("skipped", {"reason": "no people attached to this asset"})
+            return
+
+        clusters = {r[0] for r in db.execute(text(
+            "SELECT cluster_id FROM face_clusters WHERE media_id = :mid AND embedding IS NOT NULL"),
+            {"mid": media_id}).fetchall()}
+        sync_rows = db.execute(text("""
+            SELECT speaker_label, face_cluster_id, synced_windows, synced_seconds
+            FROM speaker_face_sync WHERE media_id = :mid
+        """), {"mid": media_id}).fetchall()
+        links = links_from_sync([r for r in sync_rows if r[1] in clusters])
+
+        confirmed_speakers, confirmed_clusters = set(), set()
+        for (samples,) in db.execute(text("""
+            SELECT anchor_samples FROM people
+            WHERE id IN (SELECT person_id FROM person_appearances WHERE media_id = :mid)
+              AND anchor_samples IS NOT NULL
+        """), {"mid": media_id}).fetchall():
+            for s in samples or []:
+                if isinstance(s, dict) and s.get("media_id") == media_id:
+                    if s.get("speaker_label"):
+                        confirmed_speakers.add(s["speaker_label"])
+                    if s.get("face_cluster_id"):
+                        confirmed_clusters.add(s["face_cluster_id"])
+
+        plan = plan_relink(apps, links, confirmed_speakers, confirmed_clusters)
+        for u in plan["updates"]:
+            db.execute(text("""
+                UPDATE person_appearances SET face_cluster_id = :cid, off_camera = :off WHERE id = :id
+            """), {"cid": u["face_cluster_id"], "off": u["off_camera"], "id": u["id"]})
+        if plan["deletes"]:
+            db.execute(text("DELETE FROM person_appearances WHERE id = ANY(:ids)"), {"ids": plan["deletes"]})
+        if plan["affected_people"]:
+            # Speaking / on-screen seconds and quality score only — no names,
+            # statuses, holds or prints change.
+            _refresh_person_stats(db, plan["affected_people"])
+        db.commit()
+        db.execute(text("SELECT pg_advisory_unlock(hashtext('obtv_identify'))"))
+        db.commit()
+        locked = False
+
+        result = {k: v for k, v in plan.items() if k not in ("updates", "deletes")}
+        result["changed_rows"] = len(plan["updates"]) + len(plan["deletes"])
+        result["lip_sync_links"] = len(links)
+        finish("done", result)
+    except Exception as e:  # noqa: BLE001 — recorded on the item; the run continues
+        db.rollback()
+        try:
+            finish("error", error=f"{type(e).__name__}: {e}"[:2000])
+        except Exception:
+            db.rollback()
+    finally:
+        if locked:
+            try:
+                db.execute(text("SELECT pg_advisory_unlock(hashtext('obtv_identify'))"))
+                db.commit()
+            except Exception:
+                pass
+        db.close()

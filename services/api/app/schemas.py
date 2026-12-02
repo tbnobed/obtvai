@@ -911,6 +911,35 @@ class MaintenanceApplyIn(BaseModel):
     item_ids: Optional[List[str]] = None
 
 
+class IdentifyRunIn(BaseModel):
+    scope: str  # assets | person | library
+    media_ids: Optional[List[str]] = None
+    person_id: Optional[str] = None
+
+
+class IdentifyRunOut(BaseModel):
+    id: str
+    scope_kind: str
+    scope: dict = {}
+    status: str
+    total: int
+    created_by: Optional[str] = None
+    created_at: datetime
+    paused_at: Optional[datetime] = None
+    finished_at: Optional[datetime] = None
+    counts: dict = {}
+    report: Optional[dict] = None
+
+
+class IdentifyRunListOut(BaseModel):
+    items: List[IdentifyRunOut]
+
+
+class ReanalyzePreviewOut(BaseModel):
+    people_to_delete: int
+    assets: int
+
+
 class VoiceSampleOut(BaseModel):
     id: str
     person_id: str

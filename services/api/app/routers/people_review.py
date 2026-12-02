@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import identify_relink as ir
 from .. import name_removal as nr
 from .. import people_maintenance as pm
 from ..auth import current_user, require_admin
@@ -19,8 +20,9 @@ from ..database import AsyncSessionLocal, get_db
 from ..identity_rules import (
     STATUS_ACTIVE, STATUS_ARCHIVED, STATUS_HELD, STATUS_REJECTED,
 )
-from ..models import PeopleMaintenanceReport, Person, PersonPairDecision
+from ..models import IdentifyRelinkRun, PeopleMaintenanceReport, Person, PersonPairDecision
 from ..schemas import (
+    IdentifyRunIn, IdentifyRunListOut, IdentifyRunOut, ReanalyzePreviewOut,
     MaintenanceApplyIn, MaintenanceReportListOut, NameRemovalUndoOut, MaintenanceReportOut, MaintenanceReportSummaryOut,
     PeopleBulkIn, PeopleBulkOut, PersonBriefOut, PersonConfirmIn, ReviewGridItemOut, ReviewGridOut,
     SamePersonDecisionIn, SamePersonPairOut, SamePersonQueueOut,
@@ -453,3 +455,98 @@ async def run_stats(request: Request, portraits: bool = Query(True)):
     task = asyncio.get_running_loop().create_task(run())
     _stats_task["_task"] = task
     return {"started": True}
+
+
+# ── identify-only runs (manual only) ─────────────────────────────────────────
+
+async def _run_out(db: AsyncSession, run: IdentifyRelinkRun, with_report: bool) -> IdentifyRunOut:
+    return IdentifyRunOut(
+        id=run.id, scope_kind=run.scope_kind, scope=run.scope or {}, status=run.status, total=run.total,
+        created_by=run.created_by, created_at=run.created_at, paused_at=run.paused_at,
+        finished_at=run.finished_at, counts=await ir.counts(db, run.id),
+        report=await ir.report(db, run) if with_report else None,
+    )
+
+
+@router.get("/maintenance/identify-runs", response_model=IdentifyRunListOut)
+async def list_identify_runs(request: Request, db: AsyncSession = Depends(get_db)):
+    require_admin(request)
+    runs = (await db.execute(select(IdentifyRelinkRun).order_by(IdentifyRelinkRun.created_at.desc()).limit(10))).scalars().all()
+    return IdentifyRunListOut(items=[await _run_out(db, r, False) for r in runs])
+
+
+@router.post("/maintenance/identify-runs", response_model=IdentifyRunOut, status_code=201)
+async def start_identify_run(body: IdentifyRunIn, request: Request, db: AsyncSession = Depends(get_db)):
+    """Start an identify-only run: re-link voices and faces from lip-sync
+    results on the people already attached to each asset in scope. Never
+    creates, deletes, renames, unnames or merges anyone."""
+    user = require_admin(request)
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('obtv_identify_relink_runs'))"))
+    try:
+        run = await ir.create_run(db, body.scope, body.media_ids, body.person_id, pm._actor_name(user))
+    except ir.ScopeError as e:
+        await db.rollback()
+        raise HTTPException(status_code=409 if "not finished" in str(e) else 422, detail=str(e))
+    pm._audit(db, user, "/people/maintenance/identify-runs", {
+        "action": "identify-only run started", "run_id": run.id, "scope": run.scope_kind,
+        **{k: v for k, v in (run.scope or {}).items() if k != "media_ids"},
+        "media_ids": (run.scope or {}).get("media_ids", [])[:50], "assets": run.total,
+    })
+    await db.commit()
+    return await _run_out(db, run, False)
+
+
+@router.get("/maintenance/identify-runs/{run_id}", response_model=IdentifyRunOut)
+async def get_identify_run(run_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    require_admin(request)
+    run = await db.get(IdentifyRelinkRun, run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return await _run_out(db, run, True)
+
+
+async def _pause_resume(run_id: str, request: Request, db: AsyncSession, paused: bool) -> IdentifyRunOut:
+    user = require_admin(request)
+    run = await db.get(IdentifyRelinkRun, run_id, with_for_update=True)
+    if not run:
+        raise HTTPException(status_code=404, detail="Run not found")
+    try:
+        await ir.set_paused(db, run, paused)
+    except ir.ScopeError as e:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail=str(e))
+    pm._audit(db, user, f"/people/maintenance/identify-runs/{run_id}/{'pause' if paused else 'resume'}",
+              {"action": "identify-only run " + ("paused" if paused else "resumed"), "run_id": run_id})
+    await db.commit()
+    return await _run_out(db, run, False)
+
+
+@router.post("/maintenance/identify-runs/{run_id}/pause", response_model=IdentifyRunOut)
+async def pause_identify_run(run_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """Stop sending assets. Assets already on the worker queue still finish."""
+    return await _pause_resume(run_id, request, db, True)
+
+
+@router.post("/maintenance/identify-runs/{run_id}/resume", response_model=IdentifyRunOut)
+async def resume_identify_run(run_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    return await _pause_resume(run_id, request, db, False)
+
+
+@router.get("/maintenance/reanalyze-preview", response_model=ReanalyzePreviewOut)
+async def reanalyze_preview(request: Request, db: AsyncSession = Depends(get_db)):
+    """What Re-analyze Library would do right now: the people it deletes
+    (same rule as POST /people/reanalyze) and the assets it queues."""
+    require_admin(request)
+    people = (await db.execute(text("""
+        SELECT count(*) FROM people
+        WHERE (name_source IS NULL OR name_source != 'manual')
+          AND anchor IS FALSE AND status IN (:active, :held)
+    """), {"active": STATUS_ACTIVE, "held": STATUS_HELD})).scalar() or 0
+    assets = (await db.execute(text("""
+        SELECT count(*) FROM media_assets m
+        WHERE m.status = 'ready' AND NOT EXISTS (
+            SELECT 1 FROM processing_jobs j WHERE j.media_id = m.id
+              AND j.job_type IN ('diarize', 'scene_detect', 'face_detect', 'identify')
+              AND j.status IN ('pending', 'running'))
+    """))).scalar() or 0
+    return ReanalyzePreviewOut(people_to_delete=int(people), assets=int(assets))

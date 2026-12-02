@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
   useListPeople,
-  useReanalyzePeople,
   useUpdatePerson,
   useDeletePerson,
   useBulkPeople,
@@ -189,7 +188,6 @@ export default function People() {
     }
   }, [data, page, totalPages]);
 
-  const reanalyzeMutation = useReanalyzePeople();
   const updatePerson = useUpdatePerson();
   const deletePerson = useDeletePerson();
   const bulk = useBulkPeople();
@@ -244,20 +242,6 @@ export default function People() {
         onError: () => setQueuedMessage("Delete failed — check the API server."),
       }
     );
-  };
-
-  const handleReanalyze = () => {
-    reanalyzeMutation.mutate(undefined, {
-      onSuccess: (result) => {
-        setQueuedMessage(
-          result.assets_queued > 0
-            ? `Queued ${result.jobs_created} analysis jobs across ${result.assets_queued} assets — people will appear as processing completes.`
-            : "Nothing to re-analyze — all assets are already queued or processing."
-        );
-        queryClient.invalidateQueries({ queryKey: getListPeopleQueryKey() });
-      },
-      onError: () => setQueuedMessage("Re-analysis request failed — check the API server."),
-    });
   };
 
   const runBulk = (action: "archive" | "reject" | "restore" | "release" | "merge") => {
@@ -363,15 +347,6 @@ export default function People() {
           </div>
           <div className="flex flex-wrap items-center gap-3">
             {isAdmin && <PeopleMaintenanceDialog />}
-            <Button
-              variant="outline"
-              onClick={handleReanalyze}
-              disabled={reanalyzeMutation.isPending}
-              className="bg-background/50 backdrop-blur-sm border-primary/20 hover:border-primary/50 hover:bg-primary/10 transition-colors"
-            >
-              <ScanFace className="h-4 w-4 mr-2 text-primary/70" />
-              {reanalyzeMutation.isPending ? "Queuing..." : "Re-analyze Library"}
-            </Button>
           </div>
         </div>
       </div>
@@ -781,8 +756,8 @@ export default function People() {
             <p className="text-sm mb-6">People appear here automatically as media is transcribed and analyzed.</p>
             <p className="text-xs p-4 rounded-xl bg-card border border-border">
               Already have processed media? It was analyzed before person identification existed —
-              use <span className="text-foreground font-medium">Re-analyze Library</span> above to
-              backfill voice and face profiles.
+              an admin can use <span className="text-foreground font-medium">Maintenance → Re-analyze Library</span> above
+              to backfill voice and face profiles.
             </p>
           </div>
         )}

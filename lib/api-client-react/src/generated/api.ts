@@ -103,6 +103,9 @@ import type {
   HealthStatus,
   HighlightPreview,
   HighlightRenderIn,
+  IdentifyRun,
+  IdentifyRunList,
+  IdentifyRunRequest,
   IgTrendAccount,
   IgTrendAccountInput,
   IgTrendAccountUpdate,
@@ -198,6 +201,7 @@ import type {
   RatingsImportInput,
   RatingsListResponse,
   RatingsOverview,
+  ReanalyzePreview,
   ReanalyzeResult,
   ReelFeedback,
   ReelJob,
@@ -7011,6 +7015,525 @@ export const useApplyPeopleMaintenanceReport = <TError = ErrorType<void>,
       > => {
       return useMutation(getApplyPeopleMaintenanceReportMutationOptions(options), queryClient);
     }
+
+export const getListIdentifyRunsUrl = () => {
+
+
+
+
+  return `/api/people/maintenance/identify-runs`
+}
+
+/**
+ * @summary Recent identify-only runs (admin)
+ */
+export const listIdentifyRuns = async ( options?: Parameters<typeof customFetch>[1]): Promise<IdentifyRunList> => {
+
+  return customFetch<IdentifyRunList>(getListIdentifyRunsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListIdentifyRunsQueryKey = () => {
+    return [
+    `/api/people/maintenance/identify-runs`
+    ] as const;
+    }
+
+
+export const getListIdentifyRunsQueryOptions = <TData = Awaited<ReturnType<typeof listIdentifyRuns>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIdentifyRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListIdentifyRunsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listIdentifyRuns>>> = ({ signal }) => listIdentifyRuns({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listIdentifyRuns>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListIdentifyRunsQueryResult = NonNullable<Awaited<ReturnType<typeof listIdentifyRuns>>>
+export type ListIdentifyRunsQueryError = ErrorType<unknown>
+
+
+/** @summary Recent identify-only runs (admin) */
+export function useListIdentifyRuns<TData = Awaited<ReturnType<typeof listIdentifyRuns>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIdentifyRuns>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listIdentifyRuns>>,
+          TError,
+          Awaited<ReturnType<typeof listIdentifyRuns>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Recent identify-only runs (admin) */
+export function useListIdentifyRuns<TData = Awaited<ReturnType<typeof listIdentifyRuns>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIdentifyRuns>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listIdentifyRuns>>,
+          TError,
+          Awaited<ReturnType<typeof listIdentifyRuns>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Recent identify-only runs (admin) */
+export function useListIdentifyRuns<TData = Awaited<ReturnType<typeof listIdentifyRuns>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIdentifyRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Recent identify-only runs (admin) */
+export function useListIdentifyRuns<TData = Awaited<ReturnType<typeof listIdentifyRuns>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIdentifyRuns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListIdentifyRunsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getStartIdentifyRunUrl = () => {
+
+
+
+
+  return `/api/people/maintenance/identify-runs`
+}
+
+/**
+ * @summary Start an identify-only run that re-links voices and faces from lip-sync results (admin)
+ */
+export const startIdentifyRun = async (identifyRunRequest: IdentifyRunRequest, options?: Parameters<typeof customFetch>[1]): Promise<IdentifyRun> => {
+
+  return customFetch<IdentifyRun>(getStartIdentifyRunUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(identifyRunRequest)
+  }
+);}
+
+
+
+
+
+export const getStartIdentifyRunMutationKey = () => ['startIdentifyRun'] as const;
+
+export const getStartIdentifyRunMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startIdentifyRun>>, TError,StartIdentifyRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof startIdentifyRun>>, TError,StartIdentifyRunMutationVariables, TContext> => {
+
+const mutationKey = getStartIdentifyRunMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startIdentifyRun>>, StartIdentifyRunMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  startIdentifyRun(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartIdentifyRunMutationResult = NonNullable<Awaited<ReturnType<typeof startIdentifyRun>>>
+    export type StartIdentifyRunMutationBody = BodyType<IdentifyRunRequest>
+    export type StartIdentifyRunMutationError = ErrorType<void>
+    export type StartIdentifyRunMutationVariables = {data: BodyType<IdentifyRunRequest>}
+
+    /** @summary Start an identify-only run that re-links voices and faces from lip-sync results (admin) */
+export const useStartIdentifyRun = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startIdentifyRun>>, TError,StartIdentifyRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof startIdentifyRun>>,
+        TError,
+        StartIdentifyRunMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStartIdentifyRunMutationOptions(options), queryClient);
+    }
+
+export const getGetIdentifyRunUrl = (runId: string,) => {
+
+
+
+
+  return `/api/people/maintenance/identify-runs/${runId}`
+}
+
+/**
+ * @summary One identify-only run with progress and its report (admin)
+ */
+export const getIdentifyRun = async (runId: string, options?: Parameters<typeof customFetch>[1]): Promise<IdentifyRun> => {
+
+  return customFetch<IdentifyRun>(getGetIdentifyRunUrl(runId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetIdentifyRunQueryKey = (runId: string,) => {
+    return [
+    `/api/people/maintenance/identify-runs/${runId}`
+    ] as const;
+    }
+
+
+export const getGetIdentifyRunQueryOptions = <TData = Awaited<ReturnType<typeof getIdentifyRun>>, TError = ErrorType<unknown>>(runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIdentifyRun>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetIdentifyRunQueryKey(runId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getIdentifyRun>>> = ({ signal }) => getIdentifyRun(runId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: runId !== null && runId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getIdentifyRun>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetIdentifyRunQueryResult = NonNullable<Awaited<ReturnType<typeof getIdentifyRun>>>
+export type GetIdentifyRunQueryError = ErrorType<unknown>
+
+
+/** @summary One identify-only run with progress and its report (admin) */
+export function useGetIdentifyRun<TData = Awaited<ReturnType<typeof getIdentifyRun>>, TError = ErrorType<unknown>>(
+ runId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIdentifyRun>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getIdentifyRun>>,
+          TError,
+          Awaited<ReturnType<typeof getIdentifyRun>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary One identify-only run with progress and its report (admin) */
+export function useGetIdentifyRun<TData = Awaited<ReturnType<typeof getIdentifyRun>>, TError = ErrorType<unknown>>(
+ runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIdentifyRun>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getIdentifyRun>>,
+          TError,
+          Awaited<ReturnType<typeof getIdentifyRun>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary One identify-only run with progress and its report (admin) */
+export function useGetIdentifyRun<TData = Awaited<ReturnType<typeof getIdentifyRun>>, TError = ErrorType<unknown>>(
+ runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIdentifyRun>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary One identify-only run with progress and its report (admin) */
+export function useGetIdentifyRun<TData = Awaited<ReturnType<typeof getIdentifyRun>>, TError = ErrorType<unknown>>(
+ runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIdentifyRun>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetIdentifyRunQueryOptions(runId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getPauseIdentifyRunUrl = (runId: string,) => {
+
+
+
+
+  return `/api/people/maintenance/identify-runs/${runId}/pause`
+}
+
+/**
+ * @summary Pause an identify-only run (assets already queued still finish)
+ */
+export const pauseIdentifyRun = async (runId: string, options?: Parameters<typeof customFetch>[1]): Promise<IdentifyRun> => {
+
+  return customFetch<IdentifyRun>(getPauseIdentifyRunUrl(runId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getPauseIdentifyRunMutationKey = () => ['pauseIdentifyRun'] as const;
+
+export const getPauseIdentifyRunMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof pauseIdentifyRun>>, TError,PauseIdentifyRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof pauseIdentifyRun>>, TError,PauseIdentifyRunMutationVariables, TContext> => {
+
+const mutationKey = getPauseIdentifyRunMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof pauseIdentifyRun>>, PauseIdentifyRunMutationVariables> = (props) => {
+          const {runId} = props ?? {};
+
+          return  pauseIdentifyRun(runId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PauseIdentifyRunMutationResult = NonNullable<Awaited<ReturnType<typeof pauseIdentifyRun>>>
+
+    export type PauseIdentifyRunMutationError = ErrorType<unknown>
+    export type PauseIdentifyRunMutationVariables = {runId: string}
+
+    /** @summary Pause an identify-only run (assets already queued still finish) */
+export const usePauseIdentifyRun = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof pauseIdentifyRun>>, TError,PauseIdentifyRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof pauseIdentifyRun>>,
+        TError,
+        PauseIdentifyRunMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPauseIdentifyRunMutationOptions(options), queryClient);
+    }
+
+export const getResumeIdentifyRunUrl = (runId: string,) => {
+
+
+
+
+  return `/api/people/maintenance/identify-runs/${runId}/resume`
+}
+
+/**
+ * @summary Resume a paused identify-only run
+ */
+export const resumeIdentifyRun = async (runId: string, options?: Parameters<typeof customFetch>[1]): Promise<IdentifyRun> => {
+
+  return customFetch<IdentifyRun>(getResumeIdentifyRunUrl(runId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getResumeIdentifyRunMutationKey = () => ['resumeIdentifyRun'] as const;
+
+export const getResumeIdentifyRunMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resumeIdentifyRun>>, TError,ResumeIdentifyRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof resumeIdentifyRun>>, TError,ResumeIdentifyRunMutationVariables, TContext> => {
+
+const mutationKey = getResumeIdentifyRunMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resumeIdentifyRun>>, ResumeIdentifyRunMutationVariables> = (props) => {
+          const {runId} = props ?? {};
+
+          return  resumeIdentifyRun(runId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResumeIdentifyRunMutationResult = NonNullable<Awaited<ReturnType<typeof resumeIdentifyRun>>>
+
+    export type ResumeIdentifyRunMutationError = ErrorType<unknown>
+    export type ResumeIdentifyRunMutationVariables = {runId: string}
+
+    /** @summary Resume a paused identify-only run */
+export const useResumeIdentifyRun = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resumeIdentifyRun>>, TError,ResumeIdentifyRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof resumeIdentifyRun>>,
+        TError,
+        ResumeIdentifyRunMutationVariables,
+        TContext
+      > => {
+      return useMutation(getResumeIdentifyRunMutationOptions(options), queryClient);
+    }
+
+export const getGetReanalyzePreviewUrl = () => {
+
+
+
+
+  return `/api/people/maintenance/reanalyze-preview`
+}
+
+/**
+ * @summary How many people Re-analyze Library would delete and how many assets it would queue (admin)
+ */
+export const getReanalyzePreview = async ( options?: Parameters<typeof customFetch>[1]): Promise<ReanalyzePreview> => {
+
+  return customFetch<ReanalyzePreview>(getGetReanalyzePreviewUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetReanalyzePreviewQueryKey = () => {
+    return [
+    `/api/people/maintenance/reanalyze-preview`
+    ] as const;
+    }
+
+
+export const getGetReanalyzePreviewQueryOptions = <TData = Awaited<ReturnType<typeof getReanalyzePreview>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReanalyzePreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetReanalyzePreviewQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getReanalyzePreview>>> = ({ signal }) => getReanalyzePreview({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReanalyzePreview>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetReanalyzePreviewQueryResult = NonNullable<Awaited<ReturnType<typeof getReanalyzePreview>>>
+export type GetReanalyzePreviewQueryError = ErrorType<unknown>
+
+
+/** @summary How many people Re-analyze Library would delete and how many assets it would queue (admin) */
+export function useGetReanalyzePreview<TData = Awaited<ReturnType<typeof getReanalyzePreview>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReanalyzePreview>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getReanalyzePreview>>,
+          TError,
+          Awaited<ReturnType<typeof getReanalyzePreview>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary How many people Re-analyze Library would delete and how many assets it would queue (admin) */
+export function useGetReanalyzePreview<TData = Awaited<ReturnType<typeof getReanalyzePreview>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReanalyzePreview>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getReanalyzePreview>>,
+          TError,
+          Awaited<ReturnType<typeof getReanalyzePreview>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary How many people Re-analyze Library would delete and how many assets it would queue (admin) */
+export function useGetReanalyzePreview<TData = Awaited<ReturnType<typeof getReanalyzePreview>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReanalyzePreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary How many people Re-analyze Library would delete and how many assets it would queue (admin) */
+export function useGetReanalyzePreview<TData = Awaited<ReturnType<typeof getReanalyzePreview>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReanalyzePreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetReanalyzePreviewQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getRunPeopleMaintenanceDryRunUrl = (kind: 'merge' | 'cleanup' | 'face-names' | 'duplicate-names',) => {
 

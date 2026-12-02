@@ -1654,6 +1654,110 @@ paths:
         "409":
           description: Report stale, already applied, or confirmation mismatch
 
+  /people/maintenance/identify-runs:
+    get:
+      operationId: listIdentifyRuns
+      tags: [people]
+      summary: Recent identify-only runs (admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentifyRunList"
+    post:
+      operationId: startIdentifyRun
+      tags: [people]
+      summary: Start an identify-only run that re-links voices and faces from lip-sync results (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IdentifyRunRequest"
+      responses:
+        "201":
+          description: Started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentifyRun"
+        "409":
+          description: Another run is not finished
+        "422":
+          description: Invalid scope
+
+  /people/maintenance/identify-runs/{run_id}:
+    get:
+      operationId: getIdentifyRun
+      tags: [people]
+      summary: One identify-only run with progress and its report (admin)
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentifyRun"
+
+  /people/maintenance/identify-runs/{run_id}/pause:
+    post:
+      operationId: pauseIdentifyRun
+      tags: [people]
+      summary: Pause an identify-only run (assets already queued still finish)
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Paused
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentifyRun"
+
+  /people/maintenance/identify-runs/{run_id}/resume:
+    post:
+      operationId: resumeIdentifyRun
+      tags: [people]
+      summary: Resume a paused identify-only run
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Resumed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentifyRun"
+
+  /people/maintenance/reanalyze-preview:
+    get:
+      operationId: getReanalyzePreview
+      tags: [people]
+      summary: How many people Re-analyze Library would delete and how many assets it would queue (admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReanalyzePreview"
+
   /people/maintenance/{kind}/dry-run:
     post:
       operationId: runPeopleMaintenanceDryRun
@@ -7565,6 +7669,69 @@ components:
           items:
             $ref: "#/components/schemas/GraphicsGeneration"
         total:
+          type: integer
+
+    IdentifyRunRequest:
+      type: object
+      required: [scope]
+      properties:
+        scope:
+          type: string
+          enum: [assets, person, library]
+        media_ids:
+          type: ["array", "null"]
+          items:
+            type: string
+        person_id:
+          type: ["string", "null"]
+
+    IdentifyRun:
+      type: object
+      required: [id, scope_kind, scope, status, total, created_at, counts]
+      properties:
+        id:
+          type: string
+        scope_kind:
+          type: string
+        scope:
+          type: object
+          additionalProperties: true
+        status:
+          type: string
+        total:
+          type: integer
+        created_by:
+          type: ["string", "null"]
+        created_at:
+          type: string
+        paused_at:
+          type: ["string", "null"]
+        finished_at:
+          type: ["string", "null"]
+        counts:
+          type: object
+          additionalProperties:
+            type: integer
+        report:
+          type: ["object", "null"]
+          additionalProperties: true
+
+    IdentifyRunList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/IdentifyRun"
+
+    ReanalyzePreview:
+      type: object
+      required: [people_to_delete, assets]
+      properties:
+        people_to_delete:
+          type: integer
+        assets:
           type: integer
 
     ReanalyzeResult:

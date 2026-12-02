@@ -87,3 +87,85 @@ def links_from_sync(rows):
         links[spk] = cid
         taken.add(cid)
     return links
+
+
+def plan_relink(appearances, links, confirmed_speakers=(), confirmed_clusters=()):
+    """Identify-only re-link of one asset (pure; same input -> same plan).
+
+    appearances: [{"id", "person_id", "speaker_label", "face_cluster_id", "off_camera"}]
+        — the asset's current person_appearances (the people already attached).
+    links: {speaker_label: face_cluster_id} from links_from_sync (lip-sync result).
+    confirmed_speakers / confirmed_clusters: labels and clusters in an editor's
+        confirmed samples for this asset; rows holding them are left as they are.
+
+    Each voice gets the face it was lip-synced to, or none (off-camera
+    narration). A face that was tied to a voice without lip-sync agreement is
+    no longer tied to it. A face-only row for a face that is now linked to a
+    voice is folded into that voice's row. People are never created or
+    removed here; rows are only updated or (folded face-only rows) deleted.
+    """
+    confirmed_speakers, confirmed_clusters = set(confirmed_speakers), set(confirmed_clusters)
+    rows_by_label: dict[str, list] = {}
+    face_rows = []
+    for a in appearances:
+        if a.get("speaker_label"):
+            rows_by_label.setdefault(a["speaker_label"], []).append(a)
+        elif a.get("face_cluster_id"):
+            face_rows.append(a)
+
+    out = {"updates": [], "deletes": [], "linked": [], "made_off_camera": [], "detached_faces": [],
+           "folded_face_rows": [], "kept_confirmed": [], "conflicts": [], "speakers_without_person": [],
+           "ambiguous_speakers": [], "affected_people": set()}
+
+    locked_clusters = set(confirmed_clusters)
+    plain: list[tuple[str, dict]] = []
+    for label in sorted(rows_by_label):
+        rows = rows_by_label[label]
+        if len(rows) > 1:
+            out["ambiguous_speakers"].append({"speaker_label": label, "people": sorted(r["person_id"] for r in rows)})
+            locked_clusters.update(r["face_cluster_id"] for r in rows if r.get("face_cluster_id"))
+            continue
+        row = rows[0]
+        if label in confirmed_speakers or (row.get("face_cluster_id") in confirmed_clusters):
+            out["kept_confirmed"].append({"speaker_label": label, "person_id": row["person_id"]})
+            if row.get("face_cluster_id"):
+                locked_clusters.add(row["face_cluster_id"])
+            continue
+        plain.append((label, row))
+
+    targets: dict[str, str | None] = {}
+    for label, row in plain:
+        target = links.get(label)
+        if target is not None and target in locked_clusters:
+            out["conflicts"].append({"speaker_label": label, "person_id": row["person_id"], "face_cluster_id": target})
+            targets[label] = row.get("face_cluster_id")  # left as it is
+            continue
+        targets[label] = target
+    linked_now = {c for c in targets.values() if c}
+
+    for label, row in plain:
+        new_cid = targets[label]
+        conflict = any(c["speaker_label"] == label for c in out["conflicts"])
+        new_off = bool(row.get("off_camera")) if conflict else new_cid is None
+        old_cid = row.get("face_cluster_id")
+        if (old_cid, bool(row.get("off_camera"))) == (new_cid, new_off):
+            continue
+        out["updates"].append({"id": row["id"], "face_cluster_id": new_cid, "off_camera": new_off})
+        out["affected_people"].add(row["person_id"])
+        if new_cid and new_cid != old_cid:
+            out["linked"].append({"speaker_label": label, "person_id": row["person_id"], "face_cluster_id": new_cid})
+        if new_cid is None and new_off:
+            out["made_off_camera"].append({"speaker_label": label, "person_id": row["person_id"]})
+        if old_cid and old_cid != new_cid and old_cid not in linked_now:
+            out["detached_faces"].append({"face_cluster_id": old_cid, "person_id": row["person_id"],
+                                          "speaker_label": label})
+
+    for a in face_rows:
+        if a["face_cluster_id"] in linked_now and a["face_cluster_id"] not in locked_clusters:
+            out["deletes"].append(a["id"])
+            out["folded_face_rows"].append({"face_cluster_id": a["face_cluster_id"], "person_id": a["person_id"]})
+            out["affected_people"].add(a["person_id"])
+
+    out["speakers_without_person"] = sorted(set(links) - set(rows_by_label))
+    out["affected_people"] = sorted(out["affected_people"])
+    return out
