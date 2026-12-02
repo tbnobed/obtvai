@@ -91,3 +91,4 @@
 - [Production deploy reality](production-deploy-reality.md) — prod runs overlay images from compose.json files, not a checkout; old-host checkout is the retired stack.
 - [Celery Redis priorities](celery-redis-pitfalls.md) — kombu BRPOPs all queues' priority 0 before any priority 9; backfill publishes at 9; move queued msgs atomically via Lua.
 - [Person profile sampling](person-profile-sampling.md) — bios must sample many assets; host speech about guests poisons bios; manual names keep bio until rebuild.
+- [Identify-only re-link runs](identify-relink-runs.md) — confirmed samples beat lip-sync; detached faces stay unattached; user starts runs; Curator import status follows ingest job.
