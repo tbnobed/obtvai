@@ -692,6 +692,15 @@ def identify_people(self, media_id: str, job_id: str):
             k = normalize_name(n)
             return name_equiv.get(k, k)
 
+        # Names an editor rejected ("None of these are this person"): never
+        # given from a transcript again, only kept as a legacy suggestion.
+        try:
+            rejected_names = {r[0] for r in db.execute(text(
+                "SELECT name_key FROM person_rejected_names")).fetchall()}
+        except Exception:
+            db.rollback()
+            rejected_names = set()
+
         active_names = {
             _name_key(p[1]) for p in people
             if p[2] is not None and _status(p) == STATUS_ACTIVE and not is_machine_label(p[1])
@@ -773,8 +782,10 @@ def identify_people(self, media_id: str, job_id: str):
                 pid = str(uuid.uuid4())
                 tok, mdl = _ensure_llm()
                 name = _extract_name(db, media_id, spk, tok, mdl)
-                name_hint = None
-                if name and _name_key(name) in active_names:
+                name_hint = name_hint_source = None
+                if name and (_name_key(name) in rejected_names or normalize_name(name) in rejected_names):
+                    name_hint, name_hint_source, name = name, "legacy_transcript_guess", None
+                elif name and _name_key(name) in active_names:
                     # A name match alone never attaches: the prints above did
                     # not match that person, so this stays a separate unnamed
                     # person carrying the name as a hint for the review queue.
@@ -788,9 +799,10 @@ def identify_people(self, media_id: str, job_id: str):
                     name_source = None
                 db.execute(
                     text("""
-                        INSERT INTO people (id, display_name, name_source, name_hint, status, anchor,
-                                            thumbnail_url, voice_embedding, face_embedding, created_at)
-                        VALUES (:id, :name, :src, :hint, 'active', FALSE,
+                        INSERT INTO people (id, display_name, name_source, name_hint, name_hint_source,
+                                            status, anchor, thumbnail_url, voice_embedding, face_embedding,
+                                            created_at)
+                        VALUES (:id, :name, :src, :hint, :hint_src, 'active', FALSE,
                                 :thumb, CAST(:voice AS jsonb), CAST(:face AS jsonb), :now)
                     """),
                     {
@@ -798,6 +810,7 @@ def identify_people(self, media_id: str, job_id: str):
                         "name": name,
                         "src": name_source,
                         "hint": name_hint,
+                        "hint_src": name_hint_source,
                         "thumb": cluster[2] if cluster else None,
                         "voice": json.dumps([float(x) for x in voice]) if voice else None,
                         "face": json.dumps([float(x) for x in face]) if face else None,
@@ -813,7 +826,9 @@ def identify_people(self, media_id: str, job_id: str):
                 append_log(
                     db, job_id,
                     f"New person: {name} (speaker {spk})"
-                    + (f" — name hint '{name_hint}' kept separate: prints did not match" if name_hint else ""),
+                    + (f" — transcript name '{name_hint}' was rejected by an editor; kept as a legacy suggestion"
+                       if name_hint_source else
+                       f" — name hint '{name_hint}' kept separate: prints did not match" if name_hint else ""),
                 )
             elif _status(match) != STATUS_ACTIVE or (len(match) > 7 and match[7]):
                 # Anchors keep their fixed confirmed-sample centroid; held,

@@ -7,6 +7,7 @@ import {
   getListPeopleMaintenanceReportsQueryKey,
   getGetSamePersonQueueQueryKey,
   getListPeopleQueryKey,
+  useUndoNameRemoval,
 } from "@workspace/api-client-react";
 import { ChevronDown, ChevronRight, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,8 @@ import { Badge } from "@/components/ui/badge";
 type Member = {
   id: string;
   display_name: string;
+  name_source: string | null;
+  anchor: boolean;
   asset_count: number;
   action: "merge" | "unname" | "queue" | "list";
   reason: string;
@@ -61,7 +64,42 @@ function MemberRow({ m, done }: { m: Member; done: boolean }) {
   );
 }
 
-function GroupCard({ g, applied, prefix }: { g: Group | Variant; applied: Set<string>; prefix?: string }) {
+type GroupAction = {
+  pending: boolean;
+  reportOpen: boolean;
+  rejected: { group_id: string; name: string; batch_id: string; removed: number }[];
+  onReject: (g: Group, autoCount: number) => void;
+  onUndo: (batchId: string, name: string) => void;
+};
+
+function NoneOfThese({ g, applied, act }: { g: Group; applied: Set<string>; act: GroupAction }) {
+  const auto = g.members.filter((m) => m.name_source === "auto" && !m.anchor);
+  const kept = g.members.length - auto.length + (g.target ? 1 : 0);
+  const done = act.rejected.find((r) => r.group_id === g.id);
+  if (applied.has(`reject:${g.id}`)) {
+    return (
+      <div className="flex items-center gap-2 mt-2 text-xs">
+        <Badge variant="outline">none of these · name rejected</Badge>
+        {done && (
+          <Button size="sm" variant="ghost" className="h-6 text-xs" disabled={act.pending} onClick={() => act.onUndo(done.batch_id, g.name)}>
+            Undo
+          </Button>
+        )}
+      </div>
+    );
+  }
+  if (!act.reportOpen || !auto.length) return null;
+  return (
+    <div className="flex items-center gap-2 mt-2">
+      <Button size="sm" variant="outline" className="h-7 text-xs" disabled={act.pending} onClick={() => act.onReject(g, auto.length)}>
+        None of these are this person ({auto.length})
+      </Button>
+      {kept > 0 && <span className="text-xs text-muted-foreground">{kept} named or confirmed by hand keep the name</span>}
+    </div>
+  );
+}
+
+function GroupCard({ g, applied, prefix, act }: { g: Group | Variant; applied: Set<string>; prefix?: string; act?: GroupAction }) {
   const [open, setOpen] = useState(false);
   const counts = (["merge", "unname", "queue", "list"] as const)
     .map((a) => [a, g.members.filter((m) => m.action === a).length] as const)
@@ -90,6 +128,7 @@ function GroupCard({ g, applied, prefix }: { g: Group | Variant; applied: Set<st
               <MemberRow key={m.id} m={m} done={applied.has(`${prefix ? prefix + "#" : ""}${m.action}:${m.id}`)} />
             ))}
           </ul>
+          {act && "name" in g && <NoneOfThese g={g} applied={applied} act={act} />}
         </div>
       )}
     </div>
@@ -137,6 +176,31 @@ export default function DuplicateNamesReport({ report }: { report: { id: string;
       </Button>
     ) : null;
 
+  const undo = useUndoNameRemoval();
+  const groupAction: GroupAction = {
+    pending: apply.isPending || undo.isPending,
+    reportOpen: open,
+    rejected: report.result?.rejected_names ?? [],
+    onReject: (g, n) =>
+      run([`reject:${g.id}`],
+        `None of these are ${g.name}? The name is removed from the ${n} automatically named ${n === 1 ? "person" : "people"} in this group ` +
+        `(they move to Unidentified; the old name stays only as a legacy transcript guess), and "${g.name}" is recorded as rejected so ` +
+        `identification never gives it to anyone from a transcript again. People named or confirmed by hand keep the name. ` +
+        `Recorded in the Audit Log; can be undone here.`),
+    onUndo: (batchId, name) => {
+      if (!window.confirm(`Undo "None of these" for ${name}? The names come back and the rejection is lifted.`)) return;
+      setError(null);
+      setMsg(null);
+      undo.mutate({ batchId }, {
+        onSuccess: (r) => {
+          setMsg(`Restored ${r.restored} name${r.restored === 1 ? "" : "s"}${r.skipped ? `, ${r.skipped} renamed or merged since were left as they are` : ""}${r.rejections_lifted?.length ? `; ${r.rejections_lifted.join(", ")} is no longer rejected` : ""}.`);
+          qc.invalidateQueries({ queryKey: getListPeopleQueryKey() });
+        },
+        onError: (e) => setError(errDetail(e, "Undo failed")),
+      });
+    },
+  };
+
   const legacyMovable = legacy.filter((p) => !p.anchor && !p.review_required && !applied.has(`legacy:${p.id}`)).length;
 
   return (
@@ -160,7 +224,7 @@ export default function DuplicateNamesReport({ report }: { report: { id: string;
           {counts.merge ?? 0} merge · {counts.unname ?? 0} remove name · {counts.queue ?? 0} voice only · {counts.listed ?? 0} no change
         </p>
         <div className="flex flex-col gap-1.5">
-          {groups.map((g) => <GroupCard key={g.id} g={g} applied={applied} />)}
+          {groups.map((g) => <GroupCard key={g.id} g={g} applied={applied} act={groupAction} />)}
           {!groups.length && <p className="text-sm text-muted-foreground">No duplicate names.</p>}
         </div>
       </section>

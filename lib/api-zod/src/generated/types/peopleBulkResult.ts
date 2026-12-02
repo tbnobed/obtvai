@@ -10,4 +10,6 @@ export interface PeopleBulkResult {
   action: string;
   changed: number;
   skipped?: string[];
+  /** @nullable */
+  batch_id?: string | null;
 }

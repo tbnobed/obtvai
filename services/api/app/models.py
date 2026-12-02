@@ -886,6 +886,39 @@ class PersonNameEquivalence(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
+class PersonNameRemoval(Base):
+    """One "Remove name" (Select mode, or a duplicate-names group marked
+    "None of these are this person"). Kept for undo, per batch or per person."""
+    __tablename__ = "person_name_removals"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
+    batch_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    person_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    old_name: Mapped[str] = mapped_column(String, nullable=False)
+    old_name_source: Mapped[str | None] = mapped_column(String, nullable=True)
+    old_anchor: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    new_name: Mapped[str] = mapped_column(String, nullable=False)
+    via: Mapped[str] = mapped_column(String, nullable=False)
+    created_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    undone_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class PersonRejectedName(Base):
+    """A name an editor said belongs to none of the people carrying it.
+    Identification never gives it (or an approved spelling of it) to anyone
+    from a transcript; it is kept only as a legacy suggestion. Key is the
+    normalize_name() value, canonical through person_name_equivalences."""
+    __tablename__ = "person_rejected_names"
+
+    name_key: Mapped[str] = mapped_column(String, primary_key=True)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    batch_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    report_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    rejected_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 class ActiveSpeakerRun(Base):
     """One active-speaker-detection pass over an asset. Its presence tells
     identify that speaker↔face links may only come from lip-sync evidence."""

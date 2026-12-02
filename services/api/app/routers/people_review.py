@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import name_removal as nr
 from .. import people_maintenance as pm
 from ..auth import current_user, require_admin
 from ..database import AsyncSessionLocal, get_db
@@ -20,7 +21,7 @@ from ..identity_rules import (
 )
 from ..models import PeopleMaintenanceReport, Person, PersonPairDecision
 from ..schemas import (
-    MaintenanceApplyIn, MaintenanceReportListOut, MaintenanceReportOut, MaintenanceReportSummaryOut,
+    MaintenanceApplyIn, MaintenanceReportListOut, NameRemovalUndoOut, MaintenanceReportOut, MaintenanceReportSummaryOut,
     PeopleBulkIn, PeopleBulkOut, PersonBriefOut, PersonConfirmIn, ReviewGridItemOut, ReviewGridOut,
     SamePersonDecisionIn, SamePersonPairOut, SamePersonQueueOut,
 )
@@ -61,6 +62,25 @@ async def bulk_people(body: PeopleBulkIn, request: Request, db: AsyncSession = D
                 continue
             await pm.merge_into(db, target, src, actor=user, via="bulk merge")
             changed += 1
+    elif body.action == "unname":
+        targets, names = [], []
+        for pid in ids:
+            p = await db.get(Person, pid)
+            if (not p or p.status not in (STATUS_ACTIVE, STATUS_HELD) or not nr.has_removable_name(p)
+                    or (nr.is_protected(p) and not body.confirm_protected)):
+                skipped.append(pid)
+                continue
+            targets.append(p)
+        if targets:
+            batch_id, removed = await nr.remove_names(db, targets, actor_name=pm._actor_name(user),
+                                                      via="select mode")
+            changed = len(removed)
+            pm._audit(db, user, "/people/bulk/unname", {
+                "action": "remove_name", "batch_id": batch_id, "count": changed, "people": removed[:200],
+                "undo": f"POST /api/people/name-removals/{batch_id}/undo, or Restore name on each person's page",
+            })
+            await db.commit()
+            return PeopleBulkOut(action=body.action, changed=changed, skipped=skipped, batch_id=batch_id)
     else:
         status = _STATUS_FOR_ACTION[body.action]
         names = []
@@ -82,6 +102,34 @@ async def bulk_people(body: PeopleBulkIn, request: Request, db: AsyncSession = D
             })
     await db.commit()
     return PeopleBulkOut(action=body.action, changed=changed, skipped=skipped)
+
+
+@router.post("/name-removals/{batch_id}/undo", response_model=NameRemovalUndoOut)
+async def undo_name_removal(batch_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """Give back every name a Remove name batch took, and lift the name
+    rejection it made. People renamed, merged or deleted since are skipped."""
+    user = current_user(request)
+    await db.execute(text(pm.IDENTIFY_LOCK))
+    out = await nr.undo_batch(db, batch_id)
+    if not out["restored"] and not out["skipped"] and not out["rejections_lifted"]:
+        raise HTTPException(status_code=404, detail="Nothing to undo for this batch")
+    pm._audit(db, user, f"/people/name-removals/{batch_id}/undo", {"action": "undo_remove_name", **out})
+    await db.commit()
+    return NameRemovalUndoOut(restored=len(out["restored"]), skipped=len(out["skipped"]),
+                              rejections_lifted=out["rejections_lifted"])
+
+
+@router.post("/{id}/restore-name", response_model=NameRemovalUndoOut)
+async def restore_name(id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """Undo the latest Remove name for one person."""
+    user = current_user(request)
+    await db.execute(text(pm.IDENTIFY_LOCK))
+    out = await nr.restore_person(db, id)
+    if out is None:
+        raise HTTPException(status_code=409, detail="No removed name to restore (renamed since, or never removed)")
+    pm._audit(db, user, f"/people/{id}/restore-name", {"action": "undo_remove_name", "people": [out]})
+    await db.commit()
+    return NameRemovalUndoOut(restored=1, skipped=0)
 
 
 @router.get("/{id}/review-grid", response_model=ReviewGridOut)

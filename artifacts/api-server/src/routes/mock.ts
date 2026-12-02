@@ -3440,6 +3440,33 @@ const pairDecisions = new Set<string>();
 const sampleKey = (m: string, s: string | null | undefined, f: string | null | undefined) => `${m}|${s ?? ""}|${f ?? ""}`;
 const maintenanceReports: any[] = [];
 
+// Remove name batches (mirrors services/api/app/name_removal.py).
+const nameRemovals: Record<string, any[]> = {};
+const rejectedNames: Record<string, string> = {};
+const restoreRemoval = (rec: any) => {
+  const p: any = people.find((x) => x.id === rec.id);
+  if (rec.undone || !p || p.display_name !== rec.new_name || p.name_source != null || p.name_hint !== rec.old_name) return false;
+  p.display_name = rec.old_name; p.name_source = rec.old_name_source; p.anchor = rec.old_anchor;
+  p.name_hint = null; p.name_hint_source = null; rec.undone = true;
+  return true;
+};
+
+router.post("/people/name-removals/:batchId/undo", (req, res) => {
+  const recs = nameRemovals[req.params.batchId];
+  if (!recs) { res.status(404).json({ detail: "Nothing to undo for this batch" }); return; }
+  let restored = 0, skippedN = 0;
+  for (const rec of recs) { if (rec.undone) continue; if (restoreRemoval(rec)) restored++; else skippedN++; }
+  const lifted = Object.entries(rejectedNames).filter(([, b]) => b === req.params.batchId).map(([k]) => k);
+  lifted.forEach((k) => delete rejectedNames[k]);
+  res.json({ restored, skipped: skippedN, rejections_lifted: lifted });
+});
+
+router.post("/people/:id/restore-name", (req, res) => {
+  const rec = Object.values(nameRemovals).flat().reverse().find((r) => r.id === req.params.id && !r.undone);
+  if (!rec || !restoreRemoval(rec)) { res.status(409).json({ detail: "No removed name to restore (renamed since, or never removed)" }); return; }
+  res.json({ restored: 1, skipped: 0 });
+});
+
 router.post("/people/bulk", (req, res) => {
   const { action, person_ids, target_person_id } = req.body ?? {};
   const ids: string[] = Array.from(new Set(Array.isArray(person_ids) ? person_ids : []));
@@ -3463,6 +3490,19 @@ router.post("/people/bulk", (req, res) => {
       people.splice(idx, 1);
       changed++;
     }
+  } else if (action === "unname") {
+    const batch = `batch-${Date.now()}`;
+    const recs: any[] = [];
+    for (const id of ids) {
+      const p: any = people.find((x) => x.id === id);
+      if (!p || !p.name_source || MACHINE_LABEL.test(p.display_name) || ((p.name_source === "manual" || p.anchor) && !req.body?.confirm_protected)) { skipped.push(id); continue; }
+      recs.push({ id, old_name: p.display_name, old_name_source: p.name_source, old_anchor: !!p.anchor });
+      p.name_hint = p.display_name; p.name_hint_source = "legacy_transcript_guess";
+      p.display_name = `Person ${people.length + 100 + recs.length}`; p.name_source = null; p.anchor = false;
+      recs[recs.length - 1].new_name = p.display_name;
+    }
+    nameRemovals[batch] = recs;
+    res.json({ action, changed: recs.length, skipped, batch_id: recs.length ? batch : null }); return;
   } else {
     const status = ({ archive: "archived", reject: "rejected", restore: "active", release: "active" } as Record<string, string>)[action];
     if (!status) { res.status(422).json({ detail: "Unknown action" }); return; }
@@ -3568,7 +3608,26 @@ router.post("/people/maintenance/reports/:reportId/apply", (req, res) => {
   if (r.status !== "ready") { res.status(409).json({ detail: `Report is ${r.status}; run a new dry run` }); return; }
   if (r.kind === "duplicate-names") {
     const ids: string[] = req.body?.item_ids ?? [];
-    r.result = { ...(r.result ?? {}), applied_ids: [...(r.result?.applied_ids ?? []), ...ids] };
+    const rejected: any[] = [];
+    for (const item of ids.filter((x) => x.startsWith("reject:"))) {
+      const g = r.report.groups.find((x: any) => `reject:${x.id}` === item);
+      if (!g) { res.status(409).json({ detail: `Unknown name group ${item}` }); return; }
+      const batch = `batch-${Date.now()}`;
+      const recs: any[] = [];
+      for (const m of g.members.filter((x: any) => x.name_source === "auto" && !x.anchor)) {
+        const p: any = people.find((x) => x.id === m.id);
+        if (!p || p.display_name !== m.display_name) continue;
+        recs.push({ id: p.id, old_name: p.display_name, old_name_source: p.name_source, old_anchor: false });
+        p.name_hint = p.display_name; p.name_hint_source = "legacy_transcript_guess";
+        p.display_name = `Person ${people.length + 200 + recs.length}`; p.name_source = null;
+        recs[recs.length - 1].new_name = p.display_name;
+      }
+      nameRemovals[batch] = recs;
+      rejectedNames[g.name] = batch;
+      rejected.push({ group_id: g.id, name: g.name, batch_id: batch, removed: recs.length });
+    }
+    r.result = { ...(r.result ?? {}), applied_ids: [...(r.result?.applied_ids ?? []), ...ids],
+                 rejected_names: [...(r.result?.rejected_names ?? []), ...rejected] };
     r.applied_at = new Date().toISOString(); r.applied_by = "admin";
     res.json({ applied: 0, skipped: [] }); return;
   }

@@ -310,8 +310,15 @@ async def apply(db: AsyncSession, row, item_ids: list[str] | None, *, actor, aud
     for m in report.get("legacy", []):
         by_section["legacy"].append((f"legacy:{m['id']}", m, None))
     variants = {v["id"]: v for v in report.get("variants", [])}
+    groups = {g["id"]: g for g in report.get("groups", [])}
+    rejections = []
     for w in wanted:
         sec, _, rest = w.partition(":")
+        if sec == "reject":
+            if rest not in groups:
+                raise ValueError(f"Unknown name group {rest}")
+            rejections.append(groups[rest])
+            continue
         if sec == "variant":
             v = variants.get(w)
             if not v:
@@ -327,10 +334,34 @@ async def apply(db: AsyncSession, row, item_ids: list[str] | None, *, actor, aud
             raise ValueError(f"Unknown item {w}")
         tasks += [t for t in by_section[sec] if rest == "*" or t[0] == w]
 
-    applied, skipped, queued, unnamed, equiv = [], [], [], [], []
-    number = await _next_person_number(db)
     user = getattr(actor, "username", actor if isinstance(actor, str) else None)
 
+    applied, skipped, queued, unnamed, equiv = [], [], [], [], []
+    rejected_out = []
+    for g in rejections:
+        item = f"reject:{g['id']}"
+        if item in done:
+            continue
+        from . import name_removal as nr
+        people = []
+        for m in g["members"]:
+            if m["anchor"] or m["name_source"] != "auto":
+                continue  # named or confirmed by hand: not touched
+            p = await db.get(Person, m["id"])
+            if (not p or p.status not in (STATUS_ACTIVE, STATUS_HELD) or p.anchor
+                    or p.name_source != "auto" or p.display_name != m["display_name"]):
+                skipped.append({"id": f"{item}:{m['id']}", "reason": "renamed, confirmed or removed since the report"})
+                continue
+            people.append(p)
+        batch_id, removed = await nr.remove_names(db, people, actor_name=user, via=f"duplicate-names {row.id} none-of-these")
+        key = g["id"].split(":", 1)[1]
+        await nr.reject_name(db, g["name"], key, actor_name=user, batch_id=batch_id, report_id=row.id)
+        unnamed += [{**r, "batch_id": batch_id} for r in removed]
+        rejected_out.append({"group_id": g["id"], "name": g["name"], "batch_id": batch_id, "removed": len(removed)})
+        applied.append(item)
+        await db.flush()
+
+    number = await _next_person_number(db)
     for v in variant_approvals:
         if v["id"] in done:
             continue
@@ -409,8 +440,11 @@ async def apply(db: AsyncSession, row, item_ids: list[str] | None, *, actor, aud
     audit(db, actor, "/people/maintenance/duplicate-names/apply", {
         "action": "duplicate_names", "report_id": row.id, "items": wanted[:50], "applied": len(applied),
         "unnamed": unnamed[:500], "queued_for_review": len(queued), "equivalences": equiv,
+        "rejected_names": rejected_out,
         "undo": "Unmerge from the person's page; removed names: "
-                f"python -m app.people_maintenance duplicate-names --undo-unname {row.id}",
+                f"python -m app.people_maintenance duplicate-names --undo-unname {row.id}"
+                + "".join(f"; None of these ({r['name']}): POST /api/people/name-removals/{r['batch_id']}/undo"
+                          for r in rejected_out),
     })
     result = {
         "applied_ids": sorted(done | set(applied)),
@@ -419,12 +453,13 @@ async def apply(db: AsyncSession, row, item_ids: list[str] | None, *, actor, aud
         "queued_pairs": (prev.get("queued_pairs") or []) + queued,
         "unnamed": (prev.get("unnamed") or []) + unnamed,
         "equivalences": (prev.get("equivalences") or []) + equiv,
+        "rejected_names": (prev.get("rejected_names") or []) + rejected_out,
     }
     row.result = result
     row.applied_at = datetime.utcnow()
     row.applied_by = user
     return {"applied": len(applied), "skipped": skipped, "queued_for_review": len(queued),
-            "unnamed": len(unnamed), "equivalences": len(equiv)}
+            "unnamed": len(unnamed), "equivalences": len(equiv), "rejected_names": rejected_out}
 
 
 async def undo_unname(db: AsyncSession, row) -> int:

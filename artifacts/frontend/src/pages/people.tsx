@@ -5,6 +5,7 @@ import {
   useUpdatePerson,
   useDeletePerson,
   useBulkPeople,
+  useUndoNameRemoval,
   getListPeopleQueryKey,
   getGetSamePersonQueueQueryKey,
   type Person,
@@ -36,6 +37,8 @@ import {
   RotateCcw,
   GitMerge,
   PauseCircle,
+  Undo2,
+  UserX,
   EyeOff,
   Eye,
 } from "lucide-react";
@@ -192,6 +195,8 @@ export default function People() {
   const bulk = useBulkPeople();
   const queryClient = useQueryClient();
   const [queuedMessage, setQueuedMessage] = useState<string | null>(null);
+  const [undoBatch, setUndoBatch] = useState<string | null>(null);
+  const undoRemoval = useUndoNameRemoval();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
 
@@ -270,6 +275,7 @@ export default function People() {
       {
         onSuccess: (r) => {
           const verb = { archive: "Archived", reject: "Marked as not a person:", restore: "Restored", release: "Released", merge: "Merged" }[action];
+          setUndoBatch(null);
           setQueuedMessage(`${verb} ${r.changed} of ${ids.length}${r.skipped?.length ? ` (${r.skipped.length} skipped)` : ""}${ids.length <= 3 ? ` — ${names.join(", ")}` : ""}.`);
           setSelected(new Map());
           setMergeTarget(null);
@@ -278,6 +284,55 @@ export default function People() {
         },
         onError: (e) => setQueuedMessage((e as { data?: { detail?: string } })?.data?.detail ?? "That action failed — check the API server."),
       }
+    );
+  };
+
+  const runUnname = () => {
+    const chosen = [...selected.values()];
+    if (!chosen.length || bulk.isPending) return;
+    const named = chosen.filter((p) => p.name_source != null);
+    if (!named.length) {
+      setQueuedMessage("None of the selected people has a name to remove.");
+      return;
+    }
+    const byHand = named.filter((p) => p.name_source === "manual" || p.anchor);
+    if (!window.confirm(
+      `Remove the name from ${named.length} selected? They move to Unidentified; the old name stays only as a ` +
+      `"legacy transcript guess" suggestion that is never applied or used for matching. This is recorded in the Audit Log and can be undone.`,
+    )) return;
+    if (byHand.length && !window.confirm(
+      `Warning: ${byHand.length} of them ${byHand.length === 1 ? "was" : "were"} named or confirmed by hand — ` +
+      `${byHand.slice(0, 8).map((p) => p.display_name).join(", ")}${byHand.length > 8 ? ` and ${byHand.length - 8} more` : ""}. ` +
+      `Removing the name also removes the confirmation (it comes back if you undo). Remove their names too?`,
+    )) return;
+    bulk.mutate(
+      { data: { action: "unname", person_ids: named.map((p) => p.id), confirm_protected: byHand.length > 0 } },
+      {
+        onSuccess: (r) => {
+          const skipped = r.skipped?.length ?? 0;
+          setQueuedMessage(`Removed ${r.changed} name${r.changed === 1 ? "" : "s"}${skipped ? ` (${skipped} skipped — changed since loading)` : ""}${named.length <= 3 ? ` — ${named.map((p) => p.display_name).join(", ")}` : ""}.`);
+          setUndoBatch(r.batch_id ?? null);
+          setSelected(new Map());
+          setMergeTarget(null);
+          queryClient.invalidateQueries({ queryKey: getListPeopleQueryKey() });
+        },
+        onError: (e) => setQueuedMessage((e as { data?: { detail?: string } })?.data?.detail ?? "Remove name failed — check the API server."),
+      },
+    );
+  };
+
+  const runUndoRemoval = () => {
+    if (!undoBatch || undoRemoval.isPending) return;
+    undoRemoval.mutate(
+      { batchId: undoBatch },
+      {
+        onSuccess: (r) => {
+          setQueuedMessage(`Restored ${r.restored} name${r.restored === 1 ? "" : "s"}${r.skipped ? ` (${r.skipped} renamed or merged since — left as they are)` : ""}.`);
+          setUndoBatch(null);
+          queryClient.invalidateQueries({ queryKey: getListPeopleQueryKey() });
+        },
+        onError: (e) => setQueuedMessage((e as { data?: { detail?: string } })?.data?.detail ?? "Undo failed — check the API server."),
+      },
     );
   };
 
@@ -327,6 +382,11 @@ export default function People() {
           <div className="mb-6 px-4 py-3 rounded-xl border border-primary/20 bg-primary/5 text-sm text-primary shadow-sm flex items-center gap-3">
             <Check className="h-4 w-4 shrink-0" />
             {queuedMessage}
+            {undoBatch && (
+              <Button size="sm" variant="outline" className="ml-auto h-7" disabled={undoRemoval.isPending} onClick={runUndoRemoval}>
+                <Undo2 className="h-3.5 w-3.5 mr-1" /> Undo
+              </Button>
+            )}
           </div>
         )}
 
@@ -378,6 +438,10 @@ export default function People() {
                     <GitMerge className="h-4 w-4 mr-1" /> Merge
                   </Button>
                 </div>
+                <Button size="sm" variant="outline" disabled={!selected.size || bulk.isPending} onClick={runUnname}
+                  title="Move to Unidentified; the old name stays as a legacy transcript guess">
+                  <UserX className="h-4 w-4 mr-1" /> Remove name
+                </Button>
                 <Button size="sm" variant="outline" disabled={!selected.size || bulk.isPending} onClick={() => runBulk("reject")}>
                   <Ban className="h-4 w-4 mr-1" /> Not a person
                 </Button>

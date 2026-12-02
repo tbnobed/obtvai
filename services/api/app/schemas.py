@@ -827,15 +827,25 @@ class ReviewGridOut(BaseModel):
 
 
 class PeopleBulkIn(BaseModel):
-    action: Literal["archive", "reject", "restore", "release", "merge"]
+    action: Literal["archive", "reject", "restore", "release", "merge", "unname"]
     person_ids: List[str] = Field(min_length=1, max_length=500)
     target_person_id: Optional[str] = None
+    # unname: people named or confirmed by hand are skipped unless the
+    # editor accepted the warning.
+    confirm_protected: bool = False
 
 
 class PeopleBulkOut(BaseModel):
     action: str
     changed: int
     skipped: List[str] = []
+    batch_id: Optional[str] = None
+
+
+class NameRemovalUndoOut(BaseModel):
+    restored: int
+    skipped: int
+    rejections_lifted: List[str] = []
 
 
 class PersonBriefOut(BaseModel):

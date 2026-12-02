@@ -160,6 +160,7 @@ import type {
   MediaUploadInput,
   MessageOut,
   MonitorStatus,
+  NameRemovalUndoResult,
   NotificationSettings,
   NotificationSettingsInput,
   NotificationTestInput,
@@ -6349,7 +6350,7 @@ export const getBulkPeopleUrl = () => {
 }
 
 /**
- * @summary Multi-select actions: archive, not a person (reject), restore, release hold, merge into one
+ * @summary Multi-select actions: archive, not a person (reject), restore, release hold, merge into one, remove name
  */
 export const bulkPeople = async (peopleBulkRequest: PeopleBulkRequest, options?: Parameters<typeof customFetch>[1]): Promise<PeopleBulkResult> => {
 
@@ -6400,7 +6401,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type BulkPeopleMutationError = ErrorType<unknown>
     export type BulkPeopleMutationVariables = {data: BodyType<PeopleBulkRequest>}
 
-    /** @summary Multi-select actions: archive, not a person (reject), restore, release hold, merge into one */
+    /** @summary Multi-select actions: archive, not a person (reject), restore, release hold, merge into one, remove name */
 export const useBulkPeople = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof bulkPeople>>, TError,BulkPeopleMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -6410,6 +6411,150 @@ export const useBulkPeople = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getBulkPeopleMutationOptions(options), queryClient);
+    }
+
+export const getUndoNameRemovalUrl = (batchId: string,) => {
+
+
+
+
+  return `/api/people/name-removals/${batchId}/undo`
+}
+
+/**
+ * @summary Give back every name a Remove name batch took (and lift its name rejection)
+ */
+export const undoNameRemoval = async (batchId: string, options?: Parameters<typeof customFetch>[1]): Promise<NameRemovalUndoResult> => {
+
+  return customFetch<NameRemovalUndoResult>(getUndoNameRemovalUrl(batchId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getUndoNameRemovalMutationKey = () => ['undoNameRemoval'] as const;
+
+export const getUndoNameRemovalMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof undoNameRemoval>>, TError,UndoNameRemovalMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof undoNameRemoval>>, TError,UndoNameRemovalMutationVariables, TContext> => {
+
+const mutationKey = getUndoNameRemovalMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof undoNameRemoval>>, UndoNameRemovalMutationVariables> = (props) => {
+          const {batchId} = props ?? {};
+
+          return  undoNameRemoval(batchId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UndoNameRemovalMutationResult = NonNullable<Awaited<ReturnType<typeof undoNameRemoval>>>
+
+    export type UndoNameRemovalMutationError = ErrorType<void>
+    export type UndoNameRemovalMutationVariables = {batchId: string}
+
+    /** @summary Give back every name a Remove name batch took (and lift its name rejection) */
+export const useUndoNameRemoval = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof undoNameRemoval>>, TError,UndoNameRemovalMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof undoNameRemoval>>,
+        TError,
+        UndoNameRemovalMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUndoNameRemovalMutationOptions(options), queryClient);
+    }
+
+export const getRestorePersonNameUrl = (id: string,) => {
+
+
+
+
+  return `/api/people/${id}/restore-name`
+}
+
+/**
+ * @summary Undo the latest Remove name for one person
+ */
+export const restorePersonName = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<NameRemovalUndoResult> => {
+
+  return customFetch<NameRemovalUndoResult>(getRestorePersonNameUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRestorePersonNameMutationKey = () => ['restorePersonName'] as const;
+
+export const getRestorePersonNameMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restorePersonName>>, TError,RestorePersonNameMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof restorePersonName>>, TError,RestorePersonNameMutationVariables, TContext> => {
+
+const mutationKey = getRestorePersonNameMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof restorePersonName>>, RestorePersonNameMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  restorePersonName(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RestorePersonNameMutationResult = NonNullable<Awaited<ReturnType<typeof restorePersonName>>>
+
+    export type RestorePersonNameMutationError = ErrorType<void>
+    export type RestorePersonNameMutationVariables = {id: string}
+
+    /** @summary Undo the latest Remove name for one person */
+export const useRestorePersonName = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restorePersonName>>, TError,RestorePersonNameMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof restorePersonName>>,
+        TError,
+        RestorePersonNameMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRestorePersonNameMutationOptions(options), queryClient);
     }
 
 export const getGetSamePersonQueueUrl = (params?: GetSamePersonQueueParams,) => {

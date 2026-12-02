@@ -242,6 +242,7 @@ export * from './mediaUploadInput';
 export * from './messageOut';
 export * from './monitorCheck';
 export * from './monitorStatus';
+export * from './nameRemovalUndoResult';
 export * from './notificationSend';
 export * from './notificationSettings';
 export * from './notificationSettingsInput';

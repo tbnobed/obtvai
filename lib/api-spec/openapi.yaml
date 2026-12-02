@@ -1500,7 +1500,7 @@ paths:
     post:
       operationId: bulkPeople
       tags: [people]
-      summary: "Multi-select actions: archive, not a person (reject), restore, release hold, merge into one"
+      summary: "Multi-select actions: archive, not a person (reject), restore, release hold, merge into one, remove name"
       requestBody:
         required: true
         content:
@@ -1514,6 +1514,48 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PeopleBulkResult"
+
+  /people/name-removals/{batch_id}/undo:
+    post:
+      operationId: undoNameRemoval
+      tags: [people]
+      summary: Give back every name a Remove name batch took (and lift its name rejection)
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NameRemovalUndoResult"
+        "404":
+          description: Nothing to undo
+
+  /people/{id}/restore-name:
+    post:
+      operationId: restorePersonName
+      tags: [people]
+      summary: Undo the latest Remove name for one person
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NameRemovalUndoResult"
+        "409":
+          description: Nothing to restore
 
   /people/review/same-person:
     get:
@@ -7022,13 +7064,16 @@ components:
       properties:
         action:
           type: string
-          enum: [archive, reject, restore, release, merge]
+          enum: [archive, reject, restore, release, merge, unname]
         person_ids:
           type: array
           items:
             type: string
         target_person_id:
           type: ["string", "null"]
+        confirm_protected:
+          type: boolean
+          description: "unname only: also remove names given or confirmed by hand (the editor accepted the warning)"
 
     PeopleBulkResult:
       type: object
@@ -7039,6 +7084,21 @@ components:
         changed:
           type: integer
         skipped:
+          type: array
+          items:
+            type: string
+        batch_id:
+          type: ["string", "null"]
+
+    NameRemovalUndoResult:
+      type: object
+      required: [restored, skipped]
+      properties:
+        restored:
+          type: integer
+        skipped:
+          type: integer
+        rejections_lifted:
           type: array
           items:
             type: string

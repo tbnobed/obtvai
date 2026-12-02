@@ -15,4 +15,5 @@ export const PeopleBulkRequestAction = {
   restore: 'restore',
   release: 'release',
   merge: 'merge',
+  unname: 'unname',
 } as const;

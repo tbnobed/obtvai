@@ -12,4 +12,6 @@ export interface PeopleBulkRequest {
   person_ids: string[];
   /** @nullable */
   target_person_id?: string | null;
+  /** unname only: also remove names given or confirmed by hand (the editor accepted the warning) */
+  confirm_protected?: boolean;
 }

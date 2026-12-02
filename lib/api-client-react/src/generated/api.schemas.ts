@@ -1369,6 +1369,7 @@ export const PeopleBulkRequestAction = {
   restore: 'restore',
   release: 'release',
   merge: 'merge',
+  unname: 'unname',
 } as const;
 
 export interface PeopleBulkRequest {
@@ -1376,12 +1377,22 @@ export interface PeopleBulkRequest {
   person_ids: string[];
   /** @nullable */
   target_person_id?: string | null;
+  /** unname only: also remove names given or confirmed by hand (the editor accepted the warning) */
+  confirm_protected?: boolean;
 }
 
 export interface PeopleBulkResult {
   action: string;
   changed: number;
   skipped?: string[];
+  /** @nullable */
+  batch_id?: string | null;
+}
+
+export interface NameRemovalUndoResult {
+  restored: number;
+  skipped: number;
+  rejections_lifted?: string[];
 }
 
 export interface PersonBrief {

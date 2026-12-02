@@ -3,6 +3,7 @@ import { ArchiveVideo } from "@/components/archive-video";
 import { useRoute, Link } from "wouter";
 import {
   useGetPerson,
+  useRestorePersonName,
   getGetPersonQueryKey,
   getListPeopleQueryKey,
   useUpdatePerson,
@@ -896,6 +897,7 @@ export default function PersonDetail() {
   const [, params] = useRoute("/people/:id");
   const id = params?.id ?? "";
   const queryClient = useQueryClient();
+  const restoreName = useRestorePersonName();
   const { data: person, isLoading } = useGetPerson(id, {
     query: {
       queryKey: getGetPersonQueryKey(id),
@@ -1253,6 +1255,22 @@ export default function PersonDetail() {
                 : "Name suggested from transcripts — not applied automatically"}>
                 {person.name_hint_source === "legacy_transcript_guess" ? "legacy transcript guess" : "suggested"}: {person.name_hint}
               </Badge>
+            )}
+            {person.name_hint_source === "legacy_transcript_guess" && person.name_source == null && (
+              <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-xs" disabled={restoreName.isPending}
+                title="Undo Remove name: give this person their old name back"
+                onClick={() => {
+                  if (!window.confirm(`Give this person their old name "${person.name_hint}" back?`)) return;
+                  restoreName.mutate({ id }, {
+                    onSuccess: () => {
+                      queryClient.invalidateQueries({ queryKey: getGetPersonQueryKey(id) });
+                      queryClient.invalidateQueries({ queryKey: getListPeopleQueryKey() });
+                    },
+                    onError: (e) => window.alert((e as { data?: { detail?: string } })?.data?.detail ?? "Restore failed"),
+                  });
+                }}>
+                <Undo2 className="h-3.5 w-3.5" /> Restore name
+              </Button>
             )}
             <Button size="sm" variant="outline" className="h-7 gap-1.5" onClick={() => setReviewOpen(true)}>
               <BadgeCheck className="h-3.5 w-3.5" /> Review and confirm

@@ -2157,18 +2157,48 @@ export const EnrollPersonResponse = zod.object({
 
 
 /**
- * @summary Multi-select actions: archive, not a person (reject), restore, release hold, merge into one
+ * @summary Multi-select actions: archive, not a person (reject), restore, release hold, merge into one, remove name
  */
 export const BulkPeopleBody = zod.object({
-  "action": zod.enum(['archive', 'reject', 'restore', 'release', 'merge']),
+  "action": zod.enum(['archive', 'reject', 'restore', 'release', 'merge', 'unname']),
   "person_ids": zod.array(zod.string()),
-  "target_person_id": zod.string().nullish()
+  "target_person_id": zod.string().nullish(),
+  "confirm_protected": zod.boolean().optional().describe('unname only: also remove names given or confirmed by hand (the editor accepted the warning)')
 })
 
 export const BulkPeopleResponse = zod.object({
   "action": zod.string(),
   "changed": zod.int(),
-  "skipped": zod.array(zod.string()).optional()
+  "skipped": zod.array(zod.string()).optional(),
+  "batch_id": zod.string().nullish()
+})
+
+
+/**
+ * @summary Give back every name a Remove name batch took (and lift its name rejection)
+ */
+export const UndoNameRemovalParams = zod.object({
+  "batch_id": zod.coerce.string()
+})
+
+export const UndoNameRemovalResponse = zod.object({
+  "restored": zod.int(),
+  "skipped": zod.int(),
+  "rejections_lifted": zod.array(zod.string()).optional()
+})
+
+
+/**
+ * @summary Undo the latest Remove name for one person
+ */
+export const RestorePersonNameParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const RestorePersonNameResponse = zod.object({
+  "restored": zod.int(),
+  "skipped": zod.int(),
+  "rejections_lifted": zod.array(zod.string()).optional()
 })
 
 
