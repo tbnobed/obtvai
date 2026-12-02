@@ -1654,6 +1654,34 @@ paths:
         "409":
           description: Report stale, already applied, or confirmation mismatch
 
+  /people/maintenance/reports/{report_id}/undo:
+    post:
+      operationId: undoPeopleMaintenanceReportSection
+      tags: [people]
+      summary: Undo one applied section of a Low-evidence people report (admin)
+      parameters:
+        - name: report_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MaintenanceUndoRequest"
+      responses:
+        "200":
+          description: Undone
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "409":
+          description: Section not applied or already undone
+
   /people/maintenance/identify-runs:
     get:
       operationId: listIdentifyRuns
@@ -1789,6 +1817,12 @@ paths:
           schema:
             type: string
             enum: [merge, cleanup, face-names, duplicate-names]
+        - name: sharpness_threshold
+          in: query
+          required: false
+          description: Low-evidence people only. Faces whose best crop is less sharp than this are listed (default 100).
+          schema:
+            type: number
       responses:
         "201":
           description: Report created
@@ -7345,6 +7379,13 @@ components:
           items:
             $ref: "#/components/schemas/MaintenanceReportSummary"
 
+    MaintenanceUndoRequest:
+      type: object
+      required: [section]
+      properties:
+        section:
+          type: string
+          enum: [faces, voice]
     MaintenanceApplyRequest:
       type: object
       required: [confirm_report_id]

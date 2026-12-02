@@ -3665,8 +3665,22 @@ router.post("/people/maintenance/:kind/dry-run", (req, res) => {
   if (kind === "merge") {
     report = { proposals: [{ id: "m1", target: brief(people[0]), source: brief(people[3]), confidence: 0.82, confidence_label: "high", reason: "Face 0.71, voice 0.88" }], counts: { proposals: 1 } };
   } else if (kind === "cleanup") {
-    const c = people.filter((p) => p.low_evidence && p.status === "active").map((p) => ({ ...brief(p), quality_score: p.quality_score }));
-    report = { candidates: c, counts: { candidates: c.length } };
+    // Mirrors services/api/app/people_cleanup.py (mock sharpness per person).
+    const threshold = Number(req.query.sharpness_threshold ?? 100) || 100;
+    const pool = people.filter((p: any) => (p.status ?? "active") === "active" && !p.anchor && p.name_source == null && (p.asset_count ?? 0) === 1 && (p.total_speaking_seconds ?? 0) < 60);
+    const row = (p: any) => ({ id: p.id, display_name: p.display_name, thumbnail_url: p.thumbnail_url ?? null, media_id: null, media_title: null,
+                                speaking_seconds: p.total_speaking_seconds ?? 0, on_screen_seconds: 0 });
+    const scored = pool.filter((p: any) => p.thumbnail_url).map((p: any, i: number) => ({ ...row(p), sharpness: 20 + i * 45 }));
+    const faces = scored.filter((r: any) => r.sharpness < threshold).sort((a: any, b: any) => a.sharpness - b.sharpness);
+    const voice = pool.filter((p: any) => !p.thumbnail_url).map(row);
+    report = {
+      threshold, rule: "Unnamed, in exactly one video, under 60 seconds of speaking. Faces: best face sharpness under the threshold. Voice only: no face at all.",
+      score_explanation: "Face sharpness is measured on the person's best face crop (mock values in preview).",
+      sections: { faces, voice },
+      counts: { faces: faces.length, voice_only: voice.length, faces_sharp_enough: scored.length - faces.length, faces_unreadable: 0,
+                excluded_confirmed: 0, excluded_held: 0, excluded_same_person_queue: 0, excluded_edited_by_hand: 0 },
+      note: "Applying a section archives its people (hidden, never deleted). Each section can be undone from this report.",
+    };
   } else if (kind === "face-names") {
     report = {
       groups: [{ name: "Marcus Webb", people: [{ id: "person-002", display_name: "Marcus Webb", anchor: false }], mismatched: [],
@@ -3687,7 +3701,7 @@ router.post("/people/maintenance/:kind/dry-run", (req, res) => {
     };
   } else { res.status(404).json({ detail: "Unknown maintenance job" }); return; }
   const row = { id: `report-${kind}-${maintenanceReports.length + 1}`, kind, status: "ready", created_at: new Date().toISOString(),
-                created_by: "admin", applied_at: null, applied_by: null, counts: report.counts, params: { dry_run: true }, report, result: null };
+                created_by: "admin", applied_at: null, applied_by: null, counts: report.counts, params: kind === "cleanup" ? { dry_run: true, sharpness_threshold: report.threshold } : { dry_run: true }, report, result: null as any };
   maintenanceReports.unshift(row);
   const { params, report: _r, result, ...summary } = row;
   res.status(201).json(summary);
@@ -3723,9 +3737,43 @@ router.post("/people/maintenance/reports/:reportId/apply", (req, res) => {
     r.applied_at = new Date().toISOString(); r.applied_by = "admin";
     res.json({ applied: 0, skipped: [] }); return;
   }
+  if (r.kind === "cleanup") {
+    const ids: string[] = req.body?.item_ids ?? [];
+    const section = ids.length === 1 && ["faces:*", "voice:*"].includes(ids[0]) ? ids[0].split(":")[0] : null;
+    if (!section) { res.status(409).json({ detail: "Choose one section to apply: faces or voice" }); return; }
+    const sections = { ...(r.result?.sections ?? {}) };
+    if (sections[section]) { res.status(409).json({ detail: "This section was already applied" }); return; }
+    const at = new Date().toISOString().replace("Z", "");
+    const applied: string[] = [];
+    for (const item of r.report.sections[section]) {
+      const p: any = people.find((x) => x.id === item.id);
+      if (p && (p.status ?? "active") === "active") { p.status = "archived"; applied.push(p.id); }
+    }
+    sections[section] = { applied_ids: applied, skipped: [], applied_at: at, applied_by: "admin" };
+    r.result = { ...(r.result ?? {}), sections };
+    r.applied_at = new Date().toISOString(); r.applied_by = "admin";
+    if (["faces", "voice"].every((x) => sections[x] || !r.report.sections[x].length)) r.status = "applied";
+    res.json({ section, applied: applied.length, skipped: [] }); return;
+  }
   r.status = "applied"; r.applied_at = new Date().toISOString(); r.applied_by = "admin";
   r.result = { applied: 0, skipped: [], applied_ids: [] };
   res.json(r.result);
+});
+
+router.post("/people/maintenance/reports/:reportId/undo", (req, res) => {
+  const r = maintenanceReports.find((x) => x.id === req.params.reportId);
+  if (!r) { res.status(404).json({ detail: "Report not found" }); return; }
+  const section = req.body?.section;
+  const st = r.result?.sections?.[section];
+  if (r.kind !== "cleanup" || !st) { res.status(409).json({ detail: "This section has not been applied" }); return; }
+  if (st.undone_at) { res.status(409).json({ detail: "This section was already undone" }); return; }
+  let restored = 0;
+  for (const id of st.applied_ids) {
+    const p: any = people.find((x) => x.id === id);
+    if (p && p.status === "archived") { p.status = "active"; restored++; }
+  }
+  r.result.sections[section] = { ...st, undone_at: new Date().toISOString().replace("Z", ""), undone_by: "admin", restored, left_unchanged: st.applied_ids.length - restored };
+  res.json({ section, restored, left_unchanged: st.applied_ids.length - restored });
 });
 
 router.get("/people/:id/review-grid", (req, res) => {

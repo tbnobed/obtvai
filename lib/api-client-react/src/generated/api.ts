@@ -147,6 +147,7 @@ import type {
   MaintenanceReport,
   MaintenanceReportList,
   MaintenanceReportSummary,
+  MaintenanceUndoRequest,
   Marker,
   MarkerInput,
   MediaAsset,
@@ -216,6 +217,7 @@ import type {
   RevertProjectCutBody,
   ReviewGrid,
   RoughCutInput,
+  RunPeopleMaintenanceDryRunParams,
   RunStageInput,
   SamePersonDecision,
   SamePersonDecisionResult,
@@ -265,6 +267,7 @@ import type {
   TranscriptSegmentUpdate,
   TranslateRequest,
   Trends,
+  UndoPeopleMaintenanceReportSection200,
   UserCreate,
   UserEmail,
   UserEmailUpdate,
@@ -7016,6 +7019,79 @@ export const useApplyPeopleMaintenanceReport = <TError = ErrorType<void>,
       return useMutation(getApplyPeopleMaintenanceReportMutationOptions(options), queryClient);
     }
 
+export const getUndoPeopleMaintenanceReportSectionUrl = (reportId: string,) => {
+
+
+
+
+  return `/api/people/maintenance/reports/${reportId}/undo`
+}
+
+/**
+ * @summary Undo one applied section of a Low-evidence people report (admin)
+ */
+export const undoPeopleMaintenanceReportSection = async (reportId: string,
+    maintenanceUndoRequest: MaintenanceUndoRequest, options?: Parameters<typeof customFetch>[1]): Promise<UndoPeopleMaintenanceReportSection200> => {
+
+  return customFetch<UndoPeopleMaintenanceReportSection200>(getUndoPeopleMaintenanceReportSectionUrl(reportId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(maintenanceUndoRequest)
+  }
+);}
+
+
+
+
+
+export const getUndoPeopleMaintenanceReportSectionMutationKey = () => ['undoPeopleMaintenanceReportSection'] as const;
+
+export const getUndoPeopleMaintenanceReportSectionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof undoPeopleMaintenanceReportSection>>, TError,UndoPeopleMaintenanceReportSectionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof undoPeopleMaintenanceReportSection>>, TError,UndoPeopleMaintenanceReportSectionMutationVariables, TContext> => {
+
+const mutationKey = getUndoPeopleMaintenanceReportSectionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof undoPeopleMaintenanceReportSection>>, UndoPeopleMaintenanceReportSectionMutationVariables> = (props) => {
+          const {reportId,data} = props ?? {};
+
+          return  undoPeopleMaintenanceReportSection(reportId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UndoPeopleMaintenanceReportSectionMutationResult = NonNullable<Awaited<ReturnType<typeof undoPeopleMaintenanceReportSection>>>
+    export type UndoPeopleMaintenanceReportSectionMutationBody = BodyType<MaintenanceUndoRequest>
+    export type UndoPeopleMaintenanceReportSectionMutationError = ErrorType<void>
+    export type UndoPeopleMaintenanceReportSectionMutationVariables = {reportId: string;data: BodyType<MaintenanceUndoRequest>}
+
+    /** @summary Undo one applied section of a Low-evidence people report (admin) */
+export const useUndoPeopleMaintenanceReportSection = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof undoPeopleMaintenanceReportSection>>, TError,UndoPeopleMaintenanceReportSectionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof undoPeopleMaintenanceReportSection>>,
+        TError,
+        UndoPeopleMaintenanceReportSectionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUndoPeopleMaintenanceReportSectionMutationOptions(options), queryClient);
+    }
+
 export const getListIdentifyRunsUrl = () => {
 
 
@@ -7607,20 +7683,29 @@ export function useGetReanalyzePreview<TData = Awaited<ReturnType<typeof getRean
 
 
 
-export const getRunPeopleMaintenanceDryRunUrl = (kind: 'merge' | 'cleanup' | 'face-names' | 'duplicate-names',) => {
+export const getRunPeopleMaintenanceDryRunUrl = (kind: 'merge' | 'cleanup' | 'face-names' | 'duplicate-names',
+    params?: RunPeopleMaintenanceDryRunParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/people/maintenance/${kind}/dry-run`
+  return stringifiedParams.length > 0 ? `/api/people/maintenance/${kind}/dry-run?${stringifiedParams}` : `/api/people/maintenance/${kind}/dry-run`
 }
 
 /**
  * @summary Build a report of what a maintenance job would do; changes nothing (admin)
  */
-export const runPeopleMaintenanceDryRun = async (kind: 'merge' | 'cleanup' | 'face-names' | 'duplicate-names', options?: Parameters<typeof customFetch>[1]): Promise<MaintenanceReportSummary> => {
+export const runPeopleMaintenanceDryRun = async (kind: 'merge' | 'cleanup' | 'face-names' | 'duplicate-names',
+    params?: RunPeopleMaintenanceDryRunParams, options?: Parameters<typeof customFetch>[1]): Promise<MaintenanceReportSummary> => {
 
-  return customFetch<MaintenanceReportSummary>(getRunPeopleMaintenanceDryRunUrl(kind),
+  return customFetch<MaintenanceReportSummary>(getRunPeopleMaintenanceDryRunUrl(kind,params),
   {
     ...options,
     method: 'POST'
@@ -7650,9 +7735,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof runPeopleMaintenanceDryRun>>, RunPeopleMaintenanceDryRunMutationVariables> = (props) => {
-          const {kind} = props ?? {};
+          const {kind,params} = props ?? {};
 
-          return  runPeopleMaintenanceDryRun(kind,requestOptions)
+          return  runPeopleMaintenanceDryRun(kind,params,requestOptions)
         }
 
 
@@ -7665,7 +7750,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RunPeopleMaintenanceDryRunMutationResult = NonNullable<Awaited<ReturnType<typeof runPeopleMaintenanceDryRun>>>
 
     export type RunPeopleMaintenanceDryRunMutationError = ErrorType<unknown>
-    export type RunPeopleMaintenanceDryRunMutationVariables = {kind: 'merge' | 'cleanup' | 'face-names' | 'duplicate-names'}
+    export type RunPeopleMaintenanceDryRunMutationVariables = {kind: 'merge' | 'cleanup' | 'face-names' | 'duplicate-names';params?: RunPeopleMaintenanceDryRunParams}
 
     /** @summary Build a report of what a maintenance job would do; changes nothing (admin) */
 export const useRunPeopleMaintenanceDryRun = <TError = ErrorType<unknown>,

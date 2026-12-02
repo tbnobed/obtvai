@@ -1495,6 +1495,18 @@ export interface MaintenanceReportList {
   items: MaintenanceReportSummary[];
 }
 
+export type MaintenanceUndoRequestSection = typeof MaintenanceUndoRequestSection[keyof typeof MaintenanceUndoRequestSection];
+
+
+export const MaintenanceUndoRequestSection = {
+  faces: 'faces',
+  voice: 'voice',
+} as const;
+
+export interface MaintenanceUndoRequest {
+  section: MaintenanceUndoRequestSection;
+}
+
 export interface MaintenanceApplyRequest {
   confirm_report_id: string;
   /** @nullable */
@@ -4782,6 +4794,13 @@ export type GetSamePersonQueueParams = {
 };
 
 export type ApplyPeopleMaintenanceReport200 = { [key: string]: unknown };
+
+export type UndoPeopleMaintenanceReportSection200 = { [key: string]: unknown };
+
+export type RunPeopleMaintenanceDryRunParams = {
+  /** Low-evidence people only. Faces whose best crop is less sharp than this are listed (default 100). */
+  sharpness_threshold?: number;
+};
 
 export type ListGraphicsGenerationsParams = {
   limit?: number;

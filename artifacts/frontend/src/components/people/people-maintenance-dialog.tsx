@@ -24,12 +24,13 @@ import { Badge } from "@/components/ui/badge";
 import DuplicateNamesReport from "./duplicate-names-report";
 import IdentifyRunPanel from "./identify-run-panel";
 import ReanalyzeLibraryPanel from "./reanalyze-library-panel";
+import LowEvidenceReport, { ThresholdField, parseThreshold } from "./low-evidence-report";
 
 type Kind = "merge" | "cleanup" | "face-names" | "duplicate-names";
 
 const JOBS: { kind: Kind; title: string; text: string }[] = [
   { kind: "merge", title: "Find duplicates", text: "Lists people who look like the same person. The pairs also feed the \"Same person?\" questions." },
-  { kind: "cleanup", title: "Low-evidence people", text: "Lists unnamed people with too little evidence. Applying archives them; nothing is deleted." },
+  { kind: "cleanup", title: "Low-evidence people", text: "Unnamed people in exactly one video with under a minute of speaking: blurry faces (sharpness under the threshold) and, separately, voices with no face. Apply each section separately; archives only, and each section can be undone." },
   { kind: "face-names", title: "Faces named by voice", text: "Lists faces that got a name only because that person's voice was heard, and whose face does not match the person's confirmed face." },
   { kind: "duplicate-names", title: "Duplicate names", text: "Checks people who share a name (or a spelling variant) against the confirmed person's face. You apply each section separately." },
 ];
@@ -49,22 +50,6 @@ function ReportBody({ kind, report }: { kind: string; report: Record<string, any
               <span className="font-medium">{p.source?.display_name}</span> → <span className="font-medium">{p.target?.display_name}</span>
             </span>
             <span className="text-xs text-muted-foreground shrink-0">{p.reason} · {p.confidence_label}</span>
-          </li>
-        ))}
-      </ul>
-    );
-  }
-  if (kind === "cleanup") {
-    const rows: any[] = report.candidates ?? [];
-    if (!rows.length) return <p className="text-sm text-muted-foreground">No low-evidence people.</p>;
-    return (
-      <ul className="divide-y divide-border/50 text-sm">
-        {rows.map((c) => (
-          <li key={c.id} className="py-2 flex items-center justify-between gap-3">
-            <span className="truncate font-medium">{c.display_name}</span>
-            <span className="text-xs text-muted-foreground shrink-0">
-              {c.asset_count ?? 0} videos · score {c.quality_score != null ? Number(c.quality_score).toFixed(2) : "—"}
-            </span>
           </li>
         ))}
       </ul>
@@ -103,7 +88,7 @@ function ReportBody({ kind, report }: { kind: string; report: Record<string, any
   );
 }
 
-function ReportView({ id, onBack }: { id: string; onBack: () => void }) {
+function ReportView({ id, onBack, onOpenReport }: { id: string; onBack: () => void; onOpenReport: (id: string) => void }) {
   const qc = useQueryClient();
   const { data, isLoading } = useGetPeopleMaintenanceReport(id);
   const apply = useApplyPeopleMaintenanceReport();
@@ -147,13 +132,15 @@ function ReportView({ id, onBack }: { id: string; onBack: () => void }) {
           <div className="flex-1 overflow-y-auto max-h-[60vh] pr-1">
             {data.kind === "duplicate-names" ? (
               <DuplicateNamesReport report={data as any} />
+            ) : data.kind === "cleanup" ? (
+              <LowEvidenceReport key={data.id} report={data as any} onOpenReport={onOpenReport} />
             ) : (
               <ReportBody kind={data.kind} report={data.report ?? {}} />
             )}
           </div>
           {error && <p className="text-sm text-destructive">{error}</p>}
           {done && <p className="text-sm text-primary">{done}</p>}
-          {data.status === "ready" && data.kind !== "duplicate-names" && (
+          {data.status === "ready" && data.kind !== "duplicate-names" && data.kind !== "cleanup" && (
             <div className="flex justify-end">
               <Button onClick={onApply} disabled={apply.isPending}>
                 {apply.isPending ? "Applying…" : "Apply this report"}
@@ -176,10 +163,13 @@ export default function PeopleMaintenanceDialog() {
     query: { enabled: open, queryKey: getListPeopleMaintenanceReportsQueryKey() },
   });
   const dryRun = useRunPeopleMaintenanceDryRun();
+  const [threshold, setThreshold] = useState("100");
   const run = (kind: Kind) => {
     setError(null);
+    const t = parseThreshold(threshold);
+    if (kind === "cleanup" && t == null) { setError("Enter a sharpness threshold above 0"); return; }
     dryRun.mutate(
-      { kind },
+      { kind, ...(kind === "cleanup" ? { params: { sharpness_threshold: t! } } : {}) },
       {
         onSuccess: (r) => {
           qc.invalidateQueries({ queryKey: getListPeopleMaintenanceReportsQueryKey() });
@@ -209,7 +199,7 @@ export default function PeopleMaintenanceDialog() {
         ) : panel === "reanalyze" ? (
           <ReanalyzeLibraryPanel onBack={() => setPanel(null)} />
         ) : viewing ? (
-          <ReportView id={viewing} onBack={() => setViewing(null)} />
+          <ReportView id={viewing} onBack={() => setViewing(null)} onOpenReport={setViewing} />
         ) : (
           <div className="flex flex-col gap-4 min-h-0">
             <div className="grid gap-3 sm:grid-cols-2">
@@ -217,6 +207,7 @@ export default function PeopleMaintenanceDialog() {
                 <div key={j.kind} className="rounded-xl border border-border/50 p-3 flex flex-col gap-2">
                   <span className="text-sm font-semibold">{j.title}</span>
                   <span className="text-xs text-muted-foreground flex-1">{j.text}</span>
+                  {j.kind === "cleanup" && <ThresholdField value={threshold} onChange={setThreshold} />}
                   <Button size="sm" variant="outline" onClick={() => run(j.kind)} disabled={dryRun.isPending}>
                     {dryRun.isPending && dryRun.variables?.kind === j.kind ? "Running…" : "Dry run"}
                   </Button>

@@ -23,7 +23,7 @@ from ..identity_rules import (
 from ..models import IdentifyRelinkRun, PeopleMaintenanceReport, Person, PersonPairDecision
 from ..schemas import (
     IdentifyRunIn, IdentifyRunListOut, IdentifyRunOut, ReanalyzePreviewOut,
-    MaintenanceApplyIn, MaintenanceReportListOut, NameRemovalUndoOut, MaintenanceReportOut, MaintenanceReportSummaryOut,
+    MaintenanceApplyIn, MaintenanceUndoIn, MaintenanceReportListOut, NameRemovalUndoOut, MaintenanceReportOut, MaintenanceReportSummaryOut,
     PeopleBulkIn, PeopleBulkOut, PersonBriefOut, PersonConfirmIn, ReviewGridItemOut, ReviewGridOut,
     SamePersonDecisionIn, SamePersonPairOut, SamePersonQueueOut,
 )
@@ -403,12 +403,14 @@ async def get_report(report_id: str, request: Request, db: AsyncSession = Depend
 
 
 @router.post("/maintenance/{kind}/dry-run", response_model=MaintenanceReportSummaryOut, status_code=201)
-async def dry_run(kind: str, request: Request, db: AsyncSession = Depends(get_db)):
-    """Build a report of what the job WOULD do. Changes nothing."""
+async def dry_run(kind: str, request: Request, db: AsyncSession = Depends(get_db),
+                  sharpness_threshold: float | None = Query(None, gt=0, le=100000)):
+    """Build a report of what the job WOULD do. Changes nothing.
+    sharpness_threshold: Low-evidence people only (default 100)."""
     user = require_admin(request)
     if kind not in ("merge", "cleanup", "face-names", "duplicate-names"):
         raise HTTPException(status_code=404, detail="Unknown maintenance job")
-    row = await pm.create_report(db, kind, actor=user)
+    row = await pm.create_report(db, kind, actor=user, sharpness_threshold=sharpness_threshold)
     return _summary(row)
 
 
@@ -416,11 +418,25 @@ async def dry_run(kind: str, request: Request, db: AsyncSession = Depends(get_db
 async def apply(report_id: str, body: MaintenanceApplyIn, request: Request, db: AsyncSession = Depends(get_db)):
     """Apply a reviewed report. Requires repeating the report id."""
     user = require_admin(request)
-    r = await db.get(PeopleMaintenanceReport, report_id)
+    r = await db.get(PeopleMaintenanceReport, report_id, with_for_update=True)
     if not r:
         raise HTTPException(status_code=404, detail="Report not found")
     try:
         return await pm.apply_report(db, r, confirm_id=body.confirm_report_id, item_ids=body.item_ids, actor=user)
+    except pm.ApplyError as e:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+@router.post("/maintenance/reports/{report_id}/undo")
+async def undo_section(report_id: str, body: MaintenanceUndoIn, request: Request, db: AsyncSession = Depends(get_db)):
+    """Undo one applied section of a Low-evidence people report."""
+    user = require_admin(request)
+    r = await db.get(PeopleMaintenanceReport, report_id, with_for_update=True)
+    if not r:
+        raise HTTPException(status_code=404, detail="Report not found")
+    try:
+        return await pm.undo_report_section(db, r, body.section, actor=user)
     except pm.ApplyError as e:
         await db.rollback()
         raise HTTPException(status_code=409, detail=str(e))

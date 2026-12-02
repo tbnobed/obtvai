@@ -2317,6 +2317,20 @@ export const ApplyPeopleMaintenanceReportResponse = zod.record(zod.string(), zod
 
 
 /**
+ * @summary Undo one applied section of a Low-evidence people report (admin)
+ */
+export const UndoPeopleMaintenanceReportSectionParams = zod.object({
+  "report_id": zod.coerce.string()
+})
+
+export const UndoPeopleMaintenanceReportSectionBody = zod.object({
+  "section": zod.enum(['faces', 'voice'])
+})
+
+export const UndoPeopleMaintenanceReportSectionResponse = zod.record(zod.string(), zod.unknown())
+
+
+/**
  * @summary Recent identify-only runs (admin)
  */
 export const ListIdentifyRunsResponse = zod.object({
@@ -2463,6 +2477,10 @@ export const GetReanalyzePreviewResponse = zod.object({
  */
 export const RunPeopleMaintenanceDryRunParams = zod.object({
   "kind": zod.enum(['merge', 'cleanup', 'face-names', 'duplicate-names'])
+})
+
+export const RunPeopleMaintenanceDryRunQueryParams = zod.object({
+  "sharpness_threshold": zod.coerce.number().optional().describe('Low-evidence people only. Faces whose best crop is less sharp than this are listed (default 100).')
 })
 
 export const RunPeopleMaintenanceDryRunResponse = zod.object({

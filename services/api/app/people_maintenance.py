@@ -7,14 +7,15 @@ or via the CLI:
     python -m app.people_maintenance merge             # dry run → report id
     python -m app.people_maintenance merge --apply ID  # after reviewing
     python -m app.people_maintenance cleanup           # dry run → report id
-    python -m app.people_maintenance cleanup --apply ID
+    python -m app.people_maintenance cleanup --apply ID --section faces|voice
     python -m app.people_maintenance face-names        # voice-named faces vs face anchors
     python -m app.people_maintenance face-names --apply ID
     python -m app.people_maintenance stats             # derived stats + portraits
 
 Dry runs only write a report row. Applying requires the reviewed report's id
 again (explicit confirmation); every merge is audit-logged and reversible
-with unmerge; cleanup archives (never deletes) and keeps prints as rejected.
+with unmerge; cleanup archives (never deletes), per section, and each
+section can be undone from its report.
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .audit import add_audit_entry
 from .identity_rules import (
     BLOCKING_STATUSES, STATUS_ACTIVE, STATUS_ARCHIVED, STATUS_HELD,
-    is_low_evidence, is_machine_label, normalize_name, quality_score,
+    is_machine_label, normalize_name, quality_score,
 )
 from .models import (
     FaceCluster, MediaAsset, PeopleMaintenanceReport, Person, PersonAppearance,
@@ -541,31 +542,6 @@ def compute_merge_report(people: list[dict], different: set[frozenset],
     }
 
 
-def compute_cleanup_report(people: list[dict]) -> dict:
-    candidates = []
-    for p in people:
-        if p["anchor"] or (p["name_source"] is not None and not is_machine_label(p["name"])):
-            continue
-        q = p["quality_score"]
-        if not is_low_evidence(q):
-            continue
-        candidates.append({
-            "id": p["id"], **{k: v for k, v in brief(p).items() if k != "id"},
-            "on_screen_seconds": round(float(p["on_screen_seconds"] or 0), 1),
-            "face_genericness": None if p["face_genericness"] is None else round(float(p["face_genericness"]), 3),
-            "quality_score": q,
-        })
-    candidates.sort(key=lambda c: (c["quality_score"], c["asset_count"]))
-    unscored = sum(1 for p in people if p["quality_score"] is None)
-    return {
-        "candidates": candidates,
-        "counts": {"candidates": len(candidates), "people_considered": len(people), "unscored": unscored},
-        "note": "Applying archives these people (hidden, never deleted). Their prints are kept as "
-                "rejected so identification re-attaches matching clips to them instead of "
-                "creating new people. Archived people can be restored.",
-    }
-
-
 def compute_face_names_report(people: list[dict], links: list[dict]) -> dict:
     """Face clusters that carry a person's name only because that person's
     VOICE matched (the clip has both a speaker and a face) — checked against
@@ -663,16 +639,20 @@ async def _load_face_name_links(db: AsyncSession):
     return people, links
 
 
-async def create_report(db: AsyncSession, kind: str, *, actor) -> PeopleMaintenanceReport:
+async def create_report(db: AsyncSession, kind: str, *, actor,
+                        sharpness_threshold: float | None = None) -> PeopleMaintenanceReport:
     from fastapi.concurrency import run_in_threadpool
+    params = {"dry_run": True}
     if kind == "merge":
         from .duplicate_names import load_equivalences
         people = await _load_people(db)
         different = await _different_pairs(db)
         report = await run_in_threadpool(compute_merge_report, people, different, await load_equivalences(db))
     elif kind == "cleanup":
-        people = await _load_people(db, statuses=(STATUS_ACTIVE, STATUS_HELD))
-        report = compute_cleanup_report(people)
+        from . import people_cleanup
+        threshold = (people_cleanup.DEFAULT_SHARPNESS_THRESHOLD if sharpness_threshold is None
+                     else float(sharpness_threshold))
+        report, params = await people_cleanup.create(db, threshold)
     elif kind == "face-names":
         people, links = await _load_face_name_links(db)
         report = await run_in_threadpool(compute_face_names_report, people, links)
@@ -682,7 +662,7 @@ async def create_report(db: AsyncSession, kind: str, *, actor) -> PeopleMaintena
     else:
         raise ValueError(kind)
     row = PeopleMaintenanceReport(
-        kind=kind, status="ready", created_by=_actor_name(actor), params={"dry_run": True}, report=report,
+        kind=kind, status="ready", created_by=_actor_name(actor), params=params, report=report,
     )
     db.add(row)
     await db.commit()
@@ -710,6 +690,19 @@ async def apply_report(db: AsyncSession, row: PeopleMaintenanceReport, *, confir
             raise ApplyError(str(e))
         await db.commit()
         return result
+    if row.kind == "cleanup":
+        from . import people_cleanup
+        try:
+            result = await people_cleanup.apply(db, row, item_ids, actor_name=_actor_name(actor))
+        except ValueError as e:
+            raise ApplyError(str(e))
+        _audit(db, actor, "/people/maintenance/cleanup/apply", {
+            "action": "archive_low_evidence", "report_id": row.id, "section": result["section"],
+            "archived": result["applied"], "threshold": (row.params or {}).get("sharpness_threshold"),
+            "undo": "Undo this section from the report (People → Maintenance)",
+        })
+        await db.commit()
+        return result
     wanted = set(item_ids) if item_ids else None
     applied, skipped = [], []
     if row.kind == "merge":
@@ -733,20 +726,6 @@ async def apply_report(db: AsyncSession, row: PeopleMaintenanceReport, *, confir
             })
             merged_into[sid] = tid
             applied.append(prop["id"])
-    elif row.kind == "cleanup":
-        for cand in (row.report or {}).get("candidates", []):
-            if wanted is not None and cand["id"] not in wanted:
-                continue
-            p = await db.get(Person, cand["id"])
-            if not p or p.anchor or p.status not in (STATUS_ACTIVE, STATUS_HELD) or is_real_name(p):
-                skipped.append({"id": cand["id"], "reason": "changed since the report"})
-                continue
-            await set_status(db, p, STATUS_ARCHIVED)
-            applied.append(cand["id"])
-        _audit(db, actor, "/people/maintenance/cleanup/apply", {
-            "action": "archive_low_evidence", "report_id": row.id, "archived": len(applied),
-            "undo": "Restore from People → Archived",
-        })
     elif row.kind == "face-names":
         detached = []
         for g in (row.report or {}).get("groups", []):
@@ -773,18 +752,25 @@ async def apply_report(db: AsyncSession, row: PeopleMaintenanceReport, *, confir
     return row.result
 
 
+async def undo_report_section(db: AsyncSession, row: PeopleMaintenanceReport, section: str, *, actor) -> dict:
+    if row.kind != "cleanup":
+        raise ApplyError("Only Low-evidence people reports can be undone here")
+    from . import people_cleanup
+    await db.execute(text(IDENTIFY_LOCK))
+    try:
+        result = await people_cleanup.undo(db, row, section, actor_name=_actor_name(actor))
+    except ValueError as e:
+        raise ApplyError(str(e))
+    _audit(db, actor, "/people/maintenance/cleanup/undo", {
+        "action": "undo_archive_low_evidence", "report_id": row.id, **result,
+    })
+    await db.commit()
+    return result
+
+
 # ── derived stats + portraits (manual) ───────────────────────────────────────
 
-def _sharpness(path: str) -> float | None:
-    try:
-        import cv2
-        img = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
-        if img is None:
-            return None
-        h, w = img.shape[:2]
-        return float(cv2.Laplacian(img, cv2.CV_64F).var()) * min(1.0, min(h, w) / 112.0)
-    except Exception:
-        return None
+from .people_cleanup import _sharpness  # noqa: E402 — one measure for portraits and cleanup
 
 
 async def refresh_stats(db: AsyncSession, *, portraits: bool = True, log=print) -> dict:
@@ -892,6 +878,8 @@ def _main():
     ap.add_argument("--items", help="comma-separated subset of proposal/candidate ids")
     ap.add_argument("--actor", default="cli", help="name recorded in the Audit Log")
     ap.add_argument("--no-portraits", action="store_true")
+    ap.add_argument("--threshold", type=float, help="cleanup: face sharpness threshold (default 100)")
+    ap.add_argument("--section", choices=["faces", "voice"], help="cleanup --apply: which section")
     args = ap.parse_args()
 
     async def run():
@@ -914,10 +902,12 @@ def _main():
                 if not row or row.kind != args.job:
                     raise SystemExit(f"No {args.job} report {args.apply}")
                 items = [x for x in (args.items or "").split(",") if x] or None
+                if args.job == "cleanup":
+                    items = [f"{args.section}:*"] if args.section else None
                 print(json.dumps(await apply_report(db, row, confirm_id=args.apply, item_ids=items,
                                                     actor=args.actor), indent=2))
             else:
-                row = await create_report(db, args.job, actor=args.actor)
+                row = await create_report(db, args.job, actor=args.actor, sharpness_threshold=args.threshold)
                 print(json.dumps({"report_id": row.id, "counts": row.report.get("counts")}, indent=2))
                 print(f"DRY RUN only. Review it on People → Maintenance, then: "
                       f"python -m app.people_maintenance {args.job} --apply {row.id}")

@@ -911,6 +911,11 @@ class MaintenanceApplyIn(BaseModel):
     item_ids: Optional[List[str]] = None
 
 
+class MaintenanceUndoIn(BaseModel):
+    # Low-evidence people: which applied section to undo.
+    section: Literal["faces", "voice"]
+
+
 class IdentifyRunIn(BaseModel):
     scope: str  # assets | person | library
     media_ids: Optional[List[str]] = None

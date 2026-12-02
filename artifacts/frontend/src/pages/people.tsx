@@ -499,7 +499,7 @@ export default function People() {
                         : "bg-card/50 border-border/50 hover:bg-card"
                     }`}
                     onClick={() => { setShowLowEvidence((v) => !v); setPage(0); }}
-                    title="Low-evidence people: brief or tiny faces seen once, with no name"
+                    title="Low-evidence people: unnamed, with under about a minute of evidence (speaking time plus a quarter of on-screen time)"
                   >
                     {showLowEvidence ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
                     {showLowEvidence ? "Showing low-evidence" : "Low-evidence hidden"}
