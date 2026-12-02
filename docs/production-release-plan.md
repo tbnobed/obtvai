@@ -42,7 +42,7 @@ Status: **proposal only — nothing in this document has been run.** Written 202
    - Recreate only that service: `docker compose -p <project> -f <file> up -d --no-deps --no-build <service>`.
    - Health check: API `/api/healthz`, frontend index, workers listening on their expected queues.
    - Confirm that no other container restarted.
-6. If any step fails, put back the previous compose file and image for that service and recreate it. Services already updated keep the new release unless `--all-or-nothing` is used.
+6. If any step fails, put back the previous compose file and image for **that service only**, recreate it, and **stop the deploy**. Services already updated keep the new release; services not yet reached stay on the old one. The script prints which services are on which release. (Decided 2026-12-02.)
 7. Write the deployed tag to `/etc/obtv/deployed-release` so anyone can see what is running.
 
 **Rollback command:** `sudo obtv-deploy <machine> --rollback <timestamp>` restores the compose file and images recorded in step 4.
@@ -215,7 +215,27 @@ Risk: low.
 - `ops/ingestion_only_app.py`, `ops/scheduled_gpu_app.py`, `ops/gpu_offhours.py` and `ops/ingest_cpu_app.py` are in git. They must be copied into the worker image in step 3 of section 2.
 - The API container's `*.backup-*` and `*.before-*` files are leftovers and are not needed.
 
-## 7. Decisions needed from you
+## 7. Decisions (2026-12-02)
+
+1. Release order:
+   - **Release 1:** parity only — none of A–N. Every group is reverted on the release branch.
+   - **Release 2:** D, E, H, I, J, K, L, M, N.
+   - **Release 3:** F and G together.
+   - **Release 4:** A on its own, only after the R580+ driver check on every GPU machine.
+   - **B and C:** held until the Meta API budget has been checked.
+2. The registry runs on the Dell.
+3. A failure rolls back only the failed service, and the deploy stops there (section 3, step 6).
+
+### Registry disk
+
+Measured image sizes (uncompressed, 2026-12-02): worker 13.6 GB, API 4.7 GB (catalog runner and archive memory are the same base), frontend 62 MB, watcher 56 MB. The registry stores compressed layers, estimated at about half: roughly 7 GB worker + 2.5 GB API ≈ 10 GB per full image set. A release that only changes code adds tens of MB because dependency layers are reused; a release that changes dependencies (release 4, group A) adds another full set.
+
+Expected use for releases 1–4: about 20–25 GB. Allocate **100 GB** for the registry volume (headroom for keeping old releases), with garbage collection of releases older than the last five. The Dell has 281 GB free on `/`.
+
+Rollback images stay in each machine's local Docker store, not in the registry. The old host is at 86% disk (260 GB free); each new worker image needs about 14 GB there alongside the kept rollback image.
+
+## 8. Original open questions (answered in section 7)
+
 
 1. Which of groups A–N ship in the first release. Unchosen groups are reverted on the release branch.
 2. Whether the registry may run on the Dell. The alternative is building the same tag on each machine, which is slower and lets builds differ.
