@@ -712,6 +712,8 @@ class PersonOut(BaseModel):
     anchor: bool = False
     confirmed_sample_count: int = 0
     name_hint: Optional[str] = None
+    name_hint_source: Optional[str] = None
+    review_required: bool = False
     on_screen_seconds: Optional[float] = None
     quality_score: Optional[float] = None
     low_evidence: bool = False

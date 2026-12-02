@@ -48,6 +48,8 @@ VOICE_VETO = 0.20
 PROPOSE_VOICE_SIM = 0.82
 PROPOSE_FACE_SIM = 0.65
 REPORT_MAX_AGE = timedelta(days=7)
+# Removed transcript-guess names kept as suggestions (Duplicate names job).
+LEGACY_HINT = "legacy_transcript_guess"
 
 
 # ── small helpers ────────────────────────────────────────────────────────────
@@ -156,6 +158,8 @@ async def confirm_samples(db: AsyncSession, person: Person, samples: list[dict],
         added += 1
     person.anchor_samples = existing
     person.anchor = bool(existing)
+    if person.anchor:
+        person.review_required = False
     if person.status in (STATUS_HELD,):
         person.status = STATUS_ACTIVE
         person.held_reason = None
@@ -342,6 +346,7 @@ async def _load_people(db: AsyncSession, statuses=(STATUS_ACTIVE, STATUS_HELD)):
             Person.thumbnail_url, Person.face_embedding, Person.voice_embedding, Person.name_hint,
             Person.quality_score, Person.on_screen_seconds, Person.face_genericness,
             func.coalesce(stats.c.assets, 0), func.coalesce(stats.c.speaking, 0),
+            Person.name_hint_source, Person.anchor_samples, Person.review_required,
         ).outerjoin(stats, stats.c.person_id == Person.id).where(Person.status.in_(statuses))
     )).all()
     out = []
@@ -351,6 +356,7 @@ async def _load_people(db: AsyncSession, statuses=(STATUS_ACTIVE, STATUS_HELD)):
             "thumbnail_url": r[5], "face": r[6], "voice": r[7], "name_hint": r[8],
             "quality_score": r[9], "on_screen_seconds": r[10], "face_genericness": r[11],
             "assets": int(r[12] or 0), "speaking": float(r[13] or 0),
+            "name_hint_source": r[14], "anchor_samples": r[15] or [], "review_required": bool(r[16]),
         })
     return out
 
@@ -401,7 +407,8 @@ def _pair_evidence(fa, fb, hf_a, hf_b, va, vb, hv_a, hv_b):
     return agrees, round(min(1.0, conf), 3), fs, vs
 
 
-def compute_merge_report(people: list[dict], different: set[frozenset]) -> dict:
+def compute_merge_report(people: list[dict], different: set[frozenset],
+                         equivalences: dict[str, str] | None = None) -> dict:
     """Pure computation (runs in a thread). Proposals:
     1. same-named people whose prints agree → merge into the strongest member
        (anchor > manual name > most assets); same-named people whose prints
@@ -421,7 +428,8 @@ def compute_merge_report(people: list[dict], different: set[frozenset]) -> dict:
     groups: dict[str, list[int]] = {}
     for i, p in enumerate(people):
         if p["name_source"] is not None and not is_machine_label(p["name"]):
-            groups.setdefault(normalize_name(p["name"]), []).append(i)
+            key = normalize_name(p["name"])
+            groups.setdefault((equivalences or {}).get(key, key), []).append(i)
     for key, members in groups.items():
         if len(members) < 2:
             continue
@@ -505,7 +513,8 @@ def compute_merge_report(people: list[dict], different: set[frozenset]) -> dict:
                     if frozenset((people[ui]["id"], people[ni]["id"])) in different:
                         continue
                     conf = round(float(min(1.0, score[r, col])), 3)
-                    hint = people[ui]["name_hint"]
+                    # Legacy transcript guesses never count toward a match.
+                    hint = None if people[ui].get("name_hint_source") == LEGACY_HINT else people[ui]["name_hint"]
                     proposals.append({
                         "id": f"{people[ui]['id']}>{people[ni]['id']}",
                         "source": brief(people[ui]), "target": brief(people[ni]),
@@ -657,15 +666,19 @@ async def _load_face_name_links(db: AsyncSession):
 async def create_report(db: AsyncSession, kind: str, *, actor) -> PeopleMaintenanceReport:
     from fastapi.concurrency import run_in_threadpool
     if kind == "merge":
+        from .duplicate_names import load_equivalences
         people = await _load_people(db)
         different = await _different_pairs(db)
-        report = await run_in_threadpool(compute_merge_report, people, different)
+        report = await run_in_threadpool(compute_merge_report, people, different, await load_equivalences(db))
     elif kind == "cleanup":
         people = await _load_people(db, statuses=(STATUS_ACTIVE, STATUS_HELD))
         report = compute_cleanup_report(people)
     elif kind == "face-names":
         people, links = await _load_face_name_links(db)
         report = await run_in_threadpool(compute_face_names_report, people, links)
+    elif kind == "duplicate-names":
+        from . import duplicate_names
+        report = await duplicate_names.create(db, await _load_people(db))
     else:
         raise ValueError(kind)
     row = PeopleMaintenanceReport(
@@ -688,8 +701,16 @@ async def apply_report(db: AsyncSession, row: PeopleMaintenanceReport, *, confir
         raise ApplyError(f"Report is {row.status}; run a new dry run")
     if datetime.utcnow() - row.created_at > REPORT_MAX_AGE:
         raise ApplyError("Report is older than 7 days; run a new dry run")
-    wanted = set(item_ids) if item_ids else None
     await db.execute(text(IDENTIFY_LOCK))
+    if row.kind == "duplicate-names":
+        from . import duplicate_names
+        try:
+            result = await duplicate_names.apply(db, row, item_ids, actor=actor, audit=_audit, merge_into=merge_into)
+        except ValueError as e:
+            raise ApplyError(str(e))
+        await db.commit()
+        return result
+    wanted = set(item_ids) if item_ids else None
     applied, skipped = [], []
     if row.kind == "merge":
         merged_into: dict[str, str] = {}
@@ -864,7 +885,9 @@ def _main():
     from .database import AsyncSessionLocal, engine
 
     ap = argparse.ArgumentParser(description="People maintenance (manual only; dry run by default)")
-    ap.add_argument("job", choices=["merge", "cleanup", "face-names", "stats"])
+    ap.add_argument("job", choices=["merge", "cleanup", "face-names", "duplicate-names", "stats"])
+    ap.add_argument("--undo-unname", metavar="REPORT_ID",
+                    help="duplicate-names: give back the names a report removed")
     ap.add_argument("--apply", metavar="REPORT_ID", help="apply a reviewed dry-run report")
     ap.add_argument("--items", help="comma-separated subset of proposal/candidate ids")
     ap.add_argument("--actor", default="cli", help="name recorded in the Audit Log")
@@ -875,6 +898,17 @@ def _main():
         async with AsyncSessionLocal() as db:
             if args.job == "stats":
                 print(await refresh_stats(db, portraits=not args.no_portraits))
+            elif args.undo_unname:
+                from . import duplicate_names
+                row = await db.get(PeopleMaintenanceReport, args.undo_unname)
+                if not row or row.kind != "duplicate-names":
+                    raise SystemExit(f"No duplicate-names report {args.undo_unname}")
+                await db.execute(text(IDENTIFY_LOCK))
+                n = await duplicate_names.undo_unname(db, row)
+                _audit(db, args.actor, "/people/maintenance/duplicate-names/undo-unname",
+                       {"action": "undo_unname", "report_id": row.id, "restored": n})
+                await db.commit()
+                print(f"restored {n} names")
             elif args.apply:
                 row = await db.get(PeopleMaintenanceReport, args.apply)
                 if not row or row.kind != args.job:

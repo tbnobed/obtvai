@@ -1623,7 +1623,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [merge, cleanup, face-names]
+            enum: [merge, cleanup, face-names, duplicate-names]
       responses:
         "201":
           description: Report created
@@ -6632,6 +6632,12 @@ components:
         name_hint:
           type: ["string", "null"]
           description: Name suggested from transcripts but not applied (needs a human)
+        name_hint_source:
+          type: ["string", "null"]
+          description: '"legacy_transcript_guess" = a name removed by the Duplicate names job; never applied or matched'
+        review_required:
+          type: boolean
+          description: Moved to Not reviewed by an editor; hidden from Named until confirmed or renamed
         on_screen_seconds:
           type: ["number", "null"]
         quality_score:
@@ -7117,7 +7123,7 @@ components:
           type: string
         kind:
           type: string
-          enum: [merge, cleanup, face-names]
+          enum: [merge, cleanup, face-names, duplicate-names]
         status:
           type: string
         created_at:

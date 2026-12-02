@@ -2026,6 +2026,8 @@ export const ListPeopleResponse = zod.object({
   "anchor": zod.boolean().optional().describe('Has confirmed samples; identification prefers this person and never blends new clips into its prints'),
   "confirmed_sample_count": zod.int().optional(),
   "name_hint": zod.string().nullish().describe('Name suggested from transcripts but not applied (needs a human)'),
+  "name_hint_source": zod.string().nullish().describe('"legacy_transcript_guess" = a name removed by the Duplicate names job; never applied or matched'),
+  "review_required": zod.boolean().optional().describe('Moved to Not reviewed by an editor; hidden from Named until confirmed or renamed'),
   "on_screen_seconds": zod.number().nullish(),
   "quality_score": zod.number().nullish(),
   "low_evidence": zod.boolean().optional(),
@@ -2136,6 +2138,8 @@ export const EnrollPersonResponse = zod.object({
   "anchor": zod.boolean().optional().describe('Has confirmed samples; identification prefers this person and never blends new clips into its prints'),
   "confirmed_sample_count": zod.int().optional(),
   "name_hint": zod.string().nullish().describe('Name suggested from transcripts but not applied (needs a human)'),
+  "name_hint_source": zod.string().nullish().describe('"legacy_transcript_guess" = a name removed by the Duplicate names job; never applied or matched'),
+  "review_required": zod.boolean().optional().describe('Moved to Not reviewed by an editor; hidden from Named until confirmed or renamed'),
   "on_screen_seconds": zod.number().nullish(),
   "quality_score": zod.number().nullish(),
   "low_evidence": zod.boolean().optional(),
@@ -2231,7 +2235,7 @@ export const DecideSamePersonResponse = zod.object({
 export const ListPeopleMaintenanceReportsResponse = zod.object({
   "items": zod.array(zod.object({
   "id": zod.string(),
-  "kind": zod.enum(['merge', 'cleanup', 'face-names']),
+  "kind": zod.enum(['merge', 'cleanup', 'face-names', 'duplicate-names']),
   "status": zod.string(),
   "created_at": zod.string(),
   "created_by": zod.string().nullish(),
@@ -2251,7 +2255,7 @@ export const GetPeopleMaintenanceReportParams = zod.object({
 
 export const GetPeopleMaintenanceReportResponse = zod.object({
   "id": zod.string(),
-  "kind": zod.enum(['merge', 'cleanup', 'face-names']),
+  "kind": zod.enum(['merge', 'cleanup', 'face-names', 'duplicate-names']),
   "status": zod.string(),
   "created_at": zod.string(),
   "created_by": zod.string().nullish(),
@@ -2286,12 +2290,12 @@ export const ApplyPeopleMaintenanceReportResponse = zod.record(zod.string(), zod
  * @summary Build a report of what a maintenance job would do; changes nothing (admin)
  */
 export const RunPeopleMaintenanceDryRunParams = zod.object({
-  "kind": zod.enum(['merge', 'cleanup', 'face-names'])
+  "kind": zod.enum(['merge', 'cleanup', 'face-names', 'duplicate-names'])
 })
 
 export const RunPeopleMaintenanceDryRunResponse = zod.object({
   "id": zod.string(),
-  "kind": zod.enum(['merge', 'cleanup', 'face-names']),
+  "kind": zod.enum(['merge', 'cleanup', 'face-names', 'duplicate-names']),
   "status": zod.string(),
   "created_at": zod.string(),
   "created_by": zod.string().nullish(),
@@ -2408,6 +2412,8 @@ export const GetPersonResponse = zod.object({
   "anchor": zod.boolean().optional().describe('Has confirmed samples; identification prefers this person and never blends new clips into its prints'),
   "confirmed_sample_count": zod.int().optional(),
   "name_hint": zod.string().nullish().describe('Name suggested from transcripts but not applied (needs a human)'),
+  "name_hint_source": zod.string().nullish().describe('"legacy_transcript_guess" = a name removed by the Duplicate names job; never applied or matched'),
+  "review_required": zod.boolean().optional().describe('Moved to Not reviewed by an editor; hidden from Named until confirmed or renamed'),
   "on_screen_seconds": zod.number().nullish(),
   "quality_score": zod.number().nullish(),
   "low_evidence": zod.boolean().optional(),
@@ -2497,6 +2503,8 @@ export const UpdatePersonResponse = zod.object({
   "anchor": zod.boolean().optional().describe('Has confirmed samples; identification prefers this person and never blends new clips into its prints'),
   "confirmed_sample_count": zod.int().optional(),
   "name_hint": zod.string().nullish().describe('Name suggested from transcripts but not applied (needs a human)'),
+  "name_hint_source": zod.string().nullish().describe('"legacy_transcript_guess" = a name removed by the Duplicate names job; never applied or matched'),
+  "review_required": zod.boolean().optional().describe('Moved to Not reviewed by an editor; hidden from Named until confirmed or renamed'),
   "on_screen_seconds": zod.number().nullish(),
   "quality_score": zod.number().nullish(),
   "low_evidence": zod.boolean().optional(),
@@ -2552,6 +2560,8 @@ export const MergePersonResponse = zod.object({
   "anchor": zod.boolean().optional().describe('Has confirmed samples; identification prefers this person and never blends new clips into its prints'),
   "confirmed_sample_count": zod.int().optional(),
   "name_hint": zod.string().nullish().describe('Name suggested from transcripts but not applied (needs a human)'),
+  "name_hint_source": zod.string().nullish().describe('"legacy_transcript_guess" = a name removed by the Duplicate names job; never applied or matched'),
+  "review_required": zod.boolean().optional().describe('Moved to Not reviewed by an editor; hidden from Named until confirmed or renamed'),
   "on_screen_seconds": zod.number().nullish(),
   "quality_score": zod.number().nullish(),
   "low_evidence": zod.boolean().optional(),
@@ -2609,6 +2619,8 @@ export const SplitPersonResponse = zod.object({
   "anchor": zod.boolean().optional().describe('Has confirmed samples; identification prefers this person and never blends new clips into its prints'),
   "confirmed_sample_count": zod.int().optional(),
   "name_hint": zod.string().nullish().describe('Name suggested from transcripts but not applied (needs a human)'),
+  "name_hint_source": zod.string().nullish().describe('"legacy_transcript_guess" = a name removed by the Duplicate names job; never applied or matched'),
+  "review_required": zod.boolean().optional().describe('Moved to Not reviewed by an editor; hidden from Named until confirmed or renamed'),
   "on_screen_seconds": zod.number().nullish(),
   "quality_score": zod.number().nullish(),
   "low_evidence": zod.boolean().optional(),
@@ -2664,6 +2676,8 @@ export const UnmergePersonResponse = zod.object({
   "anchor": zod.boolean().optional().describe('Has confirmed samples; identification prefers this person and never blends new clips into its prints'),
   "confirmed_sample_count": zod.int().optional(),
   "name_hint": zod.string().nullish().describe('Name suggested from transcripts but not applied (needs a human)'),
+  "name_hint_source": zod.string().nullish().describe('"legacy_transcript_guess" = a name removed by the Duplicate names job; never applied or matched'),
+  "review_required": zod.boolean().optional().describe('Moved to Not reviewed by an editor; hidden from Named until confirmed or renamed'),
   "on_screen_seconds": zod.number().nullish(),
   "quality_score": zod.number().nullish(),
   "low_evidence": zod.boolean().optional(),
@@ -3440,6 +3454,8 @@ export const UpdatePersonPhotoResponse = zod.object({
   "anchor": zod.boolean().optional().describe('Has confirmed samples; identification prefers this person and never blends new clips into its prints'),
   "confirmed_sample_count": zod.int().optional(),
   "name_hint": zod.string().nullish().describe('Name suggested from transcripts but not applied (needs a human)'),
+  "name_hint_source": zod.string().nullish().describe('"legacy_transcript_guess" = a name removed by the Duplicate names job; never applied or matched'),
+  "review_required": zod.boolean().optional().describe('Moved to Not reviewed by an editor; hidden from Named until confirmed or renamed'),
   "on_screen_seconds": zod.number().nullish(),
   "quality_score": zod.number().nullish(),
   "low_evidence": zod.boolean().optional(),
@@ -3491,6 +3507,8 @@ export const DeletePersonPhotoResponse = zod.object({
   "anchor": zod.boolean().optional().describe('Has confirmed samples; identification prefers this person and never blends new clips into its prints'),
   "confirmed_sample_count": zod.int().optional(),
   "name_hint": zod.string().nullish().describe('Name suggested from transcripts but not applied (needs a human)'),
+  "name_hint_source": zod.string().nullish().describe('"legacy_transcript_guess" = a name removed by the Duplicate names job; never applied or matched'),
+  "review_required": zod.boolean().optional().describe('Moved to Not reviewed by an editor; hidden from Named until confirmed or renamed'),
   "on_screen_seconds": zod.number().nullish(),
   "quality_score": zod.number().nullish(),
   "low_evidence": zod.boolean().optional(),

@@ -1248,8 +1248,10 @@ export default function PersonDetail() {
               </Badge>
             )}
             {person.name_hint && person.name_hint !== person.display_name && (
-              <Badge variant="outline" className="text-xs" title="Name suggested from transcripts — not applied automatically">
-                suggested: {person.name_hint}
+              <Badge variant="outline" className="text-xs" title={person.name_hint_source === "legacy_transcript_guess"
+                ? "Removed name from the old transcript guess — never applied automatically and never used for matching"
+                : "Name suggested from transcripts — not applied automatically"}>
+                {person.name_hint_source === "legacy_transcript_guess" ? "legacy transcript guess" : "suggested"}: {person.name_hint}
               </Badge>
             )}
             <Button size="sm" variant="outline" className="h-7 gap-1.5" onClick={() => setReviewOpen(true)}>

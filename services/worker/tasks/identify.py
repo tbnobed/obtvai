@@ -679,8 +679,21 @@ def identify_people(self, media_id: str, job_id: str):
         face_index = _SimIndex([p[4] for p in people])
         preferred_mask = [_preferred(p) for p in people]
         index_of = {p[0]: i for i, p in enumerate(people)}
+        # Editor-approved spelling variants ("Alan Jackson" = "Allen Jackson")
+        # compare as one name. Table appears with the API deploy; absent = none.
+        try:
+            name_equiv = dict(db.execute(text(
+                "SELECT alias_key, canonical_key FROM person_name_equivalences")).fetchall())
+        except Exception:
+            db.rollback()
+            name_equiv = {}
+
+        def _name_key(n):
+            k = normalize_name(n)
+            return name_equiv.get(k, k)
+
         active_names = {
-            normalize_name(p[1]) for p in people
+            _name_key(p[1]) for p in people
             if p[2] is not None and _status(p) == STATUS_ACTIVE and not is_machine_label(p[1])
         }
 
@@ -761,14 +774,14 @@ def identify_people(self, media_id: str, job_id: str):
                 tok, mdl = _ensure_llm()
                 name = _extract_name(db, media_id, spk, tok, mdl)
                 name_hint = None
-                if name and normalize_name(name) in active_names:
+                if name and _name_key(name) in active_names:
                     # A name match alone never attaches: the prints above did
                     # not match that person, so this stays a separate unnamed
                     # person carrying the name as a hint for the review queue.
                     name_hint, name = name, None
                 if name:
                     name_source = "auto"
-                    active_names.add(normalize_name(name))
+                    active_names.add(_name_key(name))
                 else:
                     count = db.execute(text("SELECT COUNT(*) FROM people")).fetchone()[0]
                     name = f"Person {count + 1}"

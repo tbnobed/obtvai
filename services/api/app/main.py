@@ -127,6 +127,8 @@ _COLUMN_MIGRATIONS = [
     ("people", "anchor", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("people", "anchor_samples", "JSONB"),
     ("people", "name_hint", "VARCHAR"),
+    ("people", "name_hint_source", "VARCHAR"),
+    ("people", "review_required", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("people", "on_screen_seconds", "DOUBLE PRECISION"),
     ("people", "face_genericness", "DOUBLE PRECISION"),
     ("people", "quality_score", "DOUBLE PRECISION"),

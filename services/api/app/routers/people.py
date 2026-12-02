@@ -58,6 +58,8 @@ def _person_out(person: Person, asset_count: int, speaking: float, segments: int
         anchor=bool(person.anchor),
         confirmed_sample_count=len(person.anchor_samples or []),
         name_hint=person.name_hint,
+        name_hint_source=person.name_hint_source,
+        review_required=bool(person.review_required),
         on_screen_seconds=person.on_screen_seconds,
         quality_score=person.quality_score,
         review_prompted=person.review_prompted_at is not None,
@@ -124,7 +126,10 @@ async def list_people(
         conds.append(_named_only_filter() & Person.anchor.is_(False))
     else:
         conds.append(Person.status == STATUS_ACTIVE)
-        conds.append(named if tab == "named" else ~named)
+        if tab == "named":
+            conds.append(named & ~(Person.review_required.is_(True) & Person.anchor.is_(False)))
+        else:
+            conds.append(~named)
         if not show_low_evidence and tab == "unidentified":
             conds.append(Person.quality_score.is_(None) | (Person.quality_score >= LOW_EVIDENCE_SCORE))
     for c in conds:
@@ -800,6 +805,7 @@ async def update_person(id: str, body: PersonUpdateIn, db: AsyncSession = Depend
         name_changed = person.display_name != name
         person.display_name = name
         person.name_source = "manual"
+        person.review_required = False
     if body.summary is not None:
         person.summary = body.summary.strip()[:2000] or None
     await db.commit()

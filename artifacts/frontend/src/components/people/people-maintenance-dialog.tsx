@@ -21,13 +21,15 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import DuplicateNamesReport from "./duplicate-names-report";
 
-type Kind = "merge" | "cleanup" | "face-names";
+type Kind = "merge" | "cleanup" | "face-names" | "duplicate-names";
 
 const JOBS: { kind: Kind; title: string; text: string }[] = [
   { kind: "merge", title: "Find duplicates", text: "Lists people who look like the same person. The pairs also feed the \"Same person?\" questions." },
   { kind: "cleanup", title: "Low-evidence people", text: "Lists unnamed people with too little evidence. Applying archives them; nothing is deleted." },
   { kind: "face-names", title: "Faces named by voice", text: "Lists faces that got a name only because that person's voice was heard, and whose face does not match the person's confirmed face." },
+  { kind: "duplicate-names", title: "Duplicate names", text: "Checks people who share a name (or a spelling variant) against the confirmed person's face. You apply each section separately." },
 ];
 
 const errDetail = (e: unknown, fallback: string) =>
@@ -140,12 +142,16 @@ function ReportView({ id, onBack }: { id: string; onBack: () => void }) {
             <Badge variant="outline">{data.status}</Badge>
           </div>
           {data.report?.note && <p className="text-xs text-muted-foreground">{String(data.report.note)}</p>}
-          <div className="flex-1 overflow-y-auto max-h-[50vh] pr-1">
-            <ReportBody kind={data.kind} report={data.report ?? {}} />
+          <div className="flex-1 overflow-y-auto max-h-[60vh] pr-1">
+            {data.kind === "duplicate-names" ? (
+              <DuplicateNamesReport report={data as any} />
+            ) : (
+              <ReportBody kind={data.kind} report={data.report ?? {}} />
+            )}
           </div>
           {error && <p className="text-sm text-destructive">{error}</p>}
           {done && <p className="text-sm text-primary">{done}</p>}
-          {data.status === "ready" && (
+          {data.status === "ready" && data.kind !== "duplicate-names" && (
             <div className="flex justify-end">
               <Button onClick={onApply} disabled={apply.isPending}>
                 {apply.isPending ? "Applying…" : "Apply this report"}
@@ -199,7 +205,7 @@ export default function PeopleMaintenanceDialog() {
           <ReportView id={viewing} onBack={() => setViewing(null)} />
         ) : (
           <div className="flex flex-col gap-4 min-h-0">
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               {JOBS.map((j) => (
                 <div key={j.kind} className="rounded-xl border border-border/50 p-3 flex flex-col gap-2">
                   <span className="text-sm font-semibold">{j.title}</span>

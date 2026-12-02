@@ -6867,7 +6867,7 @@ export const useApplyPeopleMaintenanceReport = <TError = ErrorType<void>,
       return useMutation(getApplyPeopleMaintenanceReportMutationOptions(options), queryClient);
     }
 
-export const getRunPeopleMaintenanceDryRunUrl = (kind: 'merge' | 'cleanup' | 'face-names',) => {
+export const getRunPeopleMaintenanceDryRunUrl = (kind: 'merge' | 'cleanup' | 'face-names' | 'duplicate-names',) => {
 
 
 
@@ -6878,7 +6878,7 @@ export const getRunPeopleMaintenanceDryRunUrl = (kind: 'merge' | 'cleanup' | 'fa
 /**
  * @summary Build a report of what a maintenance job would do; changes nothing (admin)
  */
-export const runPeopleMaintenanceDryRun = async (kind: 'merge' | 'cleanup' | 'face-names', options?: Parameters<typeof customFetch>[1]): Promise<MaintenanceReportSummary> => {
+export const runPeopleMaintenanceDryRun = async (kind: 'merge' | 'cleanup' | 'face-names' | 'duplicate-names', options?: Parameters<typeof customFetch>[1]): Promise<MaintenanceReportSummary> => {
 
   return customFetch<MaintenanceReportSummary>(getRunPeopleMaintenanceDryRunUrl(kind),
   {
@@ -6925,7 +6925,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RunPeopleMaintenanceDryRunMutationResult = NonNullable<Awaited<ReturnType<typeof runPeopleMaintenanceDryRun>>>
 
     export type RunPeopleMaintenanceDryRunMutationError = ErrorType<unknown>
-    export type RunPeopleMaintenanceDryRunMutationVariables = {kind: 'merge' | 'cleanup' | 'face-names'}
+    export type RunPeopleMaintenanceDryRunMutationVariables = {kind: 'merge' | 'cleanup' | 'face-names' | 'duplicate-names'}
 
     /** @summary Build a report of what a maintenance job would do; changes nothing (admin) */
 export const useRunPeopleMaintenanceDryRun = <TError = ErrorType<unknown>,

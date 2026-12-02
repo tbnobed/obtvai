@@ -13,4 +13,5 @@ export const MaintenanceReportSummaryKind = {
   merge: 'merge',
   cleanup: 'cleanup',
   'face-names': 'face-names',
+  'duplicate-names': 'duplicate-names',
 } as const;

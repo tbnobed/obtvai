@@ -1123,6 +1123,13 @@ export interface Person {
      * @nullable
      */
   name_hint?: string | null;
+  /**
+     * "legacy_transcript_guess" = a name removed by the Duplicate names job; never applied or matched
+     * @nullable
+     */
+  name_hint_source?: string | null;
+  /** Moved to Not reviewed by an editor; hidden from Named until confirmed or renamed */
+  review_required?: boolean;
   /** @nullable */
   on_screen_seconds?: number | null;
   /** @nullable */
@@ -1430,6 +1437,7 @@ export const MaintenanceReportSummaryKind = {
   merge: 'merge',
   cleanup: 'cleanup',
   'face-names': 'face-names',
+  'duplicate-names': 'duplicate-names',
 } as const;
 
 export type MaintenanceReportSummaryCounts = {[key: string]: number};

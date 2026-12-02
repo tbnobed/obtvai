@@ -245,6 +245,12 @@ class Person(Base):
     anchor: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
     anchor_samples: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     name_hint: Mapped[str | None] = mapped_column(String, nullable=True)
+    # Where name_hint came from. "legacy_transcript_guess" = a name removed by
+    # the Duplicate names job: shown only, never applied, never used to match.
+    name_hint_source: Mapped[str | None] = mapped_column(String, nullable=True)
+    # Moved to "Not reviewed" by an editor: hidden from the Named tab until the
+    # person is confirmed or renamed by hand.
+    review_required: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
     on_screen_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
     face_genericness: Mapped[float | None] = mapped_column(Float, nullable=True)
     quality_score: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -861,6 +867,22 @@ class PersonPairDecision(Base):
     person_b: Mapped[str] = mapped_column(String, nullable=False, index=True)
     decision: Mapped[str] = mapped_column(String, nullable=False)  # same | different
     decided_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class PersonNameEquivalence(Base):
+    """An editor-approved spelling variant ("Alan Jackson" ≡ "Allen Jackson").
+    Keys are normalize_name() values; the canonical spelling is the confirmed
+    person's. Reports and identify's name matching group spellings by it.
+    Names are never rewritten because of it."""
+    __tablename__ = "person_name_equivalences"
+
+    alias_key: Mapped[str] = mapped_column(String, primary_key=True)
+    alias_name: Mapped[str] = mapped_column(String, nullable=False)
+    canonical_key: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    canonical_name: Mapped[str] = mapped_column(String, nullable=False)
+    approved_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    report_id: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 

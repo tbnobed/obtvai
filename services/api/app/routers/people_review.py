@@ -248,12 +248,32 @@ async def same_person_queue(limit: int = Query(20, ge=1, le=100), db: AsyncSessi
     """Pairs from the latest merge dry run that nobody has answered yet,
     highest confidence first. Empty until an admin runs a merge dry run."""
     report = await _latest_merge_report(db)
-    if not report:
-        return SamePersonQueueOut(items=[])
+    # Voice-only same-name people queued by applied Duplicate names reports
+    # come first: nothing else decides them, and they never merge on their own.
+    dup_rows = (await db.execute(
+        select(PeopleMaintenanceReport)
+        .where(PeopleMaintenanceReport.kind == "duplicate-names", PeopleMaintenanceReport.result.is_not(None))
+        .order_by(PeopleMaintenanceReport.created_at.desc()).limit(20)
+    )).scalars().all()
+    proposals, seen = [], set()
+    for r in dup_rows:
+        for q in (r.result or {}).get("queued_pairs") or []:
+            key = frozenset((q["a"], q["b"]))
+            if key in seen:
+                continue
+            seen.add(key)
+            proposals.append({"target": {"id": q["a"]}, "source": {"id": q["b"]}, "confidence": 0.0,
+                              "confidence_label": "your call",
+                              "reason": "Same name, voice only — no face to compare"})
+    proposals += [p for p in ((report.report or {}).get("proposals", []) if report else [])
+                  if frozenset((p["target"]["id"], p["source"]["id"])) not in seen]
+    if not proposals:
+        return SamePersonQueueOut(items=[], report_id=report.id if report else None,
+                                  report_created_at=report.created_at if report else None)
     decided = {frozenset((a, b)) for a, b in (await db.execute(
         select(PersonPairDecision.person_a, PersonPairDecision.person_b))).all()}
     items: list[SamePersonPairOut] = []
-    for prop in (report.report or {}).get("proposals", []):
+    for prop in proposals:
         a_id, b_id = prop["target"]["id"], prop["source"]["id"]
         if frozenset((a_id, b_id)) in decided:
             continue
@@ -267,7 +287,8 @@ async def same_person_queue(limit: int = Query(20, ge=1, le=100), db: AsyncSessi
         ))
         if len(items) >= limit:
             break
-    return SamePersonQueueOut(items=items, report_id=report.id, report_created_at=report.created_at)
+    src = report or dup_rows[0]
+    return SamePersonQueueOut(items=items, report_id=src.id, report_created_at=src.created_at)
 
 
 @router.post("/review/same-person")
@@ -335,7 +356,7 @@ async def get_report(report_id: str, request: Request, db: AsyncSession = Depend
 async def dry_run(kind: str, request: Request, db: AsyncSession = Depends(get_db)):
     """Build a report of what the job WOULD do. Changes nothing."""
     user = require_admin(request)
-    if kind not in ("merge", "cleanup", "face-names"):
+    if kind not in ("merge", "cleanup", "face-names", "duplicate-names"):
         raise HTTPException(status_code=404, detail="Unknown maintenance job")
     row = await pm.create_report(db, kind, actor=user)
     return _summary(row)

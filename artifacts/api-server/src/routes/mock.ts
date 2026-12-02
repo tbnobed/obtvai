@@ -3541,6 +3541,18 @@ router.post("/people/maintenance/:kind/dry-run", (req, res) => {
                  needs_anchor: [{ id: "person-002", display_name: "Marcus Webb", voice_named_faces: 1 }] }],
       counts: { names: 1, mismatched_faces: 0, people_needing_anchor: 1 },
     };
+  } else if (kind === "duplicate-names") {
+    const t = brief(people[0]);
+    const m = (p: any, action: string, reason: string, sim: number | null) => ({
+      ...brief(p), action, reason, face_min: sim, face_max: sim, face_clips: sim == null ? 0 : 1, matching_clips: 0,
+      voice_only_clips: 0, clips: [], name_key: p.display_name.toLowerCase(), appearance_ids: [],
+    });
+    report = {
+      groups: [{ id: "name:x", name: t.display_name, spellings: [t.display_name], target: t, target_reason: "",
+                 members: [m(people[3], "merge", "face matches in all 1 clip(s)", 0.91), m(people[4], "unname", "face clearly someone else in all 1 clip(s)", 0.04)] }],
+      variants: [], machine_labels: [], legacy: people.filter((p) => p.name_source === "auto").map((p) => ({ id: p.id, display_name: p.display_name, asset_count: p.asset_count, anchor: p.anchor, review_required: false })),
+      counts: { names: 1, merge: 1, unname: 1, queue: 0, listed: 0, variant_groups: 0, machine_labels: 0, legacy_names: 0 },
+    };
   } else { res.status(404).json({ detail: "Unknown maintenance job" }); return; }
   const row = { id: `report-${kind}-${maintenanceReports.length + 1}`, kind, status: "ready", created_at: new Date().toISOString(),
                 created_by: "admin", applied_at: null, applied_by: null, counts: report.counts, params: { dry_run: true }, report, result: null };
@@ -3554,6 +3566,12 @@ router.post("/people/maintenance/reports/:reportId/apply", (req, res) => {
   if (!r) { res.status(404).json({ detail: "Report not found" }); return; }
   if (req.body?.confirm_report_id !== r.id) { res.status(409).json({ detail: "confirm_report_id must repeat this report's id" }); return; }
   if (r.status !== "ready") { res.status(409).json({ detail: `Report is ${r.status}; run a new dry run` }); return; }
+  if (r.kind === "duplicate-names") {
+    const ids: string[] = req.body?.item_ids ?? [];
+    r.result = { ...(r.result ?? {}), applied_ids: [...(r.result?.applied_ids ?? []), ...ids] };
+    r.applied_at = new Date().toISOString(); r.applied_by = "admin";
+    res.json({ applied: 0, skipped: [] }); return;
+  }
   r.status = "applied"; r.applied_at = new Date().toISOString(); r.applied_by = "admin";
   r.result = { applied: 0, skipped: [], applied_ids: [] };
   res.json(r.result);
