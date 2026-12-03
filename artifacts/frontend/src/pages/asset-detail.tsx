@@ -1,7 +1,7 @@
 import { broadcastLabel } from "@/lib/broadcast-label";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveVideo } from "@/components/archive-video";
-import { SourceLanguageControl } from "@/components/source-language-control";
+import { SourceLanguageControl, languageDisplayName } from "@/components/source-language-control";
 import { DubPassageReview } from "@/components/dub-passage-review";
 import { SocialClipsSection, type SocialAnalysisMeta, type SocialClip } from "@/components/media/social-clips-section";
 import { SocialRenderDialog } from "@/components/media/social-render-dialog";
@@ -44,7 +44,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Trash2, Sparkles, Film, Loader2, Download, Share2, Youtube, Instagram, Facebook, Twitter, Music2, TrendingUp, ThumbsUp, ThumbsDown, Clapperboard, Hash, Languages, Volume2, AudioLines, Scissors, Wand2, Smartphone, Monitor, Captions, Star, Flag, XCircle, ListPlus, AlertTriangle, Users, BarChart3, RefreshCw, Search, Pencil, Check, X, ChevronUp, ChevronDown, PanelLeftClose, PanelLeftOpen, Play } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { VoiceInput, VoiceTextarea } from "@/components/voice-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -675,16 +675,24 @@ export default function AssetDetail() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="original">Original</SelectItem>
-                    {TRANSLATION_LANGUAGES.map(l => (
-                      <SelectItem key={l.code} value={l.code}>
-                        {l.label}{(asset?.translated_languages ?? []).includes(l.code) ? " ✓" : ""}
-                      </SelectItem>
-                    ))}
+                    <SelectItem value="original">
+                      {languageDisplayName(asset?.detected_language)
+                        ? `Original (${languageDisplayName(asset?.detected_language)})`
+                        : "Original"}
+                    </SelectItem>
+                    <SelectGroup>
+                      <SelectLabel className="text-[11px] font-normal text-muted-foreground">Translate to</SelectLabel>
+                      {TRANSLATION_LANGUAGES.filter(
+                        l => !asset?.detected_language || l.code !== asset.detected_language || transcriptLang === l.code
+                      ).map(l => (
+                        <SelectItem key={l.code} value={l.code}>
+                          {l.label}{(asset?.translated_languages ?? []).includes(l.code) ? " ✓" : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
                   </SelectContent>
                 </Select>
               </div>
-              {asset && <SourceLanguageControl asset={asset} jobs={jobs} />}
               <div className="px-3 pt-2 shrink-0 flex items-center gap-2">
                 <Button
                   size="sm"
@@ -717,6 +725,7 @@ export default function AssetDetail() {
                   Tighten
                 </Button>
               </div>
+              {asset && <SourceLanguageControl asset={asset} jobs={jobs} />}
               {transcriptLang !== "original" && langAvailable && (
                 <div className="px-3 pt-2 shrink-0">
                   <Button
