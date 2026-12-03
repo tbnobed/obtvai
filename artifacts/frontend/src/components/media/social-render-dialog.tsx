@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, Scissors, CopyCheck, Minus, Plus } from "lucide-react";
+import { Loader2, Scissors, CopyCheck, Minus, Plus, Check } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { SocialCutItemInput, TranscriptSegment } from "@workspace/api-client-react";
@@ -19,6 +20,7 @@ export interface RenderDialogEntry {
   key: string;
   clipId: string;
   platform: "youtube" | "instagram" | "x" | "facebook" | "tiktok" | null;
+  enabled: boolean;
   title: string;
   baseStart: number;
   baseEnd: number;
@@ -39,6 +41,7 @@ interface SavedPrefs {
   burnCaptions?: boolean;
   captionStyle?: CaptionStyleOption;
   captionPosition?: CaptionPositionOption;
+  selectedPlatforms?: string[];
 }
 
 const PLATFORM_DEFAULT_ASPECT: Record<string, AspectOption> = {
@@ -68,20 +71,24 @@ function loadPrefs(): SavedPrefs {
   }
 }
 
-function savePrefs(entries: RenderDialogEntry[]) {
-  if (!entries.length) return;
+function savePrefs(entries: RenderDialogEntry[], savePlatforms: boolean) {
+  const enabled = entries.filter((e) => e.enabled);
+  if (!enabled.length) return;
   const prev = loadPrefs();
   const aspectByPlatform = { ...(prev.aspectByPlatform ?? {}) };
-  for (const e of entries) {
+  for (const e of enabled) {
     if (e.platform) aspectByPlatform[e.platform] = e.aspect;
   }
-  const first = entries[0];
+  const first = enabled[0];
   const next: SavedPrefs = {
     framing: first.framing,
     aspectByPlatform,
     burnCaptions: first.burnCaptions,
     captionStyle: first.captionStyle,
     captionPosition: first.captionPosition,
+    selectedPlatforms: savePlatforms
+      ? Array.from(new Set(enabled.map((e) => e.platform).filter((p): p is NonNullable<typeof p> => Boolean(p))))
+      : prev.selectedPlatforms,
   };
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(next));
@@ -270,6 +277,7 @@ export function buildInitialEntries(
         key: `${clip.id}::${p}`,
         clipId: clip.id,
         platform: p,
+        enabled: true,
         title: clip.title || "Clip",
         baseStart,
         baseEnd,
@@ -281,6 +289,15 @@ export function buildInitialEntries(
         captionStyle,
         captionPosition,
       });
+    }
+  }
+  if (!platformFilter && Array.isArray(prefs.selectedPlatforms) && prefs.selectedPlatforms.length > 0) {
+    const savedSet = new Set(prefs.selectedPlatforms);
+    const anyMatch = out.some((e) => e.platform && savedSet.has(e.platform));
+    if (anyMatch) {
+      for (const e of out) {
+        e.enabled = Boolean(e.platform && savedSet.has(e.platform));
+      }
     }
   }
   return out;
@@ -319,16 +336,49 @@ export function SocialRenderDialog({
     setEntries((prev) => prev.map((e) => (e.key === key ? { ...e, ...patch } : e)));
   };
 
+  const availablePlatforms = useMemo(() => {
+    const order = ["youtube", "instagram", "x", "facebook", "tiktok"];
+    const present = new Set(entries.map((e) => e.platform).filter((p): p is NonNullable<typeof p> => Boolean(p)));
+    return order.filter((p) => present.has(p as any)) as Array<"youtube" | "instagram" | "x" | "facebook" | "tiktok">;
+  }, [entries]);
+
+  const activePlatforms = useMemo(() => {
+    const s = new Set<string>();
+    for (const e of entries) {
+      if (e.enabled && e.platform) s.add(e.platform);
+    }
+    return s;
+  }, [entries]);
+
+  const togglePlatform = (p: string) => {
+    const turnOn = !activePlatforms.has(p);
+    setEntries((prev) => prev.map((e) => (e.platform === p ? { ...e, enabled: turnOn } : e)));
+  };
+
+  const setAllPlatforms = (on: boolean) => {
+    setEntries((prev) => prev.map((e) => ({ ...e, enabled: on })));
+  };
+
+  const enabledEntries = useMemo(() => entries.filter((e) => e.enabled), [entries]);
+  const visibleEntries = useMemo(
+    () => (availablePlatforms.length > 1 ? entries.filter((e) => !e.platform || activePlatforms.has(e.platform)) : entries),
+    [entries, availablePlatforms.length, activePlatforms],
+  );
+
   const applyStyleToAll = (src: RenderDialogEntry) => {
     setEntries((prev) =>
-      prev.map((e) => ({
-        ...e,
-        aspect: src.aspect,
-        framing: src.framing,
-        burnCaptions: src.burnCaptions,
-        captionStyle: src.captionStyle,
-        captionPosition: src.captionPosition,
-      }))
+      prev.map((e) =>
+        e.enabled
+          ? {
+              ...e,
+              aspect: src.aspect,
+              framing: src.framing,
+              burnCaptions: src.burnCaptions,
+              captionStyle: src.captionStyle,
+              captionPosition: src.captionPosition,
+            }
+          : e
+      )
     );
   };
 
@@ -344,8 +394,8 @@ export function SocialRenderDialog({
   }, [entries, transcript, assetDuration]);
 
   const handleSubmit = () => {
-    savePrefs(entries);
-    const items: SocialCutItemInput[] = entries
+    savePrefs(entries, !platformFilter);
+    const items: SocialCutItemInput[] = enabledEntries
       .map((e) => {
         const start = Math.max(0, e.baseStart + e.startNudge);
         const rawEnd = e.baseEnd + e.endNudge;
@@ -376,12 +426,54 @@ export function SocialRenderDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
             <Scissors className="h-4 w-4" />
-            Render Options ({entries.length} cut{entries.length === 1 ? "" : "s"})
+            Render Options ({enabledEntries.length} cut{enabledEntries.length === 1 ? "" : "s"})
           </DialogTitle>
         </DialogHeader>
 
+        {availablePlatforms.length > 1 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-muted-foreground mr-1">Platforms:</span>
+              {availablePlatforms.map((p) => {
+                const on = activePlatforms.has(p);
+                return (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => togglePlatform(p)}
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                      on
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                    }`}
+                  >
+                    {on && <Check className="h-3 w-3" />}
+                    {PLATFORM_LABELS[p] ?? p}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 text-xs px-2"
+                onClick={() => setAllPlatforms(activePlatforms.size < availablePlatforms.length)}
+              >
+                {activePlatforms.size < availablePlatforms.length ? "Select all" : "Clear all"}
+              </Button>
+            </div>
+          </div>
+        )}
+
         <div className="flex-1 overflow-y-auto space-y-4 pr-1 py-1">
-          {entries.map((entry, idx) => {
+          {visibleEntries.length === 0 ? (
+            <div className="py-10 text-center text-sm text-muted-foreground">
+              Select at least one platform above to configure cuts.
+            </div>
+          ) : (
+          visibleEntries.map((entry, idx) => {
             const start = Math.max(0, entry.baseStart + entry.startNudge);
             const rawEnd = entry.baseEnd + entry.endNudge;
             const end = assetDuration > 0 ? Math.min(assetDuration, rawEnd) : rawEnd;
@@ -391,7 +483,9 @@ export function SocialRenderDialog({
             return (
               <div
                 key={entry.key}
-                className="border border-border rounded-lg p-3.5 bg-card/50 flex flex-col sm:flex-row gap-4"
+                className={`border border-border rounded-lg p-3.5 bg-card/50 flex flex-col sm:flex-row gap-4 transition-opacity ${
+                  entry.enabled ? "" : "opacity-50"
+                }`}
               >
                 <ClipFramePreview
                   mediaId={mediaId}
@@ -402,6 +496,11 @@ export function SocialRenderDialog({
 
                 <div className="flex-1 min-w-0 space-y-3">
                   <div className="flex items-center gap-2">
+                    <Checkbox
+                      checked={entry.enabled}
+                      onCheckedChange={(v) => updateEntry(entry.key, { enabled: Boolean(v) })}
+                      aria-label={`Include ${entry.platform ?? ""} ${entry.title}`}
+                    />
                     {entry.platform && (
                       <Badge variant="secondary" className="text-[11px] shrink-0">
                         {PLATFORM_LABELS[entry.platform] ?? entry.platform}
@@ -413,14 +512,14 @@ export function SocialRenderDialog({
                       className="h-8 text-sm font-medium"
                       aria-label="Clip title"
                     />
-                    {entries.length > 1 && idx === 0 && (
+                    {enabledEntries.length > 1 && idx === 0 && (
                       <Button
                         type="button"
                         variant="ghost"
                         size="sm"
                         className="h-8 text-xs gap-1 shrink-0"
                         onClick={() => applyStyleToAll(entry)}
-                        title="Copy aspect, framing, and caption settings to all cuts"
+                        title="Copy aspect, framing, and caption settings to all selected cuts"
                       >
                         <CopyCheck className="h-3.5 w-3.5" />
                         Apply to all
@@ -596,16 +695,17 @@ export function SocialRenderDialog({
                 </div>
               </div>
             );
-          })}
+          })
+          )}
         </div>
 
         <DialogFooter className="pt-2 border-t border-border">
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
             Cancel
           </Button>
-          <Button onClick={handleSubmit} disabled={submitting || entries.length === 0} className="gap-2">
+          <Button onClick={handleSubmit} disabled={submitting || enabledEntries.length === 0} className="gap-2">
             {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Scissors className="h-4 w-4" />}
-            Start Render ({entries.length})
+            Start Render ({enabledEntries.length})
           </Button>
         </DialogFooter>
       </DialogContent>
