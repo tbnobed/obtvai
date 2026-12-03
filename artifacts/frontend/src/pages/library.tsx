@@ -8,7 +8,7 @@ import {
   useListCuratorFolders, getListCuratorFoldersQueryKey, useSelectCuratorFolder,
   useCreateMediaReport, useGetMediaReport, getDownloadMediaReportUrl, getGetMediaReportQueryKey,
 } from "@workspace/api-client-react";
-import type { MediaAsset, MediaFolder, CuratorFolderOut } from "@workspace/api-client-react";
+import type { MediaAsset, MediaFolder, CuratorFolderOut, Collection } from "@workspace/api-client-react";
 import { broadcastLabel, roleLabels } from "@/lib/broadcast-label";
 import type { AssetEditorialRole } from "@workspace/api-client-react";
 import { useIsAdmin } from "@/lib/auth";
@@ -24,8 +24,9 @@ import { SearchShelf, SaveSearchButton } from "@/components/library-search/searc
 import { ClipPlayerDialog, type PlayerClip } from "@/components/project/clip-player-dialog";
 import { ScopeBar, CollectionSelects } from "@/components/editorial/scope-bar";
 import { AddToCollectionMenu } from "@/components/editorial/add-to-collection";
-import { useEditorialState, useEditorialActions } from "@/hooks/use-editorial";
-import { readScope, withScope } from "@/lib/editorial";
+import { CollectionDialog } from "@/components/editorial/editorial-dialogs";
+import { useEditorialState, useEditorialActions, collectionInput } from "@/hooks/use-editorial";
+import { readScope, withScope, containsItem } from "@/lib/editorial";
 
 type LibSpriteMeta = {
   interval: number;
@@ -111,7 +112,7 @@ import {
   ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem,
   ContextMenuSeparator, ContextMenuSub, ContextMenuSubTrigger, ContextMenuSubContent,
 } from "@/components/ui/context-menu";
-import { Film, Upload, Plus, Search, LayoutGrid, List, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, X, Link2, Folder, FolderOpen, FolderPlus, FolderInput, Clapperboard, Pencil, Trash2, CheckSquare, Library as LibraryIcon, Inbox, Download, HardDrive, Loader2, RefreshCw, Maximize2, Sparkles, SlidersHorizontal, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Film, Upload, Plus, Search, LayoutGrid, List, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, X, Link2, Folder, FolderOpen, FolderPlus, FolderInput, Clapperboard, Layers, Pencil, Trash2, CheckSquare, Library as LibraryIcon, Inbox, Download, HardDrive, Loader2, RefreshCw, Maximize2, Sparkles, SlidersHorizontal, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useBatchSourceAvailability } from "@/hooks/use-source-availability";
 import { SourceAvailabilityBadge } from "@/components/source-availability-badge";
@@ -800,6 +801,44 @@ export default function Library() {
     });
   };
 
+  const [newCollectionDraft, setNewCollectionDraft] = useState<Collection | null>(null);
+  const manualCollections = (editorial.data?.collections ?? [])
+    .filter((c) => c.kind === "manual")
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+
+  const addToCollection = (assetId: string, col: Collection) => {
+    const ids = dragIds(assetId);
+    const fresh = ids.filter((id) => !containsItem(col.items, id, null, null));
+    if (!fresh.length) {
+      toast({ description: `Already in “${col.name}”.` });
+      return;
+    }
+    const added = fresh.map((id) => ({ id: crypto.randomUUID(), media_id: id, start: null, end: null, note: "" }));
+    editorialActions.saveCollection(
+      col.id,
+      collectionInput(col, { items: [...col.items, ...added] }),
+      () => {
+        setSelected(new Set());
+        toast({ description: `Added ${fresh.length} item${fresh.length === 1 ? "" : "s"} to “${col.name}”.` });
+      },
+      `Couldn't add to “${col.name}”`,
+    );
+  };
+
+  const openNewCollectionWith = (ids: string[]) => {
+    setNewCollectionDraft({
+      id: "",
+      name: "",
+      description: "",
+      workspace_id: scopeWorkspace?.id ?? editorial.data?.me.workspace_id ?? null,
+      kind: "manual",
+      visibility: "team",
+      rules: {},
+      items: ids.map((id) => ({ id: crypto.randomUUID(), media_id: id, start: null, end: null, note: "" })),
+      created_by: null,
+    });
+  };
+
   // Rubber-band (marquee) selection: click-drag on empty grid space selects
   // every card the rectangle touches. Shift/Ctrl keeps the existing selection.
   const gridRef = useRef<HTMLDivElement>(null);
@@ -915,6 +954,28 @@ export default function Library() {
         <ContextMenuItem onSelect={() => { setNewProjectName(""); setNewProjectIds(dragIds(asset.id)); }}>
           <Plus className="h-4 w-4 mr-2" />
           New project with selected{count > 1 ? ` (${count})` : ""}
+        </ContextMenuItem>
+        <ContextMenuSub>
+          <ContextMenuSubTrigger>
+            <Layers className="h-4 w-4 mr-2" />
+            Add to collection{count > 1 ? ` (${count})` : ""}
+          </ContextMenuSubTrigger>
+          <ContextMenuSubContent className="w-56 max-h-72 overflow-y-auto">
+            {manualCollections.length ? (
+              manualCollections.map((c) => (
+                <ContextMenuItem key={c.id} onSelect={() => addToCollection(asset.id, c)}>
+                  <span className="truncate flex-1">{c.name}</span>
+                  <span className="text-[10px] text-muted-foreground tabular-nums ml-2">{c.items.length}</span>
+                </ContextMenuItem>
+              ))
+            ) : (
+              <ContextMenuItem disabled>No manual collections yet</ContextMenuItem>
+            )}
+          </ContextMenuSubContent>
+        </ContextMenuSub>
+        <ContextMenuItem onSelect={() => openNewCollectionWith(dragIds(asset.id))}>
+          <Plus className="h-4 w-4 mr-2" />
+          New collection with selected{count > 1 ? ` (${count})` : ""}
         </ContextMenuItem>
         <ContextMenuSub>
           <ContextMenuSubTrigger>
@@ -1980,6 +2041,20 @@ export default function Library() {
           </form>
         </DialogContent>
       </Dialog>
+      {newCollectionDraft && (
+        <CollectionDialog
+          open
+          onOpenChange={(open) => { if (!open) setNewCollectionDraft(null); }}
+          collection={newCollectionDraft}
+          draft
+          defaultWorkspaceId={newCollectionDraft.workspace_id ?? null}
+          onSaved={(c) => {
+            setNewCollectionDraft(null);
+            setSelected(new Set());
+            toast({ description: `Created collection “${c.name}” with ${c.items.length} item${c.items.length === 1 ? "" : "s"}.` });
+          }}
+        />
+      )}
     {askOpen && (
         <ArchiveChatDock onClose={() => setAskOpen(false)}>
           {assistantLocked ? (
