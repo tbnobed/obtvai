@@ -43,7 +43,8 @@ PLATFORMS = ("youtube", "instagram", "x", "facebook", "tiktok")
 DEFAULT_MODEL = "claude-sonnet-5-5"
 PROMPT_VERSION = "v1"
 MAX_OUTPUT_TOKENS = 2400
-LONG_ASSET_SECONDS = 90 * 60  # 90 minutes; full transcript below this
+INPUT_TOKEN_WARNING_THRESHOLD = 60_000
+CLAUDE_TIMEOUT_SECONDS = 180.0
 SHOT_NUDGE_SECONDS = 1.0
 
 # Server-enforced clip duration limits per platform (seconds).
@@ -78,8 +79,9 @@ def min_cacheable_tokens(model: str) -> int:
 def provider() -> str:
     value = (os.getenv("SOCIAL_ANALYSIS_PROVIDER") or "claude").strip().lower()
     if value not in ("claude", "local"):
-        logger.error("Unknown SOCIAL_ANALYSIS_PROVIDER %r; falling back to local", value)
-        return "local"
+        raise ValueError(
+            f"Invalid SOCIAL_ANALYSIS_PROVIDER={value!r} (expected 'claude' or 'local')"
+        )
     return value
 
 
@@ -293,17 +295,18 @@ Transcript line format:
 - `sNN` (when present) = pre-computed clip-strength score (1-100).
 - Speaker names are only shown for confirmed people; others appear as speaker labels (e.g. SPEAKER_00). Do NOT invent names.
 
-Platform guidelines & clip length limits:
-- youtube: watch time, searchability, teaching/testimony clarity (clips up to 180s)
-- instagram: Reels with strong visual/emotional hook in first 3s, complete thought (clips up to 90s)
-- x: timely, quotable, conversation-starting moments (clips up to 140s)
-- facebook: shareable encouragement, faith/family resonance (clips up to 90s)
-- tiktok: immediate 3s hook, tight pacing, high energy or conviction (clips up to 60s)
+Platform guidelines, target clip lengths, and hard limits:
+- youtube: watch time, searchability, teaching/testimony clarity (target 45-120s, hard max 180s)
+- instagram: Reels with strong visual/emotional hook in first 3s, complete thought (target 30-60s, hard max 90s)
+- x: timely, quotable, conversation-starting moments (target 30-90s, hard max 140s)
+- facebook: shareable encouragement, faith/family resonance (target 30-60s, hard max 90s)
+- tiktok: immediate 3s hook, tight pacing, high energy or conviction (target 20-40s, hard max 60s)
 
 Clip selection rules:
 - Return 3 to 5 distinct, non-overlapping clips using `start_block` and `end_block` integers (1-based block numbers from the transcript). NEVER return timestamps.
+- Aim for each platform's target length range above; never exceed its hard maximum.
 - Every clip must open on a clear hook and land on a complete thought (never mid-sentence).
-- If a clip runs longer than 60s (or 90s) and also fits TikTok or Instagram, provide `short_end_block` (an earlier block where the thought can land cleanly under the shorter platform's limit).
+- If a clip runs longer than TikTok's target/limit (20-40s, max 60s) or Reels/Facebook's target/limit (30-60s, max 90s) and also fits those platforms, provide `short_end_block` (an earlier block where the thought lands cleanly within the shorter platform's target/limit).
 - Keep verdicts to 1 blunt sentence, strengths/weaknesses to 2-3 concise bullets, captions ready-to-post and authentic to Christian audiences, and 3-5 hashtags per platform.
 - Score platforms honestly and differentiate them where the content genuinely fits some platforms better than others.
 - Always call the `save_social_analysis` tool with the complete result."""
@@ -347,7 +350,7 @@ SAVE_SOCIAL_TOOL: dict[str, Any] = {
                         "short_end_block": {
                             "type": ["integer", "null"],
                             "minimum": 1,
-                            "description": "Optional earlier end block for short platforms (TikTok <=60s, Instagram <=90s).",
+                            "description": "Optional earlier end block for short platforms (TikTok target 20-40s / max 60s; Reels & Facebook target 30-60s / max 90s).",
                         },
                         "title": {"type": "string", "maxLength": 90},
                         "hook": {"type": "string", "maxLength": 180},
@@ -601,7 +604,31 @@ def parse_tool_payload(
             "platform_ranges": platform_ranges,
         })
 
+    if not clips:
+        raise RuntimeError("Claude returned no valid clip ranges after block/platform validation")
+
     return scores, clips
+
+
+def _format_claude_error(exc: Exception) -> str:
+    """Turn Anthropic SDK / validation exceptions into a concise user-facing reason."""
+    name = type(exc).__name__
+    msg = str(exc).strip()
+    if name == "AuthenticationError":
+        return "Anthropic API authentication failed — check ANTHROPIC_API_KEY."
+    if name == "PermissionDeniedError":
+        return f"Anthropic API permission denied: {msg[:300]}"
+    if name == "APITimeoutError":
+        return f"Anthropic API request timed out after {int(CLAUDE_TIMEOUT_SECONDS)}s."
+    if name == "RateLimitError":
+        return "Anthropic API rate limit exceeded — please retry shortly."
+    if name == "APIConnectionError":
+        return f"Could not reach Anthropic API: {msg[:300]}"
+    if name == "APIStatusError":
+        status = getattr(exc, "status_code", None)
+        prefix = f"Anthropic API error (HTTP {status})" if status else "Anthropic API error"
+        return f"{prefix}: {msg[:400]}"
+    return msg[:500] or name
 
 
 def _usage_dict(usage: Any, model: str) -> dict[str, Any]:
@@ -671,20 +698,32 @@ async def run_claude_social_job(media_id: str, job_id: str) -> None:
                 )
             ).scalars().all()
 
+            if not (os.getenv("ANTHROPIC_API_KEY") or "").strip():
+                raise RuntimeError("ANTHROPIC_API_KEY is not configured")
+
             duration = float(asset.duration_seconds or 0.0)
             req = build_claude_request(asset, blocks, model=use_model)
             cached_sys = "cache_control" in (req["system"][0] if req.get("system") else {})
+            est_input_tokens = _estimate_tokens(
+                json.dumps(SAVE_SOCIAL_TOOL) + SYSTEM_PROMPT + req["messages"][0]["content"]
+            )
             logs = list(job.logs or [])
             logs.append(
                 f"Compacted {len(segments)} segments into {len(blocks)} blocks"
-                + (" (>90m full transcript sent; pre-filter not enabled yet)" if duration >= LONG_ASSET_SECONDS else "")
                 + ("; system cache enabled" if cached_sys else "; system below cache minimum")
             )
+            if est_input_tokens > INPUT_TOKEN_WARNING_THRESHOLD:
+                warn = (
+                    f"Warning: large transcript (~{est_input_tokens:,} estimated input tokens, "
+                    f"above {INPUT_TOKEN_WARNING_THRESHOLD:,} threshold) — sending full compacted transcript"
+                )
+                logger.warning("Social analysis %s (%s): %s", media_id, asset.filename, warn)
+                logs.append(warn)
             job.logs = logs
             job.progress = 35.0
             await db.commit()
 
-            resp = await _anthropic().messages.create(**req)
+            resp = await _anthropic().messages.create(**req, timeout=CLAUDE_TIMEOUT_SECONDS)
 
             tool_payload = None
             for block in resp.content or []:
@@ -692,10 +731,18 @@ async def run_claude_social_job(media_id: str, job_id: str) -> None:
                     tool_payload = getattr(block, "input", None)
                     break
             if not isinstance(tool_payload, dict):
-                raise RuntimeError("Claude did not return the structured save_social_analysis tool output")
+                stop_reason = getattr(resp, "stop_reason", None)
+                raise RuntimeError(
+                    f"Claude returned invalid tool output (missing save_social_analysis, stop_reason={stop_reason})"
+                )
 
             scores, clips = parse_tool_payload(tool_payload, blocks, scenes, duration)
             usage = _usage_dict(resp.usage, use_model)
+            total_input_tokens = (
+                usage["input_tokens"]
+                + usage["cache_creation_input_tokens"]
+                + usage["cache_read_input_tokens"]
+            )
 
             asset.social_scores = scores
             asset.social_analysis = {
@@ -711,6 +758,13 @@ async def run_claude_social_job(media_id: str, job_id: str) -> None:
 
             cost_str = f" (~${usage['estimated_cost_usd']:.4f})" if usage["estimated_cost_usd"] is not None else ""
             logs = list(job.logs or [])
+            if total_input_tokens > INPUT_TOKEN_WARNING_THRESHOLD:
+                actual_warn = (
+                    f"Warning: actual input tokens ({total_input_tokens:,}) exceeded "
+                    f"{INPUT_TOKEN_WARNING_THRESHOLD:,} threshold"
+                )
+                logger.warning("Social analysis %s (%s): %s", media_id, asset.filename, actual_warn)
+                logs.append(actual_warn)
             logs.append(
                 f"Tokens ({use_model}): input={usage['input_tokens']}, output={usage['output_tokens']}, "
                 f"cache_read={usage['cache_read_input_tokens']}, cache_write={usage['cache_creation_input_tokens']}{cost_str}"
@@ -723,14 +777,15 @@ async def run_claude_social_job(media_id: str, job_id: str) -> None:
             job.finished_at = datetime.utcnow()
             await db.commit()
         except Exception as exc:
-            logger.exception("Claude social analysis failed for %s", media_id)
+            reason = _format_claude_error(exc)
+            logger.exception("Claude social analysis failed for %s: %s", media_id, reason)
             await db.rollback()
             job = await db.get(ProcessingJob, job_id)
             if job:
                 logs = list(job.logs or [])
-                logs.append(f"Error: {exc}")
+                logs.append(f"Error: {reason}")
                 job.logs = logs
                 job.status = "error"
-                job.error_message = str(exc)[:1000]
+                job.error_message = reason[:1000]
                 job.finished_at = datetime.utcnow()
                 await db.commit()

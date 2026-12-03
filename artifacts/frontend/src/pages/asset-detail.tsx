@@ -325,7 +325,18 @@ export default function AssetDetail() {
 
   const socialMutation = useCreateSocialAnalysis();
   const socialJob = jobs?.find(j => j.job_type === "social" && (j.status === "pending" || j.status === "running"));
+  const latestSocialJob = jobs?.find(j => j.job_type === "social");
   const socialBusy = socialMutation.isPending || Boolean(socialJob);
+  const socialFailureReason = !socialBusy
+    ? (socialMutation.isError
+        ? ((socialMutation.error as { detail?: string; error?: string; message?: string } | null)?.detail
+            || (socialMutation.error as { error?: string; message?: string } | null)?.error
+            || (socialMutation.error as { message?: string } | null)?.message
+            || "Failed to start social analysis.")
+        : latestSocialJob?.status === "error"
+          ? (latestSocialJob.error_message || "Social analysis failed.")
+          : null)
+    : null;
 
   const startSocial = (force = false) => {
     if (!id) return;
@@ -1262,6 +1273,14 @@ export default function AssetDetail() {
                         </Button>
                       </div>
                     </div>
+                    {socialFailureReason && (
+                      <div className="border border-destructive/40 bg-destructive/10 rounded-md px-3 py-2 flex items-start gap-2">
+                        <AlertTriangle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
+                        <p className="text-xs text-destructive">
+                          Last analysis failed: {socialFailureReason}
+                        </p>
+                      </div>
+                    )}
                     {!canCut && (
                       <p className="text-xs text-muted-foreground">
                         Run Re-analyze (or AI analysis on the Highlights tab) to generate cuttable clips.
@@ -1385,8 +1404,13 @@ export default function AssetDetail() {
                       Scores how this content would perform on YouTube, Instagram, X, Facebook, and
                       TikTok — with strengths, weaknesses, captions, and hashtags per platform.
                     </p>
-                    {socialMutation.isError && (
-                      <p className="text-xs text-destructive">Failed to start social analysis. Check Pipeline Jobs.</p>
+                    {socialFailureReason && (
+                      <div className="border border-destructive/40 bg-destructive/10 rounded-md px-3 py-2 max-w-md flex items-start gap-2 text-left">
+                        <AlertTriangle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
+                        <p className="text-xs text-destructive">
+                          Social analysis failed: {socialFailureReason}
+                        </p>
+                      </div>
                     )}
                   </div>
                 )}

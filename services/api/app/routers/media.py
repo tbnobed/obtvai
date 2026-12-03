@@ -2282,7 +2282,17 @@ async def create_social_analysis(
         out.filename = asset.filename
         return out
 
-    use_claude = sa.provider() == "claude" and has_transcript
+    try:
+        active_provider = sa.provider()
+    except ValueError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+    use_claude = active_provider == "claude"
+    if use_claude and not has_transcript:
+        raise HTTPException(
+            status_code=400,
+            detail="No transcript available — transcribe the video first",
+        )
     if use_claude and not force:
         t_hash = sa.compute_transcript_hash(segments)
         saved = asset.social_analysis if isinstance(asset.social_analysis, dict) else None
