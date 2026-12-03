@@ -3,7 +3,10 @@ name: Claude Studio assistant boundaries
 description: Scoped cloud exception for the Studio editorial assistant and how its safeguards stay aligned with the local assistant.
 ---
 
-Only the Studio editorial assistant, only with STUDIO_ASSISTANT_PROVIDER=claude, may send text (transcript lines, pool/cut metadata, user messages) to Anthropic. Everything else, including brief resolution, stays local.
+Scoped cloud exceptions approved by the owner (text-only to Anthropic; no video/audio/frames/thumbnails):
+1. Studio editorial assistant when `STUDIO_ASSISTANT_PROVIDER=claude`.
+2. Analyze Social Potential when `SOCIAL_ANALYSIS_PROVIDER=claude` (`SOCIAL_ANALYSIS_MODEL`, default `claude-sonnet-5-5`; full transcript <90 min; >90 min pre-filter plan awaits owner approval).
+Everything else, including brief resolution, stays local.
 
 **Why:** the owner approved this as a single, scoped exception to the local-only inference rule.
 

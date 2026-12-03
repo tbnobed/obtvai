@@ -1082,13 +1082,20 @@ paths:
     post:
       operationId: createSocialAnalysis
       tags: [media]
-      summary: Score the asset's social media potential across platforms
+      summary: Score the asset's social media potential across platforms and suggest clips
       parameters:
         - name: id
           in: path
           required: true
           schema:
             type: string
+        - name: force
+          in: query
+          required: false
+          description: Re-run Claude even when the transcript hash matches the saved analysis
+          schema:
+            type: boolean
+            default: false
       responses:
         "202":
           description: Social analysis job queued
@@ -6310,6 +6317,10 @@ components:
           description: Per-platform social media performance predictions
           items:
             $ref: "#/components/schemas/SocialScore"
+        social_analysis:
+          type: ["object", "null"]
+          description: Saved Claude social analysis metadata, transcript hash, token usage, and suggested clips
+          additionalProperties: true
         synopsis:
           type: ["string", "null"]
           description: AI-generated synopsis of the content
@@ -10190,6 +10201,11 @@ components:
           type: ["string", "null"]
           enum: [youtube, instagram, x, facebook, tiktok, null]
           description: Cut for one platform, or null/omitted for all scored platforms
+        clip_ids:
+          type: ["array", "null"]
+          items:
+            type: string
+          description: Optional list of saved social clip IDs to render (used by Render selected)
 
     ClipExportInput:
       type: object

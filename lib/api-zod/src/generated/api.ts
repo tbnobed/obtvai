@@ -446,6 +446,7 @@ export const ListMediaResponse = zod.object({
   "suggested_caption": zod.string().nullish(),
   "hashtags": zod.array(zod.string()).nullish()
 })).nullish().describe('Per-platform social media performance predictions'),
+  "social_analysis": zod.record(zod.string(), zod.unknown()).nullish().describe('Saved Claude social analysis metadata, transcript hash, token usage, and suggested clips'),
   "synopsis": zod.string().nullish().describe('AI-generated synopsis of the content'),
   "creative": zod.union([zod.object({
   "logline": zod.string().nullish().describe('One-sentence editorial pitch for the piece'),
@@ -537,6 +538,7 @@ export const IngestMediaResponse = zod.object({
   "suggested_caption": zod.string().nullish(),
   "hashtags": zod.array(zod.string()).nullish()
 })).nullish().describe('Per-platform social media performance predictions'),
+  "social_analysis": zod.record(zod.string(), zod.unknown()).nullish().describe('Saved Claude social analysis metadata, transcript hash, token usage, and suggested clips'),
   "synopsis": zod.string().nullish().describe('AI-generated synopsis of the content'),
   "creative": zod.union([zod.object({
   "logline": zod.string().nullish().describe('One-sentence editorial pitch for the piece'),
@@ -626,6 +628,7 @@ export const UploadMediaResponse = zod.object({
   "suggested_caption": zod.string().nullish(),
   "hashtags": zod.array(zod.string()).nullish()
 })).nullish().describe('Per-platform social media performance predictions'),
+  "social_analysis": zod.record(zod.string(), zod.unknown()).nullish().describe('Saved Claude social analysis metadata, transcript hash, token usage, and suggested clips'),
   "synopsis": zod.string().nullish().describe('AI-generated synopsis of the content'),
   "creative": zod.union([zod.object({
   "logline": zod.string().nullish().describe('One-sentence editorial pitch for the piece'),
@@ -715,6 +718,7 @@ export const ImportMediaFromLinkResponse = zod.object({
   "suggested_caption": zod.string().nullish(),
   "hashtags": zod.array(zod.string()).nullish()
 })).nullish().describe('Per-platform social media performance predictions'),
+  "social_analysis": zod.record(zod.string(), zod.unknown()).nullish().describe('Saved Claude social analysis metadata, transcript hash, token usage, and suggested clips'),
   "synopsis": zod.string().nullish().describe('AI-generated synopsis of the content'),
   "creative": zod.union([zod.object({
   "logline": zod.string().nullish().describe('One-sentence editorial pitch for the piece'),
@@ -830,6 +834,7 @@ export const GetMediaResponse = zod.object({
   "suggested_caption": zod.string().nullish(),
   "hashtags": zod.array(zod.string()).nullish()
 })).nullish().describe('Per-platform social media performance predictions'),
+  "social_analysis": zod.record(zod.string(), zod.unknown()).nullish().describe('Saved Claude social analysis metadata, transcript hash, token usage, and suggested clips'),
   "synopsis": zod.string().nullish().describe('AI-generated synopsis of the content'),
   "creative": zod.union([zod.object({
   "logline": zod.string().nullish().describe('One-sentence editorial pitch for the piece'),
@@ -1566,10 +1571,16 @@ export const CreateCreativePassResponse = zod.object({
 
 
 /**
- * @summary Score the asset's social media potential across platforms
+ * @summary Score the asset's social media potential across platforms and suggest clips
  */
 export const CreateSocialAnalysisParams = zod.object({
   "id": zod.coerce.string()
+})
+
+export const createSocialAnalysisQueryForceDefault = false;
+
+export const CreateSocialAnalysisQueryParams = zod.object({
+  "force": zod.coerce.boolean().default(createSocialAnalysisQueryForceDefault).describe('Re-run Claude even when the transcript hash matches the saved analysis')
 })
 
 export const CreateSocialAnalysisResponse = zod.object({
@@ -1596,7 +1607,8 @@ export const CreateSocialCutsParams = zod.object({
 })
 
 export const CreateSocialCutsBody = zod.object({
-  "platform": zod.union([zod.literal('youtube'),zod.literal('instagram'),zod.literal('x'),zod.literal('facebook'),zod.literal('tiktok'),zod.literal(null)]).nullish().describe('Cut for one platform, or null/omitted for all scored platforms')
+  "platform": zod.union([zod.literal('youtube'),zod.literal('instagram'),zod.literal('x'),zod.literal('facebook'),zod.literal('tiktok'),zod.literal(null)]).nullish().describe('Cut for one platform, or null/omitted for all scored platforms'),
+  "clip_ids": zod.array(zod.string()).nullish().describe('Optional list of saved social clip IDs to render (used by Render selected)')
 })
 
 export const CreateSocialCutsResponseItem = zod.object({
@@ -1699,6 +1711,7 @@ export const SetSourceLanguageResponse = zod.object({
   "suggested_caption": zod.string().nullish(),
   "hashtags": zod.array(zod.string()).nullish()
 })).nullish().describe('Per-platform social media performance predictions'),
+  "social_analysis": zod.record(zod.string(), zod.unknown()).nullish().describe('Saved Claude social analysis metadata, transcript hash, token usage, and suggested clips'),
   "synopsis": zod.string().nullish().describe('AI-generated synopsis of the content'),
   "creative": zod.union([zod.object({
   "logline": zod.string().nullish().describe('One-sentence editorial pitch for the piece'),
@@ -1927,6 +1940,7 @@ export const GetLibraryStatsResponse = zod.object({
   "suggested_caption": zod.string().nullish(),
   "hashtags": zod.array(zod.string()).nullish()
 })).nullish().describe('Per-platform social media performance predictions'),
+  "social_analysis": zod.record(zod.string(), zod.unknown()).nullish().describe('Saved Claude social analysis metadata, transcript hash, token usage, and suggested clips'),
   "synopsis": zod.string().nullish().describe('AI-generated synopsis of the content'),
   "creative": zod.union([zod.object({
   "logline": zod.string().nullish().describe('One-sentence editorial pitch for the piece'),
@@ -3523,6 +3537,7 @@ export const AddGraphicsToLibraryResponse = zod.object({
   "suggested_caption": zod.string().nullish(),
   "hashtags": zod.array(zod.string()).nullish()
 })).nullish().describe('Per-platform social media performance predictions'),
+  "social_analysis": zod.record(zod.string(), zod.unknown()).nullish().describe('Saved Claude social analysis metadata, transcript hash, token usage, and suggested clips'),
   "synopsis": zod.string().nullish().describe('AI-generated synopsis of the content'),
   "creative": zod.union([zod.object({
   "logline": zod.string().nullish().describe('One-sentence editorial pitch for the piece'),

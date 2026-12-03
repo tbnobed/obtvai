@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveVideo } from "@/components/archive-video";
 import { SourceLanguageControl } from "@/components/source-language-control";
 import { DubPassageReview } from "@/components/dub-passage-review";
+import { SocialClipsSection, type SocialAnalysisMeta } from "@/components/media/social-clips-section";
 import { useParams, useSearch, useLocation, Link } from "wouter";
 import { 
   useGetMedia, getGetMediaQueryKey,
@@ -326,13 +327,19 @@ export default function AssetDetail() {
   const socialJob = jobs?.find(j => j.job_type === "social" && (j.status === "pending" || j.status === "running"));
   const socialBusy = socialMutation.isPending || Boolean(socialJob);
 
-  const startSocial = () => {
+  const startSocial = (force = false) => {
     if (!id) return;
-    socialMutation.mutate({ id }, {
-      onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: getListJobsQueryKey({ media_id: id }) });
+    socialMutation.mutate(
+      { id, ...(force ? { params: { force: true } } : {}) },
+      {
+        onSuccess: (job) => {
+          queryClient.invalidateQueries({ queryKey: getListJobsQueryKey({ media_id: id }) });
+          if (job?.status === "success") {
+            queryClient.invalidateQueries({ queryKey: getGetMediaQueryKey(id) });
+          }
+        },
       }
-    });
+    );
   };
 
   // Tab selection lives in the URL (?tab=) so browser back/forward walks
@@ -351,13 +358,19 @@ export default function AssetDetail() {
   const [cutsCreated, setCutsCreated] = useState<number | null>(null);
   const [cutsError, setCutsError] = useState<string | null>(null);
 
-  const startCuts = (platform: SocialCutsRequestPlatform | null) => {
+  const startCuts = (platform: SocialCutsRequestPlatform | null, clipIds?: string[]) => {
     if (!id) return;
-    setCutsPlatform(platform ?? "all");
+    setCutsPlatform(clipIds ? "selected" : (platform ?? "all"));
     setCutsCreated(null);
     setCutsError(null);
     cutsMutation.mutate(
-      { id, data: platform ? { platform } : {} },
+      {
+        id,
+        data: {
+          ...(platform ? { platform } : {}),
+          ...(clipIds ? { clip_ids: clipIds } : {}),
+        },
+      },
       {
         onSuccess: (created) => {
           setCutsCreated(Array.isArray(created) ? created.length : 0);
@@ -370,7 +383,7 @@ export default function AssetDetail() {
           setCutsError(
             typeof detail === "string" && detail
               ? detail
-              : "Failed to create cuts. Check that key moments exist and the pipeline is running."
+              : "Failed to create cuts. Check that social clips or key moments exist and the pipeline is running."
           );
         },
         onSettled: () => setCutsPlatform(null),
@@ -1218,7 +1231,11 @@ export default function AssetDetail() {
                 />
               </TabsContent>
               <TabsContent value="socials" className="flex-1 overflow-y-auto mt-0 p-4">
-                {(asset.social_scores && asset.social_scores.length > 0 && !socialBusy) ? (
+                {(asset.social_scores && asset.social_scores.length > 0 && !socialBusy) ? (() => {
+                  const socialAnalysis = (asset as { social_analysis?: SocialAnalysisMeta | null }).social_analysis ?? null;
+                  const savedClips = socialAnalysis?.clips ?? [];
+                  const canCut = savedClips.length > 0 || Boolean(asset.key_moments?.length);
+                  return (
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
                       <p className="text-sm text-muted-foreground flex items-center gap-2">
@@ -1230,7 +1247,7 @@ export default function AssetDetail() {
                           size="sm"
                           className="gap-2"
                           onClick={() => startCuts(null)}
-                          disabled={cutsMutation.isPending || !asset.key_moments?.length}
+                          disabled={cutsMutation.isPending || !canCut}
                         >
                           {cutsMutation.isPending && cutsPlatform === "all" ? (
                             <Loader2 className="h-4 w-4 animate-spin" />
@@ -1239,15 +1256,15 @@ export default function AssetDetail() {
                           )}
                           Create all cuts
                         </Button>
-                        <Button variant="outline" size="sm" className="gap-2" onClick={startSocial}>
+                        <Button variant="outline" size="sm" className="gap-2" onClick={() => startSocial(true)}>
                           <Share2 className="h-4 w-4" />
                           Re-analyze
                         </Button>
                       </div>
                     </div>
-                    {!asset.key_moments?.length && (
+                    {!canCut && (
                       <p className="text-xs text-muted-foreground">
-                        Cuts use AI-detected key moments — run AI analysis on the Highlights tab first.
+                        Run Re-analyze (or AI analysis on the Highlights tab) to generate cuttable clips.
                       </p>
                     )}
                     {cutsError && (
@@ -1260,10 +1277,19 @@ export default function AssetDetail() {
                         </p>
                       </div>
                     )}
+                    <SocialClipsSection
+                      mediaId={id!}
+                      analysis={socialAnalysis}
+                      rendering={cutsMutation.isPending && cutsPlatform === "selected"}
+                      onRenderSelected={(clipIds) => startCuts(null, clipIds)}
+                    />
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                       {(asset.social_scores as SocialScore[]).map((s) => {
                         const meta = PLATFORM_META[s.platform] ?? { label: s.platform, Icon: Share2, color: "text-foreground" };
                         const score = Math.round(s.score);
+                        const hasPlatformClips = savedClips.length > 0
+                          ? savedClips.some((c) => c.platforms.includes(s.platform))
+                          : Boolean(asset.key_moments?.length);
                         return (
                           <div key={s.platform} className="border border-border rounded-lg p-4 space-y-3">
                             <div className="flex items-center justify-between">
@@ -1323,14 +1349,14 @@ export default function AssetDetail() {
                               size="sm"
                               className="w-full gap-2"
                               onClick={() => startCuts(s.platform as SocialCutsRequestPlatform)}
-                              disabled={cutsMutation.isPending || !asset.key_moments?.length}
+                              disabled={cutsMutation.isPending || !hasPlatformClips}
                             >
                               {cutsMutation.isPending && cutsPlatform === s.platform ? (
                                 <Loader2 className="h-4 w-4 animate-spin" />
                               ) : (
                                 <Scissors className="h-4 w-4" />
                               )}
-                              {asset.key_moments?.length ? "Create cuts" : "Run AI analysis first"}
+                              {hasPlatformClips ? "Create cuts" : "No clips for this platform"}
                             </Button>
                           </div>
                         );
@@ -1338,10 +1364,11 @@ export default function AssetDetail() {
                     </div>
                     <AssetRendersSection mediaId={id!} socialOnly />
                   </div>
-                ) : (
+                  );
+                })() : (
                   <div className="py-10 flex flex-col items-center text-center gap-3">
                     <TrendingUp className="h-10 w-10 text-muted-foreground" />
-                    <Button className="gap-2" onClick={startSocial} disabled={socialBusy}>
+                    <Button className="gap-2" onClick={() => startSocial(false)} disabled={socialBusy}>
                       {socialBusy ? (
                         <>
                           <Loader2 className="h-4 w-4 animate-spin" />

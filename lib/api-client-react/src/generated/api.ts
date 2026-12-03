@@ -53,6 +53,7 @@ import type {
   CollectionAssetInput,
   CollectionInput,
   Conversation,
+  CreateSocialAnalysisParams,
   CuratorCatalogAssetPage,
   CuratorControlResult,
   CuratorFolderListOut,
@@ -4922,20 +4923,29 @@ export const useCreateCreativePass = <TError = ErrorType<unknown>,
       return useMutation(getCreateCreativePassMutationOptions(options), queryClient);
     }
 
-export const getCreateSocialAnalysisUrl = (id: string,) => {
+export const getCreateSocialAnalysisUrl = (id: string,
+    params?: CreateSocialAnalysisParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/media/${id}/social`
+  return stringifiedParams.length > 0 ? `/api/media/${id}/social?${stringifiedParams}` : `/api/media/${id}/social`
 }
 
 /**
- * @summary Score the asset's social media potential across platforms
+ * @summary Score the asset's social media potential across platforms and suggest clips
  */
-export const createSocialAnalysis = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<ProcessingJob> => {
+export const createSocialAnalysis = async (id: string,
+    params?: CreateSocialAnalysisParams, options?: Parameters<typeof customFetch>[1]): Promise<ProcessingJob> => {
 
-  return customFetch<ProcessingJob>(getCreateSocialAnalysisUrl(id),
+  return customFetch<ProcessingJob>(getCreateSocialAnalysisUrl(id,params),
   {
     ...options,
     method: 'POST'
@@ -4965,9 +4975,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof createSocialAnalysis>>, CreateSocialAnalysisMutationVariables> = (props) => {
-          const {id} = props ?? {};
+          const {id,params} = props ?? {};
 
-          return  createSocialAnalysis(id,requestOptions)
+          return  createSocialAnalysis(id,params,requestOptions)
         }
 
 
@@ -4980,9 +4990,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateSocialAnalysisMutationResult = NonNullable<Awaited<ReturnType<typeof createSocialAnalysis>>>
 
     export type CreateSocialAnalysisMutationError = ErrorType<unknown>
-    export type CreateSocialAnalysisMutationVariables = {id: string}
+    export type CreateSocialAnalysisMutationVariables = {id: string;params?: CreateSocialAnalysisParams}
 
-    /** @summary Score the asset's social media potential across platforms */
+    /** @summary Score the asset's social media potential across platforms and suggest clips */
 export const useCreateSocialAnalysis = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSocialAnalysis>>, TError,CreateSocialAnalysisMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<

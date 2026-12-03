@@ -204,6 +204,9 @@ services:
       STUDIO_ASSISTANT_PROVIDER: "${STUDIO_ASSISTANT_PROVIDER:-claude}"
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
       STUDIO_MODEL: "${STUDIO_MODEL:-claude-opus-5-5}"
+      # Analyze Social Potential (scoped text-only Claude exception; API-only).
+      SOCIAL_ANALYSIS_PROVIDER: "${SOCIAL_ANALYSIS_PROVIDER:-claude}"
+      SOCIAL_ANALYSIS_MODEL: "${SOCIAL_ANALYSIS_MODEL:-claude-sonnet-5-5}"
     # Lets containers reach the host's ComfyUI at host.docker.internal:8188.
     extra_hosts:
       - "host.docker.internal:host-gateway"

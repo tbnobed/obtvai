@@ -1652,10 +1652,31 @@ router.post("/media/:id/creative", (req, res) => {
 });
 
 router.post("/media/:id/social", (req, res) => {
-  const asset = assets.find((a) => a.id === req.params.id);
+  const asset = assets.find((a) => a.id === req.params.id) as any;
   if (!asset) { res.status(404).json({ error: "Media not found" }); return; }
   if (!asset.synopsis) {
     res.status(400).json({ detail: "No transcript or analysis available — process the media first" });
+    return;
+  }
+  const force = req.query.force === "true" || req.query.force === "1";
+  if (!force && asset.social_analysis?.transcript_hash && asset.social_scores?.length) {
+    const now = new Date().toISOString();
+    const cachedJob = {
+      id: `job-soc-${Date.now()}`,
+      media_id: asset.id,
+      filename: asset.filename,
+      job_type: "social",
+      status: "success",
+      progress: 100,
+      error_message: null as string | null,
+      logs: ["Returned saved social analysis (transcript unchanged — 0 tokens spent)"],
+      retry_count: 0,
+      created_at: now,
+      started_at: now,
+      finished_at: now,
+    };
+    jobs.unshift(cachedJob as any);
+    res.status(202).json(cachedJob);
     return;
   }
   const job = {
@@ -1666,7 +1687,7 @@ router.post("/media/:id/social", (req, res) => {
     status: "running",
     progress: 15,
     error_message: null as string | null,
-    logs: ["Scoring social media potential for 5 platforms"],
+    logs: ["Preparing transcript blocks for Claude (claude-sonnet-5-5)"],
     retry_count: 0,
     created_at: new Date().toISOString(),
     started_at: new Date().toISOString(),
@@ -1675,17 +1696,51 @@ router.post("/media/:id/social", (req, res) => {
   jobs.unshift(job as any);
   const timer = setInterval(() => {
     job.progress = Math.min(90, (job.progress ?? 0) + 25);
-  }, 2000);
+  }, 1500);
   setTimeout(() => {
     clearInterval(timer);
     job.status = "success";
     job.progress = 100;
     job.finished_at = new Date().toISOString();
-    job.logs.push("Social scoring complete for 5 platforms");
-    if (!(asset as any).social_scores) {
-      (asset as any).social_scores = assets[0].social_scores;
+    job.logs.push("Tokens (claude-sonnet-5-5): input=4200, output=980, cache_read=0, cache_write=720 (~$0.0200)");
+    job.logs.push("Saved 5 platform scores and 3 suggested clips");
+    if (!asset.social_scores) {
+      asset.social_scores = assets[0].social_scores;
     }
-  }, 8000);
+    const dur = asset.duration_seconds || 300;
+    asset.social_analysis = {
+      version: "v1",
+      transcript_hash: `mock-${asset.id}`,
+      provider: "claude",
+      model: "claude-sonnet-5-5",
+      analyzed_at: new Date().toISOString(),
+      usage: { input_tokens: 4200, output_tokens: 980, cache_creation_input_tokens: 720, cache_read_input_tokens: 0, estimated_cost_usd: 0.02 },
+      clips: [
+        {
+          id: "clip-1",
+          title: "Opening Hook: Why Faith Still Anchors Us",
+          hook: "A direct, emotional opening statement that lands cleanly in under 45 seconds.",
+          start_block: 1, end_block: 4, short_end_block: 3,
+          start_time: Math.min(12, dur * 0.1), end_time: Math.min(58, dur * 0.4), short_end_time: Math.min(44, dur * 0.3),
+          platforms: ["youtube", "instagram", "tiktok", "facebook"],
+          platform_ranges: {
+            youtube: { start_time: Math.min(12, dur * 0.1), end_time: Math.min(58, dur * 0.4) },
+            instagram: { start_time: Math.min(12, dur * 0.1), end_time: Math.min(44, dur * 0.3) },
+            tiktok: { start_time: Math.min(12, dur * 0.1), end_time: Math.min(44, dur * 0.3) },
+            facebook: { start_time: Math.min(12, dur * 0.1), end_time: Math.min(58, dur * 0.4) },
+          },
+        },
+        {
+          id: "clip-2",
+          title: "Key Moment: Turning the Corner",
+          hook: "High-conviction turning point with clear on-camera delivery.",
+          start_block: 7, end_block: 10, short_end_block: null,
+          start_time: Math.min(90, dur * 0.45), end_time: Math.min(135, dur * 0.7), short_end_time: null,
+          platforms: ["youtube", "x", "facebook"],
+        },
+      ],
+    };
+  }, 4000);
   res.status(202).json(job);
 });
 
@@ -2582,35 +2637,56 @@ const SOCIAL_CUT_SPECS: Record<string, { preset: string; burn: boolean; seconds:
 };
 
 router.post("/media/:id/social/cuts", (req, res) => {
-  const asset = assets.find((a) => a.id === req.params.id);
+  const asset = assets.find((a) => a.id === req.params.id) as any;
   if (!asset) { res.status(404).json({ detail: "Media not found" }); return; }
-  if (!asset.key_moments || !asset.key_moments.length) {
-    res.status(400).json({ detail: "No key moments available — run AI analysis first" });
-    return;
-  }
   const requested = req.body?.platform ?? null;
+  const clipIds: string[] | null = Array.isArray(req.body?.clip_ids) ? req.body.clip_ids : null;
   if (requested !== null && !SOCIAL_CUT_SPECS[requested]) {
     res.status(400).json({ detail: `Unknown platform: ${requested}` });
     return;
   }
-  const platforms = requested
-    ? [requested]
-    : (asset.social_scores?.map((s: any) => s.platform).filter((p: string) => SOCIAL_CUT_SPECS[p])
-        ?? Object.keys(SOCIAL_CUT_SPECS));
   const duration = asset.duration_seconds || 0;
-  const moments = asset.key_moments
-    .filter((m) => typeof m.time === "number" && m.time >= 0 && (!duration || m.time < duration))
-    .slice(0, 3);
-  if (!moments.length) { res.status(400).json({ detail: "Key moments did not yield any usable cuts" }); return; }
-
   const created: MockRender[] = [];
-  for (const platform of platforms) {
-    const spec = SOCIAL_CUT_SPECS[platform];
-    for (const m of moments) {
-      const start = Math.max(0, m.time - 1);
-      const end = duration ? Math.min(start + spec.seconds, duration) : start + spec.seconds;
-      if (end - start < 3) continue;
-      created.push(makeRender(asset.id, start, end, spec.preset, spec.burn, `${platform}: ${m.title}`, null));
+  const savedClips: any[] = Array.isArray(asset.social_analysis?.clips) ? asset.social_analysis.clips : [];
+
+  if (savedClips.length > 0) {
+    const wanted = clipIds ? new Set(clipIds) : null;
+    for (const clip of savedClips) {
+      if (wanted && !wanted.has(clip.id)) continue;
+      const clipPlatforms: string[] = (clip.platforms ?? []).filter((p: string) => SOCIAL_CUT_SPECS[p]);
+      const targets = requested
+        ? (clipPlatforms.includes(requested) || wanted ? [requested] : [])
+        : (clipPlatforms.length ? clipPlatforms : Object.keys(SOCIAL_CUT_SPECS));
+      for (const platform of targets) {
+        const spec = SOCIAL_CUT_SPECS[platform];
+        const rng = clip.platform_ranges?.[platform];
+        const start = Math.max(0, Number(rng?.start_time ?? clip.start_time));
+        const end = duration ? Math.min(Number(rng?.end_time ?? clip.end_time), duration) : Number(rng?.end_time ?? clip.end_time);
+        if (end - start < 3) continue;
+        created.push(makeRender(asset.id, start, end, spec.preset, spec.burn, `${platform}: ${clip.title}`, null));
+      }
+    }
+  } else {
+    if (!asset.key_moments || !asset.key_moments.length) {
+      res.status(400).json({ detail: "No saved social clips or key moments available — run Analyze Social Potential first" });
+      return;
+    }
+    const platforms = requested
+      ? [requested]
+      : (asset.social_scores?.map((s: any) => s.platform).filter((p: string) => SOCIAL_CUT_SPECS[p])
+          ?? Object.keys(SOCIAL_CUT_SPECS));
+    const moments = asset.key_moments
+      .filter((m: any) => typeof m.time === "number" && m.time >= 0 && (!duration || m.time < duration))
+      .slice(0, 3);
+    if (!moments.length) { res.status(400).json({ detail: "Key moments did not yield any usable cuts" }); return; }
+    for (const platform of platforms) {
+      const spec = SOCIAL_CUT_SPECS[platform];
+      for (const m of moments) {
+        const start = Math.max(0, m.time - 1);
+        const end = duration ? Math.min(start + spec.seconds, duration) : start + spec.seconds;
+        if (end - start < 3) continue;
+        created.push(makeRender(asset.id, start, end, spec.preset, spec.burn, `${platform}: ${m.title}`, null));
+      }
     }
   }
   if (!created.length) { res.status(400).json({ detail: "No usable cut windows for this asset" }); return; }

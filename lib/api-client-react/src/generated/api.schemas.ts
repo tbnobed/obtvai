@@ -452,6 +452,12 @@ export type MediaAssetSpriteMeta = { [key: string]: unknown } | null;
 export type MediaAssetLanguageDetection = { [key: string]: unknown } | null;
 
 /**
+ * Saved Claude social analysis metadata, transcript hash, token usage, and suggested clips
+ * @nullable
+ */
+export type MediaAssetSocialAnalysis = { [key: string]: unknown } | null;
+
+/**
  * Technical QC results (audio clipping, silence, black frames)
  * @nullable
  */
@@ -634,6 +640,11 @@ export interface MediaAsset {
      * @nullable
      */
   social_scores?: SocialScore[] | null;
+  /**
+     * Saved Claude social analysis metadata, transcript hash, token usage, and suggested clips
+     * @nullable
+     */
+  social_analysis?: MediaAssetSocialAnalysis;
   /**
      * AI-generated synopsis of the content
      * @nullable
@@ -3928,6 +3939,11 @@ export interface SocialCutsRequest {
      * @nullable
      */
   platform?: SocialCutsRequestPlatform;
+  /**
+     * Optional list of saved social clip IDs to render (used by Render selected)
+     * @nullable
+     */
+  clip_ids?: string[] | null;
 }
 
 export interface ClipExportInput {
@@ -4732,6 +4748,11 @@ export const GetHighlightPreviewPace = {
   normal: 'normal',
   cinematic: 'cinematic',
 } as const;
+
+export type CreateSocialAnalysisParams = {
+  /** Re-run Claude even when the transcript hash matches the saved analysis */
+  force?: boolean;
+};
 
 export type ListPeopleParams = {
   /**

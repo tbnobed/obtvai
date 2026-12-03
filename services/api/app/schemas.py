@@ -49,6 +49,7 @@ class MediaAssetOut(BaseModel):
     speaker_count: Optional[int] = None
     highlight_url: Optional[str] = None
     social_scores: Optional[List[Any]] = None
+    social_analysis: Optional[dict] = None
     translated_languages: Optional[List[str]] = None
     dubbed_languages: Optional[List[str]] = None
     source_language_override: Optional[str] = None
@@ -460,6 +461,7 @@ class ReelJobOut(BaseModel):
 
 class SocialCutsRequestIn(BaseModel):
     platform: Optional[Literal["youtube", "instagram", "x", "facebook", "tiktok"]] = None
+    clip_ids: Optional[List[str]] = None
 
 
 # ── Jobs ──────────────────────────────────────────────────────────────────────

@@ -11,6 +11,7 @@ import type { CreativeAnalysis } from './creativeAnalysis';
 import type { KeyMoment } from './keyMoment';
 import type { MediaAssetLanguageDetection } from './mediaAssetLanguageDetection';
 import type { MediaAssetQcFlags } from './mediaAssetQcFlags';
+import type { MediaAssetSocialAnalysis } from './mediaAssetSocialAnalysis';
 import type { MediaAssetSpriteMeta } from './mediaAssetSpriteMeta';
 import type { SocialScore } from './socialScore';
 
@@ -124,6 +125,11 @@ export interface MediaAsset {
      * @nullable
      */
   social_scores?: SocialScore[] | null;
+  /**
+     * Saved Claude social analysis metadata, transcript hash, token usage, and suggested clips
+     * @nullable
+     */
+  social_analysis?: MediaAssetSocialAnalysis;
   /**
      * AI-generated synopsis of the content
      * @nullable

@@ -63,6 +63,7 @@ _COLUMN_MIGRATIONS = [
     ("media_assets", "topics", "JSONB"),
     ("media_assets", "highlight_url", "TEXT"),
     ("media_assets", "social_scores", "JSONB"),
+    ("media_assets", "social_analysis", "JSONB"),
     ("media_assets", "translated_languages", "JSONB"),
     ("media_assets", "dubbed_languages", "JSONB"),
     ("media_assets", "source_language_override", "VARCHAR"),

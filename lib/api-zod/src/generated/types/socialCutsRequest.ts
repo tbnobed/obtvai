@@ -13,4 +13,9 @@ export interface SocialCutsRequest {
      * @nullable
      */
   platform?: SocialCutsRequestPlatform;
+  /**
+     * Optional list of saved social clip IDs to render (used by Render selected)
+     * @nullable
+     */
+  clip_ids?: string[] | null;
 }

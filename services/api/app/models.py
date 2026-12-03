@@ -63,6 +63,7 @@ class MediaAsset(Base):
     speaker_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     highlight_url: Mapped[str | None] = mapped_column(String, nullable=True)
     social_scores: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    social_analysis: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     translated_languages: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     dubbed_languages: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     source_language_override: Mapped[str | None] = mapped_column(String, nullable=True)

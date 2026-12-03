@@ -2236,18 +2236,32 @@ async def get_media_studio_session(id: str, db: AsyncSession = Depends(get_db)):
     return await project_to_out(p, db)
 
 
+_SOCIAL_BG_TASKS: set = set()
+
+
 @router.post("/{id}/social", response_model=ProcessingJobOut, status_code=202)
-async def create_social_analysis(id: str, db: AsyncSession = Depends(get_db)):
+async def create_social_analysis(
+    id: str,
+    force: bool = Query(False),
+    db: AsyncSession = Depends(get_db),
+):
+    import asyncio
+    from datetime import datetime
+    from .. import social_analysis as sa
+
     result = await db.execute(select(MediaAsset).where(MediaAsset.id == id))
     asset = result.scalar_one_or_none()
     if not asset:
         raise HTTPException(status_code=404, detail="Media not found")
 
-    has_transcript = (
+    segments = (
         await db.execute(
-            select(func.count(TranscriptSegment.id)).where(TranscriptSegment.media_id == id)
+            select(TranscriptSegment)
+            .where(TranscriptSegment.media_id == id)
+            .order_by(TranscriptSegment.start_time)
         )
-    ).scalar_one() > 0
+    ).scalars().all()
+    has_transcript = len(segments) > 0
     if not has_transcript and not asset.synopsis:
         raise HTTPException(
             status_code=400,
@@ -2268,15 +2282,49 @@ async def create_social_analysis(id: str, db: AsyncSession = Depends(get_db)):
         out.filename = asset.filename
         return out
 
+    use_claude = sa.provider() == "claude" and has_transcript
+    if use_claude and not force:
+        t_hash = sa.compute_transcript_hash(segments)
+        saved = asset.social_analysis if isinstance(asset.social_analysis, dict) else None
+        if saved and saved.get("transcript_hash") == t_hash and asset.social_scores:
+            now = datetime.utcnow()
+            job = ProcessingJob(
+                media_id=id,
+                job_type="social",
+                status="success",
+                progress=100.0,
+                started_at=now,
+                finished_at=now,
+                logs=["Returned saved social analysis (transcript unchanged — 0 tokens spent)"],
+                params={"provider": "claude", "cached": True, "transcript_hash": t_hash},
+            )
+            db.add(job)
+            await db.commit()
+            await db.refresh(job)
+            out = ProcessingJobOut.model_validate(job)
+            out.filename = asset.filename
+            return out
+
     from .jobs import prune_finished_jobs
     await prune_finished_jobs(db, id, "social")
-    job = ProcessingJob(media_id=id, job_type="social", status="pending", logs=[])
+    job = ProcessingJob(
+        media_id=id,
+        job_type="social",
+        status="pending",
+        logs=[],
+        params={"provider": "claude" if use_claude else "local", "force": force},
+    )
     db.add(job)
     await db.commit()
     await db.refresh(job)
 
-    from ..worker_client import enqueue_job
-    await enqueue_job("social", id, job.id)
+    if use_claude:
+        task = asyncio.create_task(sa.run_claude_social_job(id, job.id))
+        _SOCIAL_BG_TASKS.add(task)
+        task.add_done_callback(_SOCIAL_BG_TASKS.discard)
+    else:
+        from ..worker_client import enqueue_job
+        await enqueue_job("social", id, job.id)
 
     out = ProcessingJobOut.model_validate(job)
     out.filename = asset.filename
@@ -2303,61 +2351,113 @@ async def create_social_cuts(
     asset = result.scalar_one_or_none()
     if not asset:
         raise HTTPException(status_code=404, detail="Media not found")
-    if not asset.key_moments:
-        raise HTTPException(
-            status_code=400,
-            detail="No key moments available — run AI analysis first",
-        )
 
-    if body.platform is not None:
-        if body.platform not in _SOCIAL_CUT_SPECS:
-            raise HTTPException(status_code=400, detail=f"Unknown platform: {body.platform}")
-        platforms = [body.platform]
-    else:
-        scored = [
-            s.get("platform") for s in (asset.social_scores or [])
-            if isinstance(s, dict) and s.get("platform") in _SOCIAL_CUT_SPECS
-        ]
-        platforms = scored or list(_SOCIAL_CUT_SPECS)
+    if body.platform is not None and body.platform not in _SOCIAL_CUT_SPECS:
+        raise HTTPException(status_code=400, detail=f"Unknown platform: {body.platform}")
 
     duration = float(asset.duration_seconds or 0)
-    moments = []
-    for m in asset.key_moments:
-        if not isinstance(m, dict):
-            continue
-        try:
-            t = float(m.get("time"))
-        except (TypeError, ValueError):
-            continue
-        if t < 0 or (duration > 0 and t >= duration):
-            continue
-        moments.append((t, str(m.get("title") or "Key moment")))
-    if not moments:
-        raise HTTPException(status_code=400, detail="Key moments did not yield any usable cuts")
-    moments = moments[:_CUTS_PER_PLATFORM]
+    saved_clips = (
+        asset.social_analysis.get("clips")
+        if isinstance(asset.social_analysis, dict) and isinstance(asset.social_analysis.get("clips"), list)
+        else []
+    )
 
     from .renders import _create_render, _mark_enqueue_failed, _to_out
     from ..worker_client import enqueue_render
-
     from ..source_availability import require_sources
+
+    planned: list[tuple[str, float, float, str]] = []
+
+    if saved_clips:
+        wanted_ids = set(body.clip_ids) if body.clip_ids else None
+        for clip in saved_clips:
+            if not isinstance(clip, dict):
+                continue
+            cid = str(clip.get("id") or "")
+            if wanted_ids is not None and cid not in wanted_ids:
+                continue
+            clip_platforms = [
+                p for p in (clip.get("platforms") or [])
+                if p in _SOCIAL_CUT_SPECS
+            ]
+            if body.platform is not None:
+                if body.platform not in clip_platforms and wanted_ids is None:
+                    continue
+                target_platforms = [body.platform]
+            else:
+                target_platforms = clip_platforms or list(_SOCIAL_CUT_SPECS)
+
+            p_ranges = clip.get("platform_ranges") if isinstance(clip.get("platform_ranges"), dict) else {}
+            title = str(clip.get("title") or "Clip")
+            for platform in target_platforms:
+                rng = p_ranges.get(platform) if isinstance(p_ranges.get(platform), dict) else None
+                try:
+                    start = float(rng["start_time"] if rng else clip["start_time"])
+                    end = float(rng["end_time"] if rng else clip["end_time"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                start = max(0.0, start)
+                if duration > 0:
+                    end = min(end, duration)
+                if end - start < 3.0:
+                    continue
+                planned.append((platform, start, end, title))
+        if not planned:
+            raise HTTPException(
+                status_code=400,
+                detail="No saved clips match the selected clip/platform filter",
+            )
+    else:
+        if not asset.key_moments:
+            raise HTTPException(
+                status_code=400,
+                detail="No saved social clips or key moments available — run Analyze Social Potential first",
+            )
+        if body.platform is not None:
+            platforms = [body.platform]
+        else:
+            scored = [
+                s.get("platform") for s in (asset.social_scores or [])
+                if isinstance(s, dict) and s.get("platform") in _SOCIAL_CUT_SPECS
+            ]
+            platforms = scored or list(_SOCIAL_CUT_SPECS)
+
+        moments = []
+        for m in asset.key_moments:
+            if not isinstance(m, dict):
+                continue
+            try:
+                t = float(m.get("time"))
+            except (TypeError, ValueError):
+                continue
+            if t < 0 or (duration > 0 and t >= duration):
+                continue
+            moments.append((t, str(m.get("title") or "Key moment")))
+        if not moments:
+            raise HTTPException(status_code=400, detail="Key moments did not yield any usable cuts")
+        moments = moments[:_CUTS_PER_PLATFORM]
+        for platform in platforms:
+            _, _, cut_seconds = _SOCIAL_CUT_SPECS[platform]
+            for t, title in moments:
+                start = max(0.0, t - 1.0)
+                end = start + cut_seconds
+                if duration > 0:
+                    end = min(end, duration)
+                if end - start < 3.0:
+                    continue
+                planned.append((platform, start, end, title))
+        if not planned:
+            raise HTTPException(status_code=400, detail="No usable cut windows for this asset")
+
     await require_sources(db, [id])
     created = []
-    for platform in platforms:
-        preset, burn_captions, cut_seconds = _SOCIAL_CUT_SPECS[platform]
-        for t, title in moments:
-            start = max(0.0, t - 1.0)
-            end = start + cut_seconds
-            if duration > 0:
-                end = min(end, duration)
-            if end - start < 3.0:
-                continue
-            r = await _create_render(
-                db, id, start, end, preset, burn_captions,
-                label=f"{platform}: {title}"[:200],
-            )
-            created.append(r)
-    if not created:
-        raise HTTPException(status_code=400, detail="No usable cut windows for this asset")
+    for platform, start, end, title in planned:
+        preset, burn_captions, _ = _SOCIAL_CUT_SPECS[platform]
+        r = await _create_render(
+            db, id, start, end, preset, burn_captions,
+            label=f"{platform}: {title}"[:200],
+        )
+        created.append(r)
     await db.commit()
 
     outs = []
