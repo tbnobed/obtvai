@@ -10,12 +10,14 @@ import {
   useExportProjectCut,
   useGetProjectCutFeedback, getGetProjectCutFeedbackQueryKey,
   usePostProjectCutFeedback,
+  useListReels, getListReelsQueryKey, useDeleteReel,
   getGetProjectQueryKey,
 } from "@workspace/api-client-react";
-import type { ProjectChatMessage, ProjectCut, CutClip, Project } from "@workspace/api-client-react";
+import type { ProjectChatMessage, ProjectCut, CutClip, Project, ReelJob } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
 import { VoiceTextarea } from "@/components/voice-input";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -240,6 +242,19 @@ export function StudioTab({ project, onOpenPool, focusVersion, fill, onSeekSourc
       },
     );
   const renderMutation = useRenderProjectCut();
+  const deleteReelMutation = useDeleteReel();
+  const [previewReelId, setPreviewReelId] = useState<string | null>(null);
+  const reelListParams = { project_id: projectId };
+  const { data: projectReels } = useListReels(reelListParams, {
+    query: {
+      queryKey: getListReelsQueryKey(reelListParams),
+      enabled: Boolean(cutHost),
+      refetchInterval: (q) => {
+        const list = q.state.data as ReelJob[] | undefined;
+        return list?.some((r) => r.status === "pending" || r.status === "queued" || r.status === "running") ? 3000 : false;
+      },
+    },
+  });
 
   // Thumbs up/down on clips — downvotes teach the assistant what footage to
   // avoid in future searches (visual negative exemplars).
@@ -643,7 +658,15 @@ export function StudioTab({ project, onOpenPool, focusVersion, fill, onSeekSourc
                 renderMutation.mutate(
                   { id: projectId, data: { preset: "original" } },
                   {
-                    onSuccess: () => toast({ title: "Render started", description: "Track progress in the Deliver tab." }),
+                    onSuccess: () => {
+                      queryClient.invalidateQueries({ queryKey: getListReelsQueryKey(reelListParams) });
+                      toast({
+                        title: "Render started",
+                        description: cutHost
+                          ? "Track progress below in Rendered cuts."
+                          : "Track progress in the Deliver tab.",
+                      });
+                    },
                     onError: (err) => { const u = parseSourcesUnavailable(err); toast({ title: u ? "Render blocked: sources unavailable" : "Render failed to start", description: u ? <SourcesUnavailableList info={u} /> : undefined, variant: "destructive" }); },
                   },
                 )
@@ -808,6 +831,99 @@ export function StudioTab({ project, onOpenPool, focusVersion, fill, onSeekSourc
                   ))}
                 </div>
             </>
+          )}
+          {cutHost && (projectReels?.length ?? 0) > 0 && (
+            <div className="pt-3 mt-3 border-t border-border/60 space-y-2" data-testid="studio-rendered-cuts">
+              <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                <Clapperboard className="w-3.5 h-3.5 text-muted-foreground" />
+                Rendered cuts ({projectReels!.length})
+              </div>
+              <div className="space-y-2">
+                {projectReels!.map((reel) => {
+                  const active = reel.status === "pending" || reel.status === "queued" || reel.status === "running";
+                  return (
+                    <div key={reel.id} className="rounded-lg border border-border bg-card/40 p-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0 flex items-center gap-2">
+                          {reel.cut_version != null && (
+                            <Badge variant="secondary" className="text-[10px] shrink-0">v{reel.cut_version}</Badge>
+                          )}
+                          <span className="text-xs font-medium truncate" title={reel.prompt ?? ""}>
+                            {reel.prompt || `Studio cut (${reel.preset})`}
+                          </span>
+                          <span className="text-[11px] text-muted-foreground shrink-0">
+                            {reel.clips?.length ?? 0} clip{(reel.clips?.length ?? 0) === 1 ? "" : "s"} · {reel.preset}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {active && (
+                            <span className="inline-flex items-center gap-1 text-[11px] text-sky-400">
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              {reel.status === "running" ? `${Math.round(reel.progress ?? 0)}%` : "Queued"}
+                            </span>
+                          )}
+                          {reel.status === "failed" && (
+                            <Badge variant="destructive" className="text-[10px]">Failed</Badge>
+                          )}
+                          {reel.status === "success" && (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 px-2 text-xs"
+                                onClick={() => setPreviewReelId((p) => (p === reel.id ? null : reel.id))}
+                              >
+                                <Play className="w-3 h-3 mr-1" />
+                                {previewReelId === reel.id ? "Hide" : "Preview"}
+                              </Button>
+                              <a href={`/api/reels/${reel.id}/download`} download>
+                                <Button size="sm" variant="outline" className="h-7 px-2 text-xs">
+                                  <Download className="w-3 h-3 mr-1" /> Download
+                                </Button>
+                              </a>
+                            </>
+                          )}
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                            title="Delete render"
+                            disabled={deleteReelMutation.isPending}
+                            onClick={() =>
+                              deleteReelMutation.mutate(
+                                { id: reel.id },
+                                {
+                                  onSuccess: () => {
+                                    if (previewReelId === reel.id) setPreviewReelId(null);
+                                    queryClient.invalidateQueries({ queryKey: getListReelsQueryKey(reelListParams) });
+                                  },
+                                },
+                              )
+                            }
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+                      {active && <Progress value={Math.max(4, reel.progress ?? 0)} className="h-1.5" />}
+                      {reel.status === "failed" && reel.error_message && (
+                        <p className="text-[11px] text-destructive break-words">{reel.error_message}</p>
+                      )}
+                      {reel.status === "success" && previewReelId === reel.id && (
+                        <video
+                          key={reel.id}
+                          src={`/api/reels/${reel.id}/download`}
+                          controls
+                          autoPlay
+                          playsInline
+                          className="w-full max-h-[50vh] rounded bg-black"
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           )}
         </div>
       </div>
