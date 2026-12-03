@@ -4,13 +4,17 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   useListProjects, getListProjectsQueryKey, useCreateProject, useUpdateProject, getGetProjectQueryKey,
 } from "@workspace/api-client-react";
-import type { SearchResult } from "@workspace/api-client-react";
+import type { SearchResult, Collection, CollectionItem } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { FolderKanban, Loader2, Plus } from "lucide-react";
+import { FolderKanban, Layers, Loader2, Plus } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useCanEdit } from "@/lib/auth";
+import { useEditorialActions, useEditorialState, collectionInput } from "@/hooks/use-editorial";
+import { containsItem } from "@/lib/editorial";
+import { CollectionDialog } from "@/components/editorial/editorial-dialogs";
 
 type Range = { in: number; out: number };
 
@@ -46,13 +50,71 @@ export function SearchSelectionBar({
   const [addMode, setAddMode] = useState<"asset" | "clips">("asset");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [name, setName] = useState("");
+  const canEdit = useCanEdit();
+  const { data: editorialState } = useEditorialState();
+  const editorialActions = useEditorialActions();
+  const [newCollectionDraft, setNewCollectionDraft] = useState<Collection | null>(null);
+  const manualCollections = (editorialState?.collections ?? [])
+    .filter((c) => c.kind === "manual")
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   const mediaIds = [...new Set([...assetIds, ...moments.map((m) => m.media_id)])];
   const activeProjects = (projects ?? []).filter((p) => p.status === "active");
-  const busy = createProject.isPending || updateProject.isPending;
+  const busy = createProject.isPending || updateProject.isPending || editorialActions.pending.collection;
   const clipsAvailable = moments.length > 0;
   const mode = clipsAvailable ? addMode : "asset";
 
   if (!mediaIds.length) return null;
+
+  const buildCollectionItems = (): CollectionItem[] => {
+    if (mode === "clips") {
+      const momentMediaIds = new Set(moments.map((m) => m.media_id));
+      return [
+        ...assetIds
+          .filter((id) => !momentMediaIds.has(id))
+          .map((id) => ({ id: crypto.randomUUID(), media_id: id, start: null, end: null, note: "" })),
+        ...moments.map((r) => ({
+          id: crypto.randomUUID(),
+          media_id: r.media_id,
+          start: r.start_time,
+          end: r.end_time,
+          note: r.snippet ?? "",
+        })),
+      ];
+    }
+    return mediaIds.map((id) => ({ id: crypto.randomUUID(), media_id: id, start: null, end: null, note: "" }));
+  };
+
+  const addToCollection = (col: Collection) => {
+    const entries = buildCollectionItems();
+    const fresh = entries.filter((e) => !containsItem(col.items, e.media_id, e.start, e.end));
+    if (!fresh.length) {
+      toast({ description: `Already in “${col.name}”.` });
+      return;
+    }
+    editorialActions.saveCollection(
+      col.id,
+      collectionInput(col, { items: [...col.items, ...fresh] }),
+      () => {
+        onClear();
+        toast({ description: `Added ${fresh.length} item${fresh.length === 1 ? "" : "s"} to “${col.name}”.` });
+      },
+      `Couldn't add to “${col.name}”`,
+    );
+  };
+
+  const openNewCollection = () => {
+    setNewCollectionDraft({
+      id: "",
+      name: defaultProjectName || "",
+      description: "",
+      workspace_id: editorialState?.me.workspace_id ?? null,
+      kind: "manual",
+      visibility: "team",
+      rules: {},
+      items: buildCollectionItems(),
+      created_by: null,
+    });
+  };
 
   const addToProject = (projectId: string, projectName: string) => {
     const existing = (projects ?? []).find((p) => p.id === projectId);
@@ -124,6 +186,26 @@ export function SearchSelectionBar({
           <Button size="sm" disabled={busy} onClick={() => { setName(defaultProjectName); setDialogOpen(true); }}>
             <Plus className="h-4 w-4 mr-2" /> New project
           </Button>
+          {canEdit && (
+            <>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" variant="outline" disabled={busy || !manualCollections.length}>
+                    <Layers className="h-4 w-4 mr-2" />
+                    Add to collection
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="center" className="max-h-72 overflow-y-auto">
+                  {manualCollections.map((c) => (
+                    <DropdownMenuItem key={c.id} onClick={() => addToCollection(c)}>{c.name}</DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Button size="sm" variant="outline" disabled={busy} onClick={openNewCollection}>
+                <Plus className="h-4 w-4 mr-2" /> New collection
+              </Button>
+            </>
+          )}
           <Button size="sm" variant="ghost" onClick={onClear}>Clear</Button>
         </div>
       </div>
@@ -147,6 +229,20 @@ export function SearchSelectionBar({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {newCollectionDraft && (
+        <CollectionDialog
+          open
+          onOpenChange={(o) => { if (!o) setNewCollectionDraft(null); }}
+          collection={newCollectionDraft}
+          draft
+          defaultWorkspaceId={newCollectionDraft.workspace_id ?? null}
+          onSaved={(c) => {
+            setNewCollectionDraft(null);
+            onClear();
+            toast({ description: `Created collection “${c.name}” with ${c.items.length} item${c.items.length === 1 ? "" : "s"}.` });
+          }}
+        />
+      )}
     </>
   );
 }
