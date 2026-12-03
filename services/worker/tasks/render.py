@@ -29,6 +29,53 @@ def _update_render(db, render_id: str, **kwargs):
     db.commit()
 
 
+def _srt_timestamp(seconds: float) -> str:
+    if seconds < 0:
+        seconds = 0.0
+    h = int(seconds // 3600)
+    m = int((seconds % 3600) // 60)
+    s = int(seconds % 60)
+    ms = int(round((seconds % 1) * 1000))
+    if ms >= 1000:
+        s, ms = s + 1, ms - 1000
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def _build_srt(db, media_id: str, start: float, end: float, path: str) -> bool:
+    """Write an SRT of transcript segments overlapping [start, end], with
+    timestamps re-based to the clip. Returns False when nothing overlaps."""
+    from sqlalchemy import text
+    rows = db.execute(
+        text("""
+            SELECT start_time, end_time, text
+            FROM transcript_segments
+            WHERE media_id = :mid AND end_time > :start AND start_time < :end
+            ORDER BY start_time
+        """),
+        {"mid": media_id, "start": start, "end": end},
+    ).fetchall()
+    if not rows:
+        return False
+    with open(path, "w", encoding="utf-8") as f:
+        for i, (seg_start, seg_end, seg_text) in enumerate(rows, 1):
+            s = max(0.0, float(seg_start) - start)
+            e = min(end - start, float(seg_end) - start)
+            if e <= s:
+                continue
+            f.write(f"{i}\n{_srt_timestamp(s)} --> {_srt_timestamp(e)}\n{(seg_text or '').strip()}\n\n")
+    return True
+
+
+def _subtitles_filter(srt_path: str, vertical: bool) -> str:
+    escaped = srt_path.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    size = 14 if vertical else 20
+    style = (
+        f"FontSize={size},PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,"
+        f"BorderStyle=1,Outline=2,Shadow=0,MarginV={40 if vertical else 24}"
+    )
+    return f"subtitles='{escaped}':force_style='{style}'"
+
+
 def _extract_audio_fc(stream_args: list[str]) -> tuple[str | None, list[str]]:
     """Split out any -filter_complex from render_source_args (multi-sidecar Curator
     audio amix) and return (audio_fc, audio_only_map_args)."""
