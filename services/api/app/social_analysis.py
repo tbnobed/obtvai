@@ -42,10 +42,23 @@ logger = logging.getLogger("obtv.social_analysis")
 PLATFORMS = ("youtube", "instagram", "x", "facebook", "tiktok")
 DEFAULT_MODEL = "claude-sonnet-5-5"
 PROMPT_VERSION = "v1"
-MAX_OUTPUT_TOKENS = 2400
+MAX_CLIPS_CAP = 15
 INPUT_TOKEN_WARNING_THRESHOLD = 60_000
 CLAUDE_TIMEOUT_SECONDS = 180.0
 SHOT_NUDGE_SECONDS = 1.0
+
+
+def clip_count_bounds(duration_seconds: float) -> tuple[int, int]:
+    """Scale target clip count with duration: 3-5 under 1h, +3 per extra hour, capped at 15."""
+    extra_hours = max(0, int(max(0.0, duration_seconds) // 3600))
+    max_clips = min(MAX_CLIPS_CAP, 5 + 3 * extra_hours)
+    min_clips = min(max_clips - 2, 3 + 3 * extra_hours)
+    return min_clips, max_clips
+
+
+def max_output_tokens_for(max_clips: int) -> int:
+    """Cap output tokens proportionally to the requested clip count (2600 for 5 clips up to 4200 for 15)."""
+    return 1800 + max(5, max_clips) * 160
 
 # Server-enforced clip duration limits per platform (seconds).
 PLATFORM_MIN_SECONDS = 5.0
@@ -287,7 +300,7 @@ def format_blocks_for_prompt(blocks: list[dict[str, Any]]) -> str:
 # ── Claude tool schema & request builder (reusable for Batch API hook) ───────
 
 SYSTEM_PROMPT = """You are a senior social media strategist and short-form video editor for a Christian television network (OBTV / TBN).
-Your job is to evaluate a video's social media potential across 5 platforms (youtube, instagram, x, facebook, tiktok) AND pick the 3 to 5 strongest standalone clip ranges from the numbered transcript blocks.
+Your job is to evaluate a video's social media potential across 5 platforms (youtube, instagram, x, facebook, tiktok) AND pick the strongest standalone clip ranges from the numbered transcript blocks (following the clip count range given in the user message).
 
 Transcript line format:
 `block_number|start_second|speaker|cam_or_off[|emotion][|sNN]: text`
@@ -303,7 +316,7 @@ Platform guidelines, target clip lengths, and hard limits:
 - tiktok: immediate 3s hook, tight pacing, high energy or conviction (target 20-40s, hard max 60s)
 
 Clip selection rules:
-- Return 3 to 5 distinct, non-overlapping clips using `start_block` and `end_block` integers (1-based block numbers from the transcript). NEVER return timestamps.
+- Return the number of distinct, non-overlapping clips requested in the user message, spread across the full video, using `start_block` and `end_block` integers (1-based block numbers from the transcript). NEVER return timestamps.
 - Aim for each platform's target length range above; never exceed its hard maximum.
 - Every clip must open on a clear hook and land on a complete thought (never mid-sentence).
 - If a clip runs longer than TikTok's target/limit (20-40s, max 60s) or Reels/Facebook's target/limit (30-60s, max 90s) and also fits those platforms, provide `short_end_block` (an earlier block where the thought lands cleanly within the shorter platform's target/limit).
@@ -313,7 +326,7 @@ Clip selection rules:
 
 SAVE_SOCIAL_TOOL: dict[str, Any] = {
     "name": "save_social_analysis",
-    "description": "Save the 5 platform performance scores and 3-5 recommended clip block ranges.",
+    "description": "Save the 5 platform performance scores and recommended clip block ranges.",
     "input_schema": {
         "type": "object",
         "required": ["platforms", "clips"],
@@ -340,7 +353,7 @@ SAVE_SOCIAL_TOOL: dict[str, Any] = {
             "clips": {
                 "type": "array",
                 "minItems": 3,
-                "maxItems": 5,
+                "maxItems": MAX_CLIPS_CAP,
                 "items": {
                     "type": "object",
                     "required": ["start_block", "end_block", "title", "hook", "platforms"],
@@ -381,7 +394,11 @@ def build_claude_request(
     future Anthropic Message Batches API bulk runs."""
     use_model = model or model_name()
     duration = float(asset.duration_seconds or 0.0)
-    header = [f"Video: {asset.filename} (duration {int(round(duration))}s, {len(blocks)} blocks)"]
+    min_clips, max_clips = clip_count_bounds(duration)
+    header = [
+        f"Video: {asset.filename} (duration {int(round(duration))}s, {len(blocks)} blocks)",
+        f"Requested clips: {min_clips} to {max_clips} distinct, non-overlapping clips across the video.",
+    ]
     if asset.synopsis:
         header.append(f"Synopsis: {asset.synopsis[:600]}")
     if asset.topics:
@@ -400,7 +417,7 @@ def build_claude_request(
 
     return {
         "model": use_model,
-        "max_tokens": MAX_OUTPUT_TOKENS,
+        "max_tokens": max_output_tokens_for(max_clips),
         "system": [system_block],
         "tools": [SAVE_SOCIAL_TOOL],
         "tool_choice": {"type": "tool", "name": "save_social_analysis"},
@@ -526,9 +543,10 @@ def parse_tool_payload(
     })
 
     # 3. Clips: map block numbers -> exact segment times -> nudge <=1s -> validate per platform
+    _, max_clips = clip_count_bounds(duration)
     n_blocks = len(blocks)
     clips: list[dict[str, Any]] = []
-    for idx, c in enumerate((payload.get("clips") or [])[:5], start=1):
+    for idx, c in enumerate((payload.get("clips") or [])[:max_clips], start=1):
         if not isinstance(c, dict) or not n_blocks:
             continue
         try:
