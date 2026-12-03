@@ -57,8 +57,8 @@ def clip_count_bounds(duration_seconds: float) -> tuple[int, int]:
 
 
 def max_output_tokens_for(max_clips: int) -> int:
-    """Cap output tokens proportionally to the requested clip count (2600 for 5 clips up to 4200 for 15)."""
-    return 1800 + max(5, max_clips) * 160
+    """Budget output tokens for adaptive thinking + structured JSON output (13000 for 5 clips up to 15000 for 15)."""
+    return 12000 + max(5, max_clips) * 200
 
 # Server-enforced clip duration limits per platform (seconds).
 PLATFORM_MIN_SECONDS = 5.0
@@ -297,7 +297,7 @@ def format_blocks_for_prompt(blocks: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-# ── Claude tool schema & request builder (reusable for Batch API hook) ───────
+# ── Claude structured-output schema & request builder (reusable for Batch API) ─
 
 SYSTEM_PROMPT = """You are a senior social media strategist and short-form video editor for a Christian television network (OBTV / TBN).
 Your job is to evaluate a video's social media potential across 5 platforms (youtube, instagram, x, facebook, tiktok) AND pick the strongest standalone clip ranges from the numbered transcript blocks (following the clip count range given in the user message).
@@ -319,59 +319,85 @@ Clip selection rules:
 - Return the number of distinct, non-overlapping clips requested in the user message, spread across the full video, using `start_block` and `end_block` integers (1-based block numbers from the transcript). NEVER return timestamps.
 - Aim for each platform's target length range above; never exceed its hard maximum.
 - Every clip must open on a clear hook and land on a complete thought (never mid-sentence).
-- If a clip runs longer than TikTok's target/limit (20-40s, max 60s) or Reels/Facebook's target/limit (30-60s, max 90s) and also fits those platforms, provide `short_end_block` (an earlier block where the thought lands cleanly within the shorter platform's target/limit).
+- If a clip runs longer than TikTok's target/limit (20-40s, max 60s) or Reels/Facebook's target/limit (30-60s, max 90s) and also fits those platforms, provide `short_end_block` (an earlier block where the thought lands cleanly within the shorter platform's target/limit); otherwise set `short_end_block` to null.
 - Keep verdicts to 1 blunt sentence, strengths/weaknesses to 2-3 concise bullets, captions ready-to-post and authentic to Christian audiences, and 3-5 hashtags per platform.
-- Score platforms honestly and differentiate them where the content genuinely fits some platforms better than others.
-- Always call the `save_social_analysis` tool with the complete result."""
+- Score all 5 platforms honestly and differentiate them where the content genuinely fits some platforms better than others.
+- Return the complete result as valid JSON matching the required output schema."""
 
-SAVE_SOCIAL_TOOL: dict[str, Any] = {
-    "name": "save_social_analysis",
-    "description": "Save the 5 platform performance scores and recommended clip block ranges.",
-    "input_schema": {
-        "type": "object",
-        "required": ["platforms", "clips"],
-        "properties": {
-            "platforms": {
-                "type": "array",
-                "minItems": 5,
-                "maxItems": 5,
-                "items": {
-                    "type": "object",
-                    "required": ["platform", "score", "verdict", "strengths", "weaknesses", "best_format", "suggested_caption", "hashtags"],
-                    "properties": {
-                        "platform": {"type": "string", "enum": list(PLATFORMS)},
-                        "score": {"type": "number", "minimum": 0, "maximum": 100},
-                        "verdict": {"type": "string", "maxLength": 240},
-                        "strengths": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 3},
-                        "weaknesses": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 3},
-                        "best_format": {"type": "string", "maxLength": 200},
-                        "suggested_caption": {"type": "string", "maxLength": 420},
-                        "hashtags": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 6},
+# Structured-output JSON Schema for `output_config.format` (type: "json_schema").
+# Complies with Anthropic's constrained-decoding subset: additionalProperties=False
+# on every object, no numerical/string/array-length constraints beyond minItems<=1
+# (all bounds are documented in descriptions and enforced server-side).
+SOCIAL_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "required": ["platforms", "clips"],
+    "additionalProperties": False,
+    "properties": {
+        "platforms": {
+            "type": "array",
+            "description": "Exactly 5 entries, one for each platform: youtube, instagram, x, facebook, tiktok.",
+            "minItems": 1,
+            "items": {
+                "type": "object",
+                "required": [
+                    "platform",
+                    "score",
+                    "verdict",
+                    "strengths",
+                    "weaknesses",
+                    "best_format",
+                    "suggested_caption",
+                    "hashtags",
+                ],
+                "additionalProperties": False,
+                "properties": {
+                    "platform": {"type": "string", "enum": list(PLATFORMS)},
+                    "score": {"type": "number", "description": "Score from 0 to 100."},
+                    "verdict": {"type": "string", "description": "1 blunt sentence (max 240 chars)."},
+                    "strengths": {
+                        "type": "array",
+                        "description": "2 to 3 concise bullets.",
+                        "items": {"type": "string"},
+                        "minItems": 1,
+                    },
+                    "weaknesses": {
+                        "type": "array",
+                        "description": "2 to 3 concise bullets.",
+                        "items": {"type": "string"},
+                        "minItems": 1,
+                    },
+                    "best_format": {"type": "string", "description": "Best format for this platform (max 200 chars)."},
+                    "suggested_caption": {"type": "string", "description": "Ready-to-post caption (max 420 chars)."},
+                    "hashtags": {
+                        "type": "array",
+                        "description": "3 to 5 relevant hashtags.",
+                        "items": {"type": "string"},
+                        "minItems": 1,
                     },
                 },
             },
-            "clips": {
-                "type": "array",
-                "minItems": 3,
-                "maxItems": MAX_CLIPS_CAP,
-                "items": {
-                    "type": "object",
-                    "required": ["start_block", "end_block", "title", "hook", "platforms"],
-                    "properties": {
-                        "start_block": {"type": "integer", "minimum": 1},
-                        "end_block": {"type": "integer", "minimum": 1},
-                        "short_end_block": {
-                            "type": ["integer", "null"],
-                            "minimum": 1,
-                            "description": "Optional earlier end block for short platforms (TikTok target 20-40s / max 60s; Reels & Facebook target 30-60s / max 90s).",
-                        },
-                        "title": {"type": "string", "maxLength": 90},
-                        "hook": {"type": "string", "maxLength": 180},
-                        "platforms": {
-                            "type": "array",
-                            "minItems": 1,
-                            "items": {"type": "string", "enum": list(PLATFORMS)},
-                        },
+        },
+        "clips": {
+            "type": "array",
+            "description": f"3 to {MAX_CLIPS_CAP} distinct, non-overlapping clips matching the requested count.",
+            "minItems": 1,
+            "items": {
+                "type": "object",
+                "required": ["start_block", "end_block", "short_end_block", "title", "hook", "platforms"],
+                "additionalProperties": False,
+                "properties": {
+                    "start_block": {"type": "integer", "description": "1-based start block number (>= 1)."},
+                    "end_block": {"type": "integer", "description": "1-based end block number (>= start_block)."},
+                    "short_end_block": {
+                        "type": ["integer", "null"],
+                        "description": "Optional earlier 1-based end block for short platforms (TikTok 20-40s / max 60s; Reels & Facebook 30-60s / max 90s), or null.",
+                    },
+                    "title": {"type": "string", "description": "Short clip title (max 90 chars)."},
+                    "hook": {"type": "string", "description": "Opening hook summary (max 180 chars)."},
+                    "platforms": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {"type": "string", "enum": list(PLATFORMS)},
                     },
                 },
             },
@@ -390,8 +416,8 @@ def build_claude_request(
     *,
     model: str | None = None,
 ) -> dict[str, Any]:
-    """Build the Messages API payload. Reusable for both single-asset calls and
-    future Anthropic Message Batches API bulk runs."""
+    """Build the Messages API payload using structured outputs (`output_config.format`).
+    Reusable for both single-asset calls and future Anthropic Message Batches API bulk runs."""
     use_model = model or model_name()
     duration = float(asset.duration_seconds or 0.0)
     min_clips, max_clips = clip_count_bounds(duration)
@@ -408,9 +434,9 @@ def build_claude_request(
 
     user_text = "\n".join(header) + "\n\nTranscript blocks:\n" + format_blocks_for_prompt(blocks)
 
-    # Cache the static prefix (tools + system) ONLY if it meets the model's
-    # minimum cacheable token threshold.
-    prefix_tokens = _estimate_tokens(json.dumps(SAVE_SOCIAL_TOOL) + SYSTEM_PROMPT)
+    # Cache the static system prompt ONLY if it meets the model's minimum
+    # cacheable token threshold (512 tokens on claude-sonnet-5-5).
+    prefix_tokens = _estimate_tokens(SYSTEM_PROMPT)
     system_block: dict[str, Any] = {"type": "text", "text": SYSTEM_PROMPT}
     if prefix_tokens >= min_cacheable_tokens(use_model):
         system_block["cache_control"] = {"type": "ephemeral"}
@@ -419,8 +445,13 @@ def build_claude_request(
         "model": use_model,
         "max_tokens": max_output_tokens_for(max_clips),
         "system": [system_block],
-        "tools": [SAVE_SOCIAL_TOOL],
-        "tool_choice": {"type": "tool", "name": "save_social_analysis"},
+        "output_config": {
+            "effort": "medium",
+            "format": {
+                "type": "json_schema",
+                "schema": SOCIAL_OUTPUT_SCHEMA,
+            },
+        },
         "messages": [{"role": "user", "content": user_text}],
     }
 
@@ -671,6 +702,51 @@ def _usage_dict(usage: Any, model: str) -> dict[str, Any]:
     }
 
 
+def _extract_structured_payload(resp: Any) -> dict[str, Any]:
+    """Extract and parse the JSON object from a structured-output Messages response."""
+    stop_reason = getattr(resp, "stop_reason", None)
+    if stop_reason == "refusal":
+        raise ValueError("Claude refused the social analysis request (stop_reason=refusal)")
+    if stop_reason == "max_tokens":
+        raise ValueError("Claude output was truncated at max_tokens before completing JSON")
+
+    raw_text = "".join(
+        getattr(block, "text", "") or ""
+        for block in (resp.content or [])
+        if getattr(block, "type", None) == "text"
+    ).strip()
+    if not raw_text:
+        raise ValueError(f"Claude returned no text content (stop_reason={stop_reason})")
+    try:
+        parsed = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Claude returned invalid JSON ({exc.msg})") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("Claude structured output was not a JSON object")
+    return parsed
+
+
+def _merge_usage(acc: dict[str, Any] | None, cur: dict[str, Any], model: str) -> dict[str, Any]:
+    if acc is None:
+        return cur
+    inp = acc["input_tokens"] + cur["input_tokens"]
+    out = acc["output_tokens"] + cur["output_tokens"]
+    c_write = acc["cache_creation_input_tokens"] + cur["cache_creation_input_tokens"]
+    c_read = acc["cache_read_input_tokens"] + cur["cache_read_input_tokens"]
+    prices = _MODEL_PRICING.get(model)
+    cost = None
+    if prices:
+        p_in, p_out, p_cw, p_cr = prices
+        cost = round((inp * p_in + out * p_out + c_write * p_cw + c_read * p_cr) / 1_000_000.0, 6)
+    return {
+        "input_tokens": inp,
+        "output_tokens": out,
+        "cache_creation_input_tokens": c_write,
+        "cache_read_input_tokens": c_read,
+        "estimated_cost_usd": cost,
+    }
+
+
 # ── Background job runner (runs in API container) ────────────────────────────
 
 async def run_claude_social_job(media_id: str, job_id: str) -> None:
@@ -723,7 +799,7 @@ async def run_claude_social_job(media_id: str, job_id: str) -> None:
             req = build_claude_request(asset, blocks, model=use_model)
             cached_sys = "cache_control" in (req["system"][0] if req.get("system") else {})
             est_input_tokens = _estimate_tokens(
-                json.dumps(SAVE_SOCIAL_TOOL) + SYSTEM_PROMPT + req["messages"][0]["content"]
+                json.dumps(SOCIAL_OUTPUT_SCHEMA) + SYSTEM_PROMPT + req["messages"][0]["content"]
             )
             logs = list(job.logs or [])
             logs.append(
@@ -741,21 +817,33 @@ async def run_claude_social_job(media_id: str, job_id: str) -> None:
             job.progress = 35.0
             await db.commit()
 
-            resp = await _anthropic().messages.create(**req, timeout=CLAUDE_TIMEOUT_SECONDS)
-
-            tool_payload = None
-            for block in resp.content or []:
-                if getattr(block, "type", None) == "tool_use" and getattr(block, "name", None) == "save_social_analysis":
-                    tool_payload = getattr(block, "input", None)
+            scores = None
+            clips = None
+            usage: dict[str, Any] | None = None
+            last_invalid: Exception | None = None
+            for attempt in (1, 2):
+                resp = await _anthropic().messages.create(**req, timeout=CLAUDE_TIMEOUT_SECONDS)
+                usage = _merge_usage(usage, _usage_dict(resp.usage, use_model), use_model)
+                try:
+                    payload = _extract_structured_payload(resp)
+                    scores, clips = parse_tool_payload(payload, blocks, scenes, duration)
+                    last_invalid = None
                     break
-            if not isinstance(tool_payload, dict):
-                stop_reason = getattr(resp, "stop_reason", None)
-                raise RuntimeError(
-                    f"Claude returned invalid tool output (missing save_social_analysis, stop_reason={stop_reason})"
-                )
+                except (ValueError, RuntimeError) as exc:
+                    last_invalid = exc
+                    if attempt == 1:
+                        logger.warning(
+                            "Social analysis %s attempt 1 invalid (%s); retrying once",
+                            media_id,
+                            exc,
+                        )
+                        logs = list(job.logs or [])
+                        logs.append(f"Attempt 1 returned invalid output ({exc}); retrying once")
+                        job.logs = logs
+                        await db.commit()
+            if last_invalid is not None or scores is None or clips is None or usage is None:
+                raise RuntimeError(str(last_invalid or "Claude returned invalid social analysis output"))
 
-            scores, clips = parse_tool_payload(tool_payload, blocks, scenes, duration)
-            usage = _usage_dict(resp.usage, use_model)
             total_input_tokens = (
                 usage["input_tokens"]
                 + usage["cache_creation_input_tokens"]
