@@ -3919,6 +3919,73 @@ export interface ReelJob {
 }
 
 /**
+ * @nullable
+ */
+export type SocialCutItemInputPlatform = typeof SocialCutItemInputPlatform[keyof typeof SocialCutItemInputPlatform] | null;
+
+
+export const SocialCutItemInputPlatform = {
+  youtube: 'youtube',
+  instagram: 'instagram',
+  x: 'x',
+  facebook: 'facebook',
+  tiktok: 'tiktok',
+} as const;
+
+export type SocialCutItemInputAspect = typeof SocialCutItemInputAspect[keyof typeof SocialCutItemInputAspect];
+
+
+export const SocialCutItemInputAspect = {
+  '9:16': '9:16',
+  '4:5': '4:5',
+  '1:1': '1:1',
+  '16:9': '16:9',
+} as const;
+
+export type SocialCutItemInputFraming = typeof SocialCutItemInputFraming[keyof typeof SocialCutItemInputFraming];
+
+
+export const SocialCutItemInputFraming = {
+  follow_speaker: 'follow_speaker',
+  fit_blur: 'fit_blur',
+  center_crop: 'center_crop',
+} as const;
+
+export type SocialCutItemInputCaptionStyle = typeof SocialCutItemInputCaptionStyle[keyof typeof SocialCutItemInputCaptionStyle];
+
+
+export const SocialCutItemInputCaptionStyle = {
+  bold_outline: 'bold_outline',
+  boxed: 'boxed',
+  clean: 'clean',
+} as const;
+
+export type SocialCutItemInputCaptionPosition = typeof SocialCutItemInputCaptionPosition[keyof typeof SocialCutItemInputCaptionPosition];
+
+
+export const SocialCutItemInputCaptionPosition = {
+  lower: 'lower',
+  middle: 'middle',
+  upper: 'upper',
+} as const;
+
+export interface SocialCutItemInput {
+  /** @nullable */
+  clip_id?: string | null;
+  /** @nullable */
+  platform?: SocialCutItemInputPlatform;
+  /** @nullable */
+  title?: string | null;
+  start_time: number;
+  end_time: number;
+  aspect?: SocialCutItemInputAspect;
+  framing?: SocialCutItemInputFraming;
+  burn_captions?: boolean;
+  caption_style?: SocialCutItemInputCaptionStyle;
+  caption_position?: SocialCutItemInputCaptionPosition;
+}
+
+/**
  * Cut for one platform, or null/omitted for all scored platforms
  * @nullable
  */
@@ -3944,6 +4011,11 @@ export interface SocialCutsRequest {
      * @nullable
      */
   clip_ids?: string[] | null;
+  /**
+     * Explicit per-clip render configurations from the Render Options dialog
+     * @nullable
+     */
+  items?: SocialCutItemInput[] | null;
 }
 
 export interface ClipExportInput {

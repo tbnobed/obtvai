@@ -5,6 +5,7 @@
  * obtv-ai media intelligence platform API
  * OpenAPI spec version: 0.1.0
  */
+import type { SocialCutItemInput } from './socialCutItemInput';
 import type { SocialCutsRequestPlatform } from './socialCutsRequestPlatform';
 
 export interface SocialCutsRequest {
@@ -18,4 +19,9 @@ export interface SocialCutsRequest {
      * @nullable
      */
   clip_ids?: string[] | null;
+  /**
+     * Explicit per-clip render configurations from the Render Options dialog
+     * @nullable
+     */
+  items?: SocialCutItemInput[] | null;
 }

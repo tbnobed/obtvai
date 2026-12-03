@@ -91,6 +91,7 @@ _COLUMN_MIGRATIONS = [
     ("media_assets", "creative", "JSONB"),
     ("clip_lists", "project_id", "TEXT"),
     ("render_jobs", "project_id", "TEXT"),
+    ("render_jobs", "options", "JSONB"),
     ("reel_jobs", "project_id", "TEXT"),
     ("story_jobs", "project_id", "TEXT"),
     ("story_jobs", "target_duration_seconds", "DOUBLE PRECISION"),

@@ -383,6 +383,7 @@ class RenderJobOut(BaseModel):
     end_time: float
     preset: str
     burn_captions: bool
+    options: Optional[dict] = None
     unreviewed: Optional[bool] = None
     status: str
     progress: float
@@ -459,9 +460,23 @@ class ReelJobOut(BaseModel):
     finished_at: Optional[datetime] = None
 
 
+class SocialCutItemIn(BaseModel):
+    clip_id: Optional[str] = None
+    platform: Optional[Literal["youtube", "instagram", "x", "facebook", "tiktok"]] = None
+    title: Optional[str] = Field(default=None, max_length=160)
+    start_time: float = Field(ge=0)
+    end_time: float = Field(gt=0)
+    aspect: Literal["9:16", "4:5", "1:1", "16:9"] = "9:16"
+    framing: Literal["follow_speaker", "fit_blur", "center_crop"] = "follow_speaker"
+    burn_captions: bool = True
+    caption_style: Literal["bold_outline", "boxed", "clean"] = "bold_outline"
+    caption_position: Literal["lower", "middle", "upper"] = "lower"
+
+
 class SocialCutsRequestIn(BaseModel):
     platform: Optional[Literal["youtube", "instagram", "x", "facebook", "tiktok"]] = None
     clip_ids: Optional[List[str]] = None
+    items: Optional[List[SocialCutItemIn]] = None
 
 
 # ── Jobs ──────────────────────────────────────────────────────────────────────

@@ -407,6 +407,7 @@ class RenderJob(Base):
     end_time: Mapped[float] = mapped_column(Float, nullable=False)
     preset: Mapped[str] = mapped_column(String, default="original")
     burn_captions: Mapped[bool] = mapped_column(Boolean, default=False)
+    options: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     unreviewed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     status: Mapped[str] = mapped_column(String, default="pending")
     progress: Mapped[float] = mapped_column(Float, default=0.0)

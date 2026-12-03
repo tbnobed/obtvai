@@ -97,8 +97,11 @@ async def enqueue_job(job_type: str, media_id: str | None, job_id: str, extra: d
     return job_id
 
 
-async def enqueue_render(render_id: str) -> str:
-    await _publish("cpu", "tasks.render.render_clip", {"render_id": render_id}, str(uuid.uuid4()))
+async def enqueue_render(render_id: str, gpu: bool = False) -> str:
+    if gpu:
+        await _publish("gpu", "tasks.render.render_clip_gpu", {"render_id": render_id}, str(uuid.uuid4()), interactive=True)
+    else:
+        await _publish("cpu", "tasks.render.render_clip", {"render_id": render_id}, str(uuid.uuid4()))
     return render_id
 
 

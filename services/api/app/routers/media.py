@@ -2341,16 +2341,65 @@ async def create_social_analysis(
     return out
 
 
-# Platform → (preset, burn_captions, cut seconds). Vertical platforms get
-# captions burned in because most viewers watch muted.
-_SOCIAL_CUT_SPECS = {
-    "youtube": ("original", False, 60.0),
-    "facebook": ("original", False, 60.0),
-    "x": ("original", True, 40.0),
-    "instagram": ("vertical", True, 45.0),
-    "tiktok": ("vertical", True, 30.0),
+# Platform defaults for social cut rendering.
+_SOCIAL_PLATFORM_DEFAULTS: dict[str, dict] = {
+    "youtube": {"aspect": "16:9", "framing": "fit_blur", "burn_captions": False, "caption_style": "clean", "caption_position": "lower"},
+    "instagram": {"aspect": "9:16", "framing": "follow_speaker", "burn_captions": True, "caption_style": "bold_outline", "caption_position": "lower"},
+    "tiktok": {"aspect": "9:16", "framing": "follow_speaker", "burn_captions": True, "caption_style": "bold_outline", "caption_position": "lower"},
+    "facebook": {"aspect": "4:5", "framing": "follow_speaker", "burn_captions": True, "caption_style": "bold_outline", "caption_position": "lower"},
+    "x": {"aspect": "1:1", "framing": "follow_speaker", "burn_captions": True, "caption_style": "bold_outline", "caption_position": "lower"},
 }
-_CUTS_PER_PLATFORM = 3
+
+
+@router.get("/{id}/frame")
+async def get_media_frame(
+    id: str,
+    t: float = Query(0.0, ge=0.0),
+    db: AsyncSession = Depends(get_db),
+):
+    """Extract a single JPEG preview frame at timestamp t (seconds)."""
+    import asyncio
+    from fastapi.responses import Response
+
+    result = await db.execute(select(MediaAsset).where(MediaAsset.id == id))
+    asset = result.scalar_one_or_none()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Media not found")
+
+    src = None
+    for cand in (asset.proxy_path, asset.original_path):
+        if cand and os.path.exists(cand):
+            src = cand
+            break
+    if not src:
+        raise HTTPException(status_code=404, detail="No readable video source for frame preview")
+
+    dur = float(asset.duration_seconds or 0.0)
+    ts = max(0.0, min(float(t), max(0.0, dur - 0.1))) if dur > 0 else max(0.0, float(t))
+
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-v", "error", "-nostdin",
+        "-ss", f"{ts:.3f}", "-i", src,
+        "-frames:v", "1", "-vf", "scale='min(960,iw)':-2",
+        "-q:v", "4", "-f", "image2", "pipe:1",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=20)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
+        raise HTTPException(status_code=504, detail="Frame extraction timed out")
+
+    if proc.returncode != 0 or not stdout:
+        raise HTTPException(status_code=500, detail=f"Frame extraction failed: {stderr.decode(errors='ignore')[:200]}")
+
+    return Response(
+        content=stdout,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=300"},
+    )
 
 
 @router.post("/{id}/social/cuts", response_model=list[RenderJobOut], status_code=202)
@@ -2362,7 +2411,7 @@ async def create_social_cuts(
     if not asset:
         raise HTTPException(status_code=404, detail="Media not found")
 
-    if body.platform is not None and body.platform not in _SOCIAL_CUT_SPECS:
+    if body.platform is not None and body.platform not in _SOCIAL_PLATFORM_DEFAULTS:
         raise HTTPException(status_code=400, detail=f"Unknown platform: {body.platform}")
 
     duration = float(asset.duration_seconds or 0)
@@ -2371,14 +2420,46 @@ async def create_social_cuts(
         if isinstance(asset.social_analysis, dict) and isinstance(asset.social_analysis.get("clips"), list)
         else []
     )
+    if not saved_clips:
+        raise HTTPException(
+            status_code=400,
+            detail="No saved Claude clips — run Analyze Social Potential (or Re-analyze) first",
+        )
 
     from .renders import _create_render, _mark_enqueue_failed, _to_out
     from ..worker_client import enqueue_render
     from ..source_availability import require_sources
 
-    planned: list[tuple[str, float, float, str]] = []
+    # Each planned item: (label, start, end, preset, burn_captions, options, needs_gpu)
+    planned: list[tuple[str, float, float, str, bool, dict, bool]] = []
 
-    if saved_clips:
+    if body.items:
+        for item in body.items:
+            start = max(0.0, float(item.start_time))
+            end = float(item.end_time)
+            if duration > 0:
+                end = min(end, duration)
+            if end - start < 2.0:
+                continue
+            platform = item.platform
+            title = (item.title or "Clip").strip() or "Clip"
+            label = f"{platform}: {title}" if platform else title
+            preset = "vertical" if item.aspect in ("9:16", "4:5") else "original"
+            options = {
+                "platform": platform,
+                "aspect": item.aspect,
+                "framing": item.framing,
+                "captions": {
+                    "enabled": bool(item.burn_captions),
+                    "style": item.caption_style,
+                    "position": item.caption_position,
+                },
+            }
+            needs_gpu = item.framing == "follow_speaker" and item.aspect != "16:9"
+            planned.append((label[:200], start, end, preset, bool(item.burn_captions), options, needs_gpu))
+        if not planned:
+            raise HTTPException(status_code=400, detail="No valid clip windows in render request")
+    else:
         wanted_ids = set(body.clip_ids) if body.clip_ids else None
         for clip in saved_clips:
             if not isinstance(clip, dict):
@@ -2388,14 +2469,14 @@ async def create_social_cuts(
                 continue
             clip_platforms = [
                 p for p in (clip.get("platforms") or [])
-                if p in _SOCIAL_CUT_SPECS
+                if p in _SOCIAL_PLATFORM_DEFAULTS
             ]
             if body.platform is not None:
                 if body.platform not in clip_platforms and wanted_ids is None:
                     continue
                 target_platforms = [body.platform]
             else:
-                target_platforms = clip_platforms or list(_SOCIAL_CUT_SPECS)
+                target_platforms = clip_platforms or list(_SOCIAL_PLATFORM_DEFAULTS)
 
             p_ranges = clip.get("platform_ranges") if isinstance(clip.get("platform_ranges"), dict) else {}
             title = str(clip.get("title") or "Clip")
@@ -2409,71 +2490,45 @@ async def create_social_cuts(
                 start = max(0.0, start)
                 if duration > 0:
                     end = min(end, duration)
-                if end - start < 3.0:
+                if end - start < 2.0:
                     continue
-                planned.append((platform, start, end, title))
+                spec = _SOCIAL_PLATFORM_DEFAULTS[platform]
+                aspect = spec["aspect"]
+                framing = spec["framing"]
+                burn = bool(spec["burn_captions"])
+                preset = "vertical" if aspect in ("9:16", "4:5") else "original"
+                options = {
+                    "platform": platform,
+                    "aspect": aspect,
+                    "framing": framing,
+                    "captions": {
+                        "enabled": burn,
+                        "style": spec["caption_style"],
+                        "position": spec["caption_position"],
+                    },
+                }
+                needs_gpu = framing == "follow_speaker" and aspect != "16:9"
+                planned.append((f"{platform}: {title}"[:200], start, end, preset, burn, options, needs_gpu))
         if not planned:
             raise HTTPException(
                 status_code=400,
                 detail="No saved clips match the selected clip/platform filter",
             )
-    else:
-        if not asset.key_moments:
-            raise HTTPException(
-                status_code=400,
-                detail="No saved social clips or key moments available — run Analyze Social Potential first",
-            )
-        if body.platform is not None:
-            platforms = [body.platform]
-        else:
-            scored = [
-                s.get("platform") for s in (asset.social_scores or [])
-                if isinstance(s, dict) and s.get("platform") in _SOCIAL_CUT_SPECS
-            ]
-            platforms = scored or list(_SOCIAL_CUT_SPECS)
-
-        moments = []
-        for m in asset.key_moments:
-            if not isinstance(m, dict):
-                continue
-            try:
-                t = float(m.get("time"))
-            except (TypeError, ValueError):
-                continue
-            if t < 0 or (duration > 0 and t >= duration):
-                continue
-            moments.append((t, str(m.get("title") or "Key moment")))
-        if not moments:
-            raise HTTPException(status_code=400, detail="Key moments did not yield any usable cuts")
-        moments = moments[:_CUTS_PER_PLATFORM]
-        for platform in platforms:
-            _, _, cut_seconds = _SOCIAL_CUT_SPECS[platform]
-            for t, title in moments:
-                start = max(0.0, t - 1.0)
-                end = start + cut_seconds
-                if duration > 0:
-                    end = min(end, duration)
-                if end - start < 3.0:
-                    continue
-                planned.append((platform, start, end, title))
-        if not planned:
-            raise HTTPException(status_code=400, detail="No usable cut windows for this asset")
 
     await require_sources(db, [id])
-    created = []
-    for platform, start, end, title in planned:
-        preset, burn_captions, _ = _SOCIAL_CUT_SPECS[platform]
+    created: list[tuple[RenderJob, bool]] = []
+    for label, start, end, preset, burn_captions, options, needs_gpu in planned:
         r = await _create_render(
             db, id, start, end, preset, burn_captions,
-            label=f"{platform}: {title}"[:200],
+            label=label, options=options,
         )
-        created.append(r)
+        created.append((r, needs_gpu))
     await db.commit()
 
     outs = []
-    for r in created:
+    for r, needs_gpu in created:
         try:
-            await enqueue_render(r.id)
+            await enqueue_render(r.id, gpu=needs_gpu)
         except Exception as exc:
             await _mark_enqueue_failed(db, r, exc)
         outs.append(_to_out(r, asset.filename))

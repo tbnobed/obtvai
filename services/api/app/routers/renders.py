@@ -40,6 +40,7 @@ def _to_out(r: RenderJob, filename: str | None) -> RenderJobOut:
         end_time=r.end_time,
         preset=r.preset,
         burn_captions=r.burn_captions,
+        options=r.options,
         unreviewed=bool(r.unreviewed),
         status=r.status,
         progress=r.progress or 0.0,
@@ -93,6 +94,7 @@ async def _create_render(
     clip_list_id: str | None = None,
     project_id: str | None = None,
     unreviewed: bool = False,
+    options: dict | None = None,
 ) -> RenderJob:
     r = RenderJob(
         id=str(uuid.uuid4()),
@@ -104,6 +106,7 @@ async def _create_render(
         end_time=end_time,
         preset=preset,
         burn_captions=burn_captions,
+        options=options,
         unreviewed=unreviewed,
         status="pending",
         progress=0.0,

@@ -1608,7 +1608,19 @@ export const CreateSocialCutsParams = zod.object({
 
 export const CreateSocialCutsBody = zod.object({
   "platform": zod.union([zod.literal('youtube'),zod.literal('instagram'),zod.literal('x'),zod.literal('facebook'),zod.literal('tiktok'),zod.literal(null)]).nullish().describe('Cut for one platform, or null/omitted for all scored platforms'),
-  "clip_ids": zod.array(zod.string()).nullish().describe('Optional list of saved social clip IDs to render (used by Render selected)')
+  "clip_ids": zod.array(zod.string()).nullish().describe('Optional list of saved social clip IDs to render (used by Render selected)'),
+  "items": zod.array(zod.object({
+  "clip_id": zod.string().nullish(),
+  "platform": zod.union([zod.literal('youtube'),zod.literal('instagram'),zod.literal('x'),zod.literal('facebook'),zod.literal('tiktok'),zod.literal(null)]).nullish(),
+  "title": zod.string().nullish(),
+  "start_time": zod.number(),
+  "end_time": zod.number(),
+  "aspect": zod.enum(['9:16', '4:5', '1:1', '16:9']).optional(),
+  "framing": zod.enum(['follow_speaker', 'fit_blur', 'center_crop']).optional(),
+  "burn_captions": zod.boolean().optional(),
+  "caption_style": zod.enum(['bold_outline', 'boxed', 'clean']).optional(),
+  "caption_position": zod.enum(['lower', 'middle', 'upper']).optional()
+})).nullish().describe('Explicit per-clip render configurations from the Render Options dialog')
 })
 
 export const CreateSocialCutsResponseItem = zod.object({

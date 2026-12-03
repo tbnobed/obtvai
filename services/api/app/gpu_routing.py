@@ -16,6 +16,7 @@ INTERACTIVE_TASKS = frozenset({
     "tasks.dub_passages.preview",
     "tasks.voice.generate_speech",
     "tasks.voice.lipsync_video",
+    "tasks.render.render_clip_gpu",
 })
 
 

@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveVideo } from "@/components/archive-video";
 import { SourceLanguageControl } from "@/components/source-language-control";
 import { DubPassageReview } from "@/components/dub-passage-review";
-import { SocialClipsSection, type SocialAnalysisMeta } from "@/components/media/social-clips-section";
+import { SocialClipsSection, type SocialAnalysisMeta, type SocialClip } from "@/components/media/social-clips-section";
+import { SocialRenderDialog } from "@/components/media/social-render-dialog";
 import { useParams, useSearch, useLocation, Link } from "wouter";
 import { 
   useGetMedia, getGetMediaQueryKey,
@@ -33,7 +34,7 @@ import {
   useListRatings, getListRatingsQueryKey,
   useGetMediaStudioSession
 } from "@workspace/api-client-react";
-import type { SocialScore, SocialCutsRequestPlatform, RenderJob, CreativeAnalysis, TightenResult, Marker, TranscriptSegment, Project, SearchResult, CutClip, RunStageInputJobType } from "@workspace/api-client-react";
+import type { SocialScore, SocialCutsRequestPlatform, SocialCutItemInput, RenderJob, CreativeAnalysis, TightenResult, Marker, TranscriptSegment, Project, SearchResult, CutClip, RunStageInputJobType } from "@workspace/api-client-react";
 import { useSemanticSearch, useFindSimilarMoments } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
@@ -365,26 +366,38 @@ export default function AssetDetail() {
   // Editorial Assistant lives in an overlay drawer, never a permanent column.
   const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
   const cutsMutation = useCreateSocialCuts();
-  const [cutsPlatform, setCutsPlatform] = useState<string | null>(null);
   const [cutsCreated, setCutsCreated] = useState<number | null>(null);
   const [cutsError, setCutsError] = useState<string | null>(null);
+  const [renderDialog, setRenderDialog] = useState<{
+    clips: SocialClip[];
+    platformFilter: SocialCutsRequestPlatform | null;
+  } | null>(null);
 
-  const startCuts = (platform: SocialCutsRequestPlatform | null, clipIds?: string[]) => {
-    if (!id) return;
-    setCutsPlatform(clipIds ? "selected" : (platform ?? "all"));
+  const openRenderDialog = (platform: SocialCutsRequestPlatform | null, clipIds?: string[]) => {
+    const socialAnalysis = (asset as { social_analysis?: SocialAnalysisMeta | null } | undefined)?.social_analysis ?? null;
+    const savedClips = socialAnalysis?.clips ?? [];
+    if (!savedClips.length) return;
+    let chosen = clipIds
+      ? savedClips.filter((c) => clipIds.includes(c.id))
+      : savedClips;
+    if (platform && !clipIds) {
+      chosen = chosen.filter((c) => c.platforms.includes(platform));
+    }
+    if (!chosen.length) return;
+    setCutsError(null);
+    setRenderDialog({ clips: chosen, platformFilter: platform });
+  };
+
+  const submitSocialCuts = (items: SocialCutItemInput[]) => {
+    if (!id || !items.length) return;
     setCutsCreated(null);
     setCutsError(null);
     cutsMutation.mutate(
-      {
-        id,
-        data: {
-          ...(platform ? { platform } : {}),
-          ...(clipIds ? { clip_ids: clipIds } : {}),
-        },
-      },
+      { id, data: { items } },
       {
         onSuccess: (created) => {
           setCutsCreated(Array.isArray(created) ? created.length : 0);
+          setRenderDialog(null);
           queryClient.invalidateQueries({ queryKey: getListRendersQueryKey({ media_id: id }) });
         },
         onError: (err: any) => {
@@ -394,10 +407,10 @@ export default function AssetDetail() {
           setCutsError(
             typeof detail === "string" && detail
               ? detail
-              : "Failed to create cuts. Check that social clips or key moments exist and the pipeline is running."
+              : "Failed to create cuts. Check that saved Claude clips exist and the pipeline is running."
           );
+          setRenderDialog(null);
         },
-        onSettled: () => setCutsPlatform(null),
       },
     );
   };
@@ -1245,7 +1258,7 @@ export default function AssetDetail() {
                 {(asset.social_scores && asset.social_scores.length > 0 && !socialBusy) ? (() => {
                   const socialAnalysis = (asset as { social_analysis?: SocialAnalysisMeta | null }).social_analysis ?? null;
                   const savedClips = socialAnalysis?.clips ?? [];
-                  const canCut = savedClips.length > 0 || Boolean(asset.key_moments?.length);
+                  const canCut = savedClips.length > 0;
                   return (
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
@@ -1257,14 +1270,10 @@ export default function AssetDetail() {
                         <Button
                           size="sm"
                           className="gap-2"
-                          onClick={() => startCuts(null)}
+                          onClick={() => openRenderDialog(null)}
                           disabled={cutsMutation.isPending || !canCut}
                         >
-                          {cutsMutation.isPending && cutsPlatform === "all" ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : (
-                            <Scissors className="h-4 w-4" />
-                          )}
+                          <Scissors className="h-4 w-4" />
                           Create all cuts
                         </Button>
                         <Button variant="outline" size="sm" className="gap-2" onClick={() => startSocial(true)}>
@@ -1282,9 +1291,15 @@ export default function AssetDetail() {
                       </div>
                     )}
                     {!canCut && (
-                      <p className="text-xs text-muted-foreground">
-                        Run Re-analyze (or AI analysis on the Highlights tab) to generate cuttable clips.
-                      </p>
+                      <div className="border border-amber-500/30 bg-amber-500/10 rounded-md px-3 py-2 flex items-center justify-between gap-3">
+                        <p className="text-xs text-amber-300">
+                          No saved Claude clips on this asset yet. Run Re-analyze to generate cuttable clips.
+                        </p>
+                        <Button variant="outline" size="sm" className="h-7 text-xs shrink-0 gap-1.5" onClick={() => startSocial(true)}>
+                          <Share2 className="h-3.5 w-3.5" />
+                          Re-analyze
+                        </Button>
+                      </div>
                     )}
                     {cutsError && (
                       <p className="text-xs text-destructive">{cutsError}</p>
@@ -1299,16 +1314,14 @@ export default function AssetDetail() {
                     <SocialClipsSection
                       mediaId={id!}
                       analysis={socialAnalysis}
-                      rendering={cutsMutation.isPending && cutsPlatform === "selected"}
-                      onRenderSelected={(clipIds) => startCuts(null, clipIds)}
+                      rendering={cutsMutation.isPending}
+                      onRenderSelected={(clipIds) => openRenderDialog(null, clipIds)}
                     />
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                       {(asset.social_scores as SocialScore[]).map((s) => {
                         const meta = PLATFORM_META[s.platform] ?? { label: s.platform, Icon: Share2, color: "text-foreground" };
                         const score = Math.round(s.score);
-                        const hasPlatformClips = savedClips.length > 0
-                          ? savedClips.some((c) => c.platforms.includes(s.platform))
-                          : Boolean(asset.key_moments?.length);
+                        const hasPlatformClips = savedClips.length > 0 && savedClips.some((c) => c.platforms.includes(s.platform));
                         return (
                           <div key={s.platform} className="border border-border rounded-lg p-4 space-y-3">
                             <div className="flex items-center justify-between">
@@ -1367,21 +1380,28 @@ export default function AssetDetail() {
                               variant="outline"
                               size="sm"
                               className="w-full gap-2"
-                              onClick={() => startCuts(s.platform as SocialCutsRequestPlatform)}
+                              onClick={() => openRenderDialog(s.platform as SocialCutsRequestPlatform)}
                               disabled={cutsMutation.isPending || !hasPlatformClips}
                             >
-                              {cutsMutation.isPending && cutsPlatform === s.platform ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                              ) : (
-                                <Scissors className="h-4 w-4" />
-                              )}
-                              {hasPlatformClips ? "Create cuts" : "No clips for this platform"}
+                              <Scissors className="h-4 w-4" />
+                              {hasPlatformClips ? "Create cuts" : savedClips.length === 0 ? "Run Re-analyze first" : "No clips for this platform"}
                             </Button>
                           </div>
                         );
                       })}
                     </div>
                     <AssetRendersSection mediaId={id!} socialOnly />
+                    <SocialRenderDialog
+                      open={renderDialog !== null}
+                      onOpenChange={(o) => { if (!o) setRenderDialog(null); }}
+                      mediaId={id!}
+                      assetDuration={asset.duration_seconds ?? 0}
+                      clips={renderDialog?.clips ?? []}
+                      platformFilter={renderDialog?.platformFilter ?? null}
+                      transcript={transcript}
+                      submitting={cutsMutation.isPending}
+                      onConfirm={submitSocialCuts}
+                    />
                   </div>
                   );
                 })() : (
