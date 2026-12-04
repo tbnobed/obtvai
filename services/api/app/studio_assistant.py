@@ -744,10 +744,18 @@ async def load_project_adapter(t: Turn, user_message: str) -> Project:
                            f"by the local model: {e}. The draft cut is unchanged.")
 
     # No length anywhere: the turn lists moments and never edits the cut.
-    target = brief.get("target_seconds") or row.target_runtime_seconds or None
-    if brief.get("target_seconds"):
-        # Same as the local assistant: an explicit runtime becomes the project default.
-        row.target_runtime_seconds = int(brief["target_seconds"])
+    # Only persist a new target when the CURRENT user message explicitly asks
+    # for one (or no project target is set yet); never let an older chat
+    # message clobber a manual Target edit made in the UI.
+    from .services.editorial_brief import resolve_target_runtime
+    current_msg = next((u for u in reversed(user_rows) if u), "")
+    target, persist_target = resolve_target_runtime(
+        row.target_runtime_seconds,
+        brief.get("target_seconds"),
+        current_msg,
+    )
+    if persist_target and target is not None:
+        row.target_runtime_seconds = int(round(target))
         await db.commit()
 
     assets = (await db.execute(select(MediaAsset).where(MediaAsset.id.in_(media_ids)))).scalars().all()

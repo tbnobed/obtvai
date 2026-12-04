@@ -3,6 +3,70 @@ import json
 import re
 
 
+_EXPLICIT_UNIT_RUNTIME_RE = re.compile(
+    r"(?<!\bfirst\s)(?<!\blast\s)(?<!\bskip\s)(?<!\bfrom\s)(?<!\bat\s)"
+    r"(?<![\w./-])(\d+(?:\.\d+)?)[ \t]*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b(?![\w./-])",
+    re.IGNORECASE,
+)
+
+_EXPLICIT_CLOCK_RUNTIME_RE = re.compile(
+    r"\b(?:target(?:\s+runtime|\s+length)?|make\s+it|set(?:\s+the)?\s+target(?:\s+to)?|"
+    r"change(?:\s+the)?\s+target(?:\s+to)?|cut(?:\s+to|\s+down\s+to)?|trim\s+to|"
+    r"about|around)\s+(?:to\s+|of\s+)?(\d{1,2}):(\d{2})(?::(\d{2}))?\b",
+    re.IGNORECASE,
+)
+
+
+def extract_explicit_runtime(text: str) -> float | None:
+    """Extract an explicit runtime target stated in a single user message."""
+    if not text:
+        return None
+    m = _EXPLICIT_CLOCK_RUNTIME_RE.search(text)
+    if m:
+        if m.group(3) is not None:
+            secs = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+        else:
+            secs = int(m.group(1)) * 60 + int(m.group(2))
+        if 10.0 <= secs <= 86400.0:
+            return float(secs)
+    m = _EXPLICIT_UNIT_RUNTIME_RE.search(text)
+    if m:
+        val = float(m.group(1))
+        unit = m.group(2).lower()
+        if unit.startswith("h"):
+            secs = val * 3600.0
+        elif unit.startswith("m"):
+            secs = val * 60.0
+        else:
+            secs = val
+        if 10.0 <= secs <= 86400.0:
+            return float(secs)
+    if re.search(r"\bhalf\s+an\s+hour\b", text, re.IGNORECASE):
+        return 1800.0
+    return None
+
+
+def resolve_target_runtime(
+    project_target: float | None,
+    brief_target: float | None,
+    current_user_message: str,
+) -> tuple[float | None, bool]:
+    """Return (effective_target_seconds, should_persist_to_project).
+
+    The project's saved target_runtime_seconds (e.g. edited manually in the UI)
+    takes precedence over older chat messages unless the CURRENT user message
+    explicitly specifies a new runtime.
+    """
+    explicit = extract_explicit_runtime(current_user_message)
+    if explicit is not None:
+        return explicit, True
+    if project_target is not None and float(project_target) > 0:
+        return float(project_target), False
+    if brief_target is not None and float(brief_target) > 0:
+        return float(brief_target), True
+    return None, False
+
+
 def reviewed_window(rows, anchor: float, maximum: float = 240.0, budget: int = 2400):
     """Only extend through complete transcript cues supplied to the selector."""
     kept, used = [], 0

@@ -920,7 +920,7 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
         latest = await _latest_revision(db, project_id)
         cut = _sanitize_clips(latest.clips) if latest is not None else []
 
-        from ..services.editorial_brief import resolve_brief
+        from ..services.editorial_brief import resolve_brief, resolve_target_runtime
         user_rows = (await db.execute(
             select(ProjectChatMessage.content)
             .where(ProjectChatMessage.project_id == project_id,
@@ -929,8 +929,9 @@ async def _run_turn_inner(project_id: str, assistant_id: str, user_text: str, ge
         )).scalars().all()
         brief = await resolve_brief(list(user_rows) + [user_text], generate_response, scoped=bool(media_ids))
         constrained = bool(brief.get("air_year") or brief.get("excluded_people") or brief.get("excluded_sources"))
-        if brief.get("target_seconds") is not None:
-            target = float(brief["target_seconds"])
+        resolved_target, _ = resolve_target_runtime(target, brief.get("target_seconds"), user_text)
+        if resolved_target is not None:
+            target = resolved_target
         if constrained:
             eligible = _eligible_sources_query(
                 media_ids, brief.get("air_year"),
