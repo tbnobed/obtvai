@@ -1,6 +1,13 @@
 ---
 name: Remote access discovery
-description: Recover existing production connection tooling before requesting connection details again.
+description: Standing rule — no SSH access to user servers; historical host topology notes only.
+---
+
+**STANDING RULE (2026-12-03):** Replit no longer has SSH access to any of the user's servers (revoked after a suspected security incident). Never attempt SSH commands or run `.local/deploy_*.py` / `migration_ops.py` against production hosts. Always give the user the exact commands to run on their own server instead.
+
+**Why:** User explicitly revoked all SSH access on 2026-12-03.
+**How to apply:** Do not run `ssh`, `sshpass`, `ssh-keyscan`, or any `.local/deploy_*.py` script. Provide clear, copy-pasteable commands for the user to run directly on Dell (`/srv/obtv-data/production/compose.json`), GPU host (`/etc/obtv-dell-production/compose.json`), or ingest host (`/etc/obtv-main-ingest/compose.json`).
+
 ---
 
 Check ignored operational tooling as well as tracked files before asking for production connection details after context compaction.
