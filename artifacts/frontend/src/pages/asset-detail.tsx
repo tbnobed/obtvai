@@ -1697,7 +1697,7 @@ export default function AssetDetail() {
               src={`/api/media/${id}/stream#t=${popPreview}`}
               controls
               autoPlay
-              className="w-full max-h-[70vh] rounded bg-black object-contain"
+              className="w-full aspect-video max-h-[70vh] rounded bg-black object-contain"
               data-testid="video-pop-preview"
             />
           )}

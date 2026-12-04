@@ -1,9 +1,8 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import type { CreativeAnalysis } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { ArchiveVideo } from "@/components/archive-video";
 import { Clapperboard, Loader2, Play, Share2, Wand2, Check, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { ConfirmActionDialog } from "./asset-ux-helpers";
@@ -106,35 +105,6 @@ export function AssetCreativeTab({
   const [selectedClipIdxs, setSelectedClipIdxs] = useState<number[]>([]);
   const [sendingBatch, setSendingBatch] = useState(false);
   const [sentKeys, setSentKeys] = useState<Record<string, boolean>>({});
-  const [playerActive, setPlayerActive] = useState(false);
-  const [playerSeek, setPlayerSeek] = useState<{ start: number; end?: number | null; seq: number } | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-
-  useEffect(() => {
-    if (!playerSeek || !playerActive) return;
-    const v = videoRef.current;
-    if (!v) return;
-    const apply = () => {
-      try {
-        v.currentTime = Math.max(0, playerSeek.start);
-        v.play().catch(() => {});
-      } catch {
-        // ignore seek before ready
-      }
-    };
-    if (v.readyState >= 1) {
-      apply();
-      return;
-    }
-    v.addEventListener("loadedmetadata", apply, { once: true });
-    return () => v.removeEventListener("loadedmetadata", apply);
-  }, [playerSeek, playerActive]);
-
-  const seekBoth = (start: number, end?: number | null) => {
-    setPlayerActive(true);
-    setPlayerSeek((prev) => ({ start, end: end ?? null, seq: (prev?.seq ?? 0) + 1 }));
-    onSeek(start);
-  };
 
   const scrollToElement = (elId: string) => {
     const el = document.getElementById(elId);
@@ -348,7 +318,7 @@ export function AssetCreativeTab({
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => seekBoth(clip.start, clip.end)}
+                  onClick={() => onSeek(clip.start)}
                   className="text-xs font-mono text-primary hover:underline"
                 >
                   {formatTcRange(clip.start, clip.end)}
@@ -377,7 +347,7 @@ export function AssetCreativeTab({
             )}
             {clip.reason && (
               <p className="text-xs text-muted-foreground leading-relaxed">
-                <TextWithTimestamps text={clip.reason} onSeek={(t) => seekBoth(t)} />
+                <TextWithTimestamps text={clip.reason} onSeek={onSeek} />
               </p>
             )}
 
@@ -392,7 +362,7 @@ export function AssetCreativeTab({
                 variant="outline"
                 size="sm"
                 className="min-h-[44px] sm:min-h-0 h-8 gap-1.5 text-xs"
-                onClick={() => seekBoth(clip.start, clip.end)}
+                onClick={() => onSeek(clip.start)}
               >
                 <Play className="h-3.5 w-3.5" />
                 Preview
@@ -410,41 +380,29 @@ export function AssetCreativeTab({
         {/* 1. Header card */}
         <div className="rounded-lg border border-border bg-card p-4 shadow-xs dark:shadow-none">
           <div className="flex flex-col md:flex-row gap-4 items-start">
-            {/* Left: thumbnail / inline player */}
+            {/* Left: thumbnail preview trigger */}
             <div className="w-full md:w-64 lg:w-72 shrink-0">
-              {playerActive ? (
-                <div className="rounded-md overflow-hidden border border-border bg-black aspect-video">
-                  <ArchiveVideo
-                    ref={videoRef}
-                    src={`/api/media/${mediaId}/stream`}
-                    controls
-                    playsInline
-                    className="w-full h-full object-contain"
+              <button
+                type="button"
+                onClick={() => onSeek(0)}
+                aria-label="Play video preview"
+                className="group relative w-full aspect-video rounded-md overflow-hidden border border-border bg-muted flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {posterThumbUrl ? (
+                  <img
+                    src={posterThumbUrl}
+                    alt="Asset preview thumbnail"
+                    className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
                   />
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => seekBoth(0)}
-                  aria-label="Play video preview"
-                  className="group relative w-full aspect-video rounded-md overflow-hidden border border-border bg-muted flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {posterThumbUrl ? (
-                    <img
-                      src={posterThumbUrl}
-                      alt="Asset preview thumbnail"
-                      className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
-                    />
-                  ) : (
-                    <Clapperboard className="h-8 w-8 text-muted-foreground" />
-                  )}
-                  <span className="absolute inset-0 bg-background/20 group-hover:bg-background/30 transition-colors flex items-center justify-center">
-                    <span className="h-10 w-10 rounded-full bg-primary text-primary-foreground flex items-center justify-center shadow-md">
-                      <Play className="h-4 w-4 ml-0.5" />
-                    </span>
+                ) : (
+                  <Clapperboard className="h-8 w-8 text-muted-foreground" />
+                )}
+                <span className="absolute inset-0 bg-background/20 group-hover:bg-background/30 transition-colors flex items-center justify-center">
+                  <span className="h-10 w-10 rounded-full bg-primary text-primary-foreground flex items-center justify-center shadow-md">
+                    <Play className="h-4 w-4 ml-0.5" />
                   </span>
-                </button>
-              )}
+                </span>
+              </button>
             </div>
 
             {/* Right: Logline, generated date, counts line, and top-right Re-run button */}
@@ -507,15 +465,15 @@ export function AssetCreativeTab({
           }))}
           onSelectBeat={(b) => {
             scrollToElement(`creative-beat-${b.index}`);
-            seekBoth(b.time);
+            onSeek(b.time);
           }}
           onSelectClip={(c) => {
             scrollToElement(`creative-clip-${c.key}`);
-            seekBoth(c.start, c.end);
+            onSeek(c.start);
           }}
           onSelectNote={(n, t) => {
             scrollToElement(`creative-note-${n.index}`);
-            seekBoth(t);
+            onSeek(t);
           }}
         />
 
@@ -545,7 +503,7 @@ export function AssetCreativeTab({
                       <div className="flex flex-wrap items-baseline gap-2">
                         <button
                           type="button"
-                          onClick={() => seekBoth(group.beat.time)}
+                          onClick={() => onSeek(group.beat.time)}
                           className="text-xs font-mono font-medium text-primary hover:underline shrink-0"
                         >
                           {formatTc(group.beat.time)}
@@ -563,7 +521,7 @@ export function AssetCreativeTab({
 
                       {group.beat.description && (
                         <p className="text-xs text-muted-foreground leading-relaxed">
-                          <TextWithTimestamps text={group.beat.description} onSeek={(t) => seekBoth(t)} />
+                          <TextWithTimestamps text={group.beat.description} onSeek={onSeek} />
                         </p>
                       )}
 
@@ -633,7 +591,7 @@ export function AssetCreativeTab({
                           {span && (
                             <button
                               type="button"
-                              onClick={() => seekBoth(span.start, span.end)}
+                              onClick={() => onSeek(span.start)}
                               className="text-[11px] font-mono text-primary hover:underline"
                             >
                               {span.end != null ? formatTcRange(span.start, span.end) : formatTc(span.start)}
@@ -641,7 +599,7 @@ export function AssetCreativeTab({
                           )}
                         </div>
                         <p className={`text-xs text-foreground/90 leading-relaxed ${done || dismissed ? "line-through text-muted-foreground" : ""}`}>
-                          <TextWithTimestamps text={note.note} onSeek={(t) => seekBoth(t)} />
+                          <TextWithTimestamps text={note.note} onSeek={onSeek} />
                         </p>
                       </div>
                       <Button
