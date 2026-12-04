@@ -179,6 +179,29 @@ def run_editorial_qc(self, media_id: str, job_id: str = None):
         ).fetchall()
 
         # ── Typos in on-screen text (OCR of scene keyframes) ─────────────
+        # Load show-specific + global QC dictionary words to skip stylized logos/names.
+        dict_words: set[str] = set()
+        try:
+            import re as _re
+            fname_row = db.execute(
+                text("SELECT filename FROM media_assets WHERE id = :id"),
+                {"id": media_id},
+            ).fetchone()
+            fname = (fname_row[0] if fname_row else "") or ""
+            base = fname.rsplit(".", 1)[0].strip()
+            m_show = _re.match(r"^([A-Za-z][A-Za-z0-9_-]{1,20}?)(?:[_-]?\d{2,}.*)?$", base)
+            show_key = (m_show.group(1) if m_show else base[:16]).lower().strip("-_ ") or "global"
+            dict_rows = db.execute(
+                text("SELECT value FROM identity_settings WHERE key IN (:k1, 'qc_dictionary:global')"),
+                {"k1": f"qc_dictionary:{show_key}"},
+            ).fetchall()
+            for r in dict_rows:
+                if isinstance(r[0], list):
+                    for w in r[0]:
+                        dict_words.add(str(w).strip().lower())
+        except Exception as e:
+            append_log(db, job_id, f"QC dictionary load skipped: {e}")
+
         typos = []
         thumbs = []
         from config import THUMBNAILS_DIR
@@ -269,6 +292,8 @@ def run_editorial_qc(self, media_id: str, job_id: str = None):
                                 # also present in the same frame's text, the
                                 # "typo" is a garbled duplicate read.
                                 if sugg and sugg.lower() in line_text.lower():
+                                    continue
+                                if word.strip().lower() in dict_words:
                                     continue
                                 typos.append({
                                     "time": round(ocr_lines[idx][0], 2),

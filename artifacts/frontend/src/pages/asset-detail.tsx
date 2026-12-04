@@ -4,11 +4,21 @@ import { ArchiveVideo } from "@/components/archive-video";
 import { SourceLanguageControl, languageDisplayName } from "@/components/source-language-control";
 import { DubPassageReview } from "@/components/dub-passage-review";
 import { SocialClipsSection, type SocialAnalysisMeta, type SocialClip } from "@/components/media/social-clips-section";
+import { SocialPlatformCard } from "@/components/media/social-platform-card";
 import { SocialRenderDialog } from "@/components/media/social-render-dialog";
+import { AssetSearchTab as AssetSearchTabView } from "@/components/media/asset-search-tab";
+import { AssetCreativeTab } from "@/components/media/asset-creative-tab";
+import { AssetScenesTab } from "@/components/media/asset-scenes-tab";
+import { AssetQcTab, type QcData as AssetQcData } from "@/components/media/asset-qc-tab";
+import { AssetJobsTab } from "@/components/media/asset-jobs-tab";
+import { ConfirmActionDialog, StatusPill, formatDurationCompact, statusBadgeClass } from "@/components/media/asset-ux-helpers";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useParams, useSearch, useLocation, Link } from "wouter";
 import { 
   useGetMedia, getGetMediaQueryKey,
-  useGetAssetPeople,
+  useGetAssetPeople, getGetAssetPeopleQueryKey,
+  useListPeople, useUpdatePerson, useMergePerson,
   useGetMediaScenes, getGetMediaScenesQueryKey,
   useGetMediaTranscript, getGetMediaTranscriptQueryKey,
   useListJobs, getListJobsQueryKey,
@@ -42,7 +52,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Trash2, Sparkles, Film, Loader2, Download, Share2, Youtube, Instagram, Facebook, Twitter, Music2, TrendingUp, ThumbsUp, ThumbsDown, Clapperboard, Hash, Languages, Volume2, AudioLines, Scissors, Wand2, Smartphone, Monitor, Captions, Star, Flag, XCircle, ListPlus, AlertTriangle, Users, BarChart3, RefreshCw, Search, Pencil, Check, X, ChevronUp, ChevronDown, PanelLeftClose, PanelLeftOpen, Play } from "lucide-react";
+import { Trash2, Sparkles, Film, Loader2, Download, Share2, Youtube, Instagram, Facebook, Twitter, Music2, TrendingUp, ThumbsUp, ThumbsDown, Clapperboard, Hash, Languages, Volume2, AudioLines, Scissors, Wand2, Smartphone, Monitor, Captions, Star, Flag, XCircle, ListPlus, AlertTriangle, Users, BarChart3, RefreshCw, Search, Pencil, Check, X, ChevronUp, ChevronDown, PanelLeftClose, PanelLeftOpen, Play, MoreHorizontal, UserPlus } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { VoiceInput, VoiceTextarea } from "@/components/voice-input";
@@ -251,6 +261,96 @@ export default function AssetDetail() {
     }
   }, [activeSegmentId]);
   const markTranscriptUserScroll = () => { transcriptUserScrollRef.current = Date.now(); };
+
+  // ── UX Overhaul state (emotion filter, TL;DR, QC jump, Social selection, program start) ──
+  const [emotionFilter, setEmotionFilter] = useState<string>("all");
+  const [synopsisExpanded, setSynopsisExpanded] = useState(false);
+  const [qcFocusSection, setQcFocusSection] = useState<string | null>(null);
+  const [selectedSocialClipIds, setSelectedSocialClipIds] = useState<string[]>([]);
+  const [confirmSocialReanalyze, setConfirmSocialReanalyze] = useState(false);
+  const socialClipsList = ((asset as { social_analysis?: SocialAnalysisMeta | null } | undefined)?.social_analysis?.clips ?? []);
+  useEffect(() => {
+    setSelectedSocialClipIds(socialClipsList.map((c) => c.id));
+  }, [asset?.id, (asset as { social_analysis?: SocialAnalysisMeta | null } | undefined)?.social_analysis?.analyzed_at, socialClipsList.length]);
+
+  const { data: assetRenders } = useListRenders(
+    { media_id: id! },
+    { query: { enabled: !!id, queryKey: getListRendersQueryKey({ media_id: id! }) } },
+  );
+  const socialReadyCount = useMemo(
+    () => (assetRenders ?? []).filter((r) => SOCIAL_CUT_LABEL.test(r.label ?? "") && r.status === "success").length,
+    [assetRenders],
+  );
+
+  // First non-slate scene for video poster & program start (skips color bars/black at 0:00).
+  const { posterThumbUrl, programStart } = useMemo(() => {
+    const qcData = (asset?.qc_flags ?? null) as AssetQcData | null;
+    const blackSegs = qcData?.black_segments ?? [];
+    const leadingBlackEnd = blackSegs
+      .filter((b) => b.start <= 5)
+      .reduce((acc, b) => Math.max(acc, b.end), 0);
+    const minStart = Math.max(leadingBlackEnd, 2);
+    const nonSlate = (scenes ?? []).find(
+      (s) => s.thumbnail_url && (s.start_time >= minStart || s.end_time > minStart + 1),
+    );
+    const fallbackScene = (scenes ?? []).find((s) => s.thumbnail_url);
+    const thumb = nonSlate?.thumbnail_url ?? fallbackScene?.thumbnail_url ?? asset?.thumbnail_url ?? null;
+    const start = nonSlate && nonSlate.start_time > 1 && nonSlate.start_time < Math.min(120, (asset?.duration_seconds ?? 120) * 0.25)
+      ? nonSlate.start_time
+      : leadingBlackEnd > 1 && leadingBlackEnd < 120
+        ? leadingBlackEnd
+        : 0;
+    return { posterThumbUrl: thumb, programStart: start };
+  }, [scenes, asset?.qc_flags, asset?.thumbnail_url, asset?.duration_seconds]);
+
+  // If no explicit ?t= query param, start playback at programStart (skipping color bars/slate).
+  const didInitialProgramSeek = useRef<string | null>(null);
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !id || timeParam != null || asset?.status !== "ready" || programStart <= 0) return;
+    if (didInitialProgramSeek.current === id) return;
+    const apply = () => {
+      if (video.currentTime < 0.5) {
+        video.currentTime = programStart;
+      }
+      didInitialProgramSeek.current = id;
+    };
+    if (video.readyState >= 1) {
+      apply();
+      return;
+    }
+    video.addEventListener("loadedmetadata", apply, { once: true });
+    return () => video.removeEventListener("loadedmetadata", apply);
+  }, [id, timeParam, asset?.status, programStart, sourceDown, playerGeneration]);
+
+  const availableEmotions = useMemo(() => {
+    const set = new Set<string>();
+    for (const seg of transcript ?? []) {
+      if (seg.emotion && seg.emotion !== "neutral") set.add(seg.emotion);
+    }
+    return Array.from(set).sort();
+  }, [transcript]);
+
+  const filteredTranscript = useMemo(() => {
+    if (emotionFilter === "all") return transcript ?? [];
+    return (transcript ?? []).filter((s) => s.emotion === emotionFilter);
+  }, [transcript, emotionFilter]);
+
+  const qcCounts = useMemo(() => {
+    const q = (asset?.qc_flags ?? null) as AssetQcData | null;
+    return {
+      flash_frames: q?.flash_frames?.length ?? 0,
+      short_shots: q?.short_shots?.length ?? 0,
+      typos: q?.typos?.length ?? 0,
+      similar_shots: q?.similar_shots?.length ?? 0,
+      black_frames: q?.black_segments?.length ?? 0,
+    } as Record<string, number>;
+  }, [asset?.qc_flags]);
+
+  const openQcSection = (flag: string) => {
+    setQcFocusSection(flag);
+    setActiveTab("qc");
+  };
 
   // ── Markers / selects ──────────────────────────────────────────────────
   const { data: markers } = useListMarkers(id!, { query: { enabled: !!id, queryKey: getListMarkersQueryKey(id!) } });
@@ -577,8 +677,88 @@ export default function AssetDetail() {
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden">
-      <div className="flex-1 flex overflow-hidden relative">
-        {/* Transcript Panel — collapsible so laptops keep room for the player */}
+      <Tabs
+        value={activeTab ?? "studio"}
+        onValueChange={setActiveTab}
+        className="flex-1 min-w-0 flex flex-col overflow-hidden"
+      >
+        {/* ── Persistent compact Asset Header (visible on every tab) ── */}
+        <div className="px-4 py-2 border-b border-border bg-card/60 shrink-0 flex items-center gap-3 min-w-0" data-testid="asset-persistent-header">
+          <div className="w-12 h-7 rounded bg-muted overflow-hidden shrink-0 border border-border/60">
+            {posterThumbUrl ? (
+              <img src={`/api/thumbnails/${posterThumbUrl}`} alt="" className="w-full h-full object-cover" />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center text-muted-foreground">
+                <Film className="h-3.5 w-3.5" />
+              </div>
+            )}
+          </div>
+          <div className="min-w-0 flex items-center gap-2.5 flex-1">
+            <span className="text-sm font-semibold truncate" title={asset.filename}>
+              {asset.filename}
+            </span>
+            {asset.duration_seconds != null && (
+              <span className="text-xs font-mono text-muted-foreground shrink-0">
+                {formatDurationCompact(asset.duration_seconds)}
+              </span>
+            )}
+            <StatusPill
+              status={asset.status === "ready" ? "success" : asset.status}
+              label={`Analysis ${asset.status === "ready" ? "Ready" : asset.status}`}
+            />
+          </div>
+          <Button
+            size="sm"
+            variant={chatDrawerOpen ? "default" : "outline"}
+            className="ml-auto gap-1.5 shrink-0 h-8"
+            onClick={() => setChatDrawerOpen((v) => !v)}
+            data-testid="button-toggle-assistant"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            Assistant
+          </Button>
+        </div>
+
+        {/* ── Pinned full-width Tab Bar (never shifts when Transcript panel toggles) ── */}
+        <div className="px-4 py-1.5 border-b border-border bg-background shrink-0 flex items-center gap-2" data-testid="asset-pinned-tabbar">
+          <TabsList className="flex flex-wrap h-auto gap-1 justify-start bg-transparent p-0">
+            {[
+              { value: "studio", label: "Overview", icon: <Clapperboard className="h-3.5 w-3.5" /> },
+              { value: "search", label: "Search", icon: <Search className="h-3.5 w-3.5" /> },
+              { value: "creative", label: "Creative", icon: <Wand2 className="h-3.5 w-3.5" /> },
+              {
+                value: "socials",
+                label: socialReadyCount > 0 ? `Social Plan · ${socialReadyCount} ready` : "Social Plan",
+                icon: <Share2 className="h-3.5 w-3.5" />,
+              },
+              { value: "scenes", label: "Scenes", icon: null },
+              { value: "qc", label: "QC", icon: <AlertTriangle className="h-3.5 w-3.5" /> },
+              { value: "jobs", label: "Pipeline Jobs", icon: null },
+            ].map((t) => (
+              <TabsTrigger
+                key={t.value}
+                value={t.value}
+                className="gap-1.5 text-muted-foreground hover:text-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none rounded-md px-3 py-1.5 text-xs font-medium"
+              >
+                {t.icon}
+                {t.label}
+              </TabsTrigger>
+            ))}
+            {(assetRatings?.total ?? 0) > 0 && (
+              <TabsTrigger
+                value="ratings"
+                className="gap-1.5 text-muted-foreground hover:text-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none rounded-md px-3 py-1.5 text-xs font-medium"
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                Ratings
+              </TabsTrigger>
+            )}
+          </TabsList>
+        </div>
+
+        {/* ── Body row below the pinned tab bar ── */}
+        <div className="flex-1 flex overflow-hidden relative">
+        {/* Transcript / Summary Panel — sits below tab bar on Overview tab only */}
         {!transcriptOpen && (
           <button
             type="button"
@@ -608,7 +788,7 @@ export default function AssetDetail() {
               className={`flex items-center gap-1.5 rounded px-2 py-1 text-xs font-medium transition-colors ${sideTab === "insights" ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
             >
               <Sparkles className="h-3.5 w-3.5" />
-              Insights
+              Summary
             </button>
             <button
               type="button"
@@ -624,8 +804,19 @@ export default function AssetDetail() {
                 <div className="space-y-5">
                   {asset.synopsis ? (
                     <div>
-                      <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-2">Synopsis</h3>
-                      <p className="text-sm text-muted-foreground leading-relaxed">{asset.synopsis}</p>
+                      <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-2">TL;DR</h3>
+                      <p className={`text-sm text-muted-foreground leading-relaxed ${synopsisExpanded ? "" : "line-clamp-2"}`}>
+                        {asset.synopsis}
+                      </p>
+                      {asset.synopsis.length > 110 && (
+                        <button
+                          type="button"
+                          onClick={() => setSynopsisExpanded((v) => !v)}
+                          className="mt-1 text-xs font-medium text-primary hover:underline"
+                        >
+                          {synopsisExpanded ? "Show less" : "Show more"}
+                        </button>
+                      )}
                     </div>
                   ) : null}
                   {asset.topics && asset.topics.length > 0 ? (
@@ -903,9 +1094,32 @@ export default function AssetDetail() {
                   )}
                 </div>
               ) : (
+              <div className="flex-1 flex flex-col overflow-hidden">
+                {availableEmotions.length > 0 && (
+                  <div className="px-3 py-1.5 border-b border-border/60 shrink-0 flex items-center gap-2">
+                    <Select value={emotionFilter} onValueChange={setEmotionFilter}>
+                      <SelectTrigger className="h-7 text-xs flex-1" aria-label="Filter transcript by emotion">
+                        <SelectValue placeholder="All emotions" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All emotions ({transcript?.length ?? 0})</SelectItem>
+                        {availableEmotions.map((em) => (
+                          <SelectItem key={em} value={em} className="capitalize">
+                            {em}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {emotionFilter !== "all" && (
+                      <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setEmotionFilter("all")}>
+                        Clear
+                      </Button>
+                    )}
+                  </div>
+                )}
               <ScrollArea className="flex-1 p-4" onWheel={markTranscriptUserScroll} onTouchMove={markTranscriptUserScroll}>
                 <div className="space-y-4">
-                  {transcript?.map(segment => (
+                  {filteredTranscript.map(segment => (
                     <div 
                       key={segment.id} 
                       ref={el => { if (String(segment.id) === activeSegmentId) activeSegmentRef.current = el; }}
@@ -982,67 +1196,21 @@ export default function AssetDetail() {
                       )}
                     </div>
                   ))}
-                  {!transcript?.length && (
-                    <div className="text-sm text-muted-foreground text-center mt-10">No transcript available</div>
+                  {!filteredTranscript.length && (
+                    <div className="text-sm text-muted-foreground text-center mt-10">
+                      {emotionFilter !== "all" ? `No "${emotionFilter}" transcript lines` : "No transcript available"}
+                    </div>
                   )}
                 </div>
               </ScrollArea>
+              </div>
               )}
             </div>
               )}
         </div>
 
-        {/* Main Content Area — tabs on top, viewport fills the rest */}
-        <Tabs
-          value={activeTab ?? "studio"}
-          onValueChange={setActiveTab}
-          className="flex-1 min-w-0 flex flex-col overflow-hidden"
-        >
-          <div className="px-3 py-2 border-b border-border shrink-0 flex items-center gap-2">
-            <TabsList className="flex flex-wrap h-auto gap-1 justify-start">
-              <TabsTrigger
-                value="studio"
-                className="gap-1.5 text-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
-              >
-                <Clapperboard className="h-3.5 w-3.5" />
-                Studio
-              </TabsTrigger>
-              <TabsTrigger value="search" className="gap-1.5">
-                <Search className="h-3.5 w-3.5" />
-                Search
-              </TabsTrigger>
-              <TabsTrigger value="creative" className="gap-1.5">
-                <Clapperboard className="h-3.5 w-3.5" />
-                Creative
-              </TabsTrigger>
-              <TabsTrigger value="socials" className="gap-1.5">
-                <Share2 className="h-3.5 w-3.5" />
-                Socials
-              </TabsTrigger>
-              <TabsTrigger value="scenes">Scenes</TabsTrigger>
-              <TabsTrigger value="qc" className="gap-1.5">
-                <AlertTriangle className="h-3.5 w-3.5" />
-                QC
-              </TabsTrigger>
-              <TabsTrigger value="jobs">Pipeline Jobs</TabsTrigger>
-              {(assetRatings?.total ?? 0) > 0 && (
-                <TabsTrigger value="ratings" className="gap-1.5">
-                  <BarChart3 className="h-3.5 w-3.5" />
-                  Ratings
-                </TabsTrigger>
-              )}
-            </TabsList>
-            <Button
-              size="sm"
-              variant={chatDrawerOpen ? "default" : "outline"}
-              className="ml-auto gap-1.5 shrink-0"
-              onClick={() => setChatDrawerOpen((v) => !v)}
-              data-testid="button-toggle-assistant"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              Assistant
-            </Button>
-          </div>
+        {/* Main Content Area — fills remaining width beside Transcript panel */}
+        <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
           <div className="flex-1 flex flex-col overflow-y-auto">
           <div data-theme-exception="media-player" className={`dark relative px-6 pt-3 pb-2 bg-black flex-1 min-h-0 flex-col z-20 shadow-lg shadow-black/50 ${(activeTab ?? "studio") === "studio" ? "flex" : "hidden"}`}>
             {asset.status === 'ready' && sourceDown && (
@@ -1071,6 +1239,7 @@ export default function AssetDetail() {
               <ArchiveVideo
                 key={playerGeneration}
                 ref={videoRef}
+                poster={posterThumbUrl ? `/api/thumbnails/${posterThumbUrl}` : undefined}
                 src={dubOn && dubAvailable
                   ? `/api/media/${id}/dub/${transcriptLang}/video`
                   : `/api/media/${id}/stream`} 
@@ -1144,39 +1313,69 @@ export default function AssetDetail() {
               <div className="flex items-center gap-2 shrink-0 ml-auto">
                 <FavoriteButton mediaId={asset.id} />
                 <AddToCollectionMenu label="Collect asset" getEntries={() => [{ media_id: asset.id, start: null, end: null }]} />
-                <AddToCollectionMenu label="Collect 10s select" getEntries={() => {
-                  // Timecoded select: from the playhead for 10s (editable in the collection).
-                  const v = videoRef.current;
-                  const dur = asset.duration_seconds ?? (v && Number.isFinite(v.duration) ? v.duration : 0);
-                  const start = Math.max(0, Math.floor(v?.currentTime ?? 0));
-                  const end = dur > 0 ? Math.min(dur, start + 10) : start + 10;
-                  return end > start ? [{ media_id: asset.id, start, end, note: "" }] : [{ media_id: asset.id, start: null, end: null }];
-                }} />
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm" className="h-8 w-8 p-0" aria-label="More actions" title="More actions">
+                      <MoreHorizontal className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-52">
+                    <div className="px-2 py-1">
+                      <AddToCollectionMenu
+                        label="Collect 10s select"
+                        getEntries={() => {
+                          const v = videoRef.current;
+                          const dur = asset.duration_seconds ?? (v && Number.isFinite(v.duration) ? v.duration : 0);
+                          const start = Math.max(0, Math.floor(v?.currentTime ?? 0));
+                          const end = dur > 0 ? Math.min(dur, start + 10) : start + 10;
+                          return end > start ? [{ media_id: asset.id, start, end, note: "" }] : [{ media_id: asset.id, start: null, end: null }];
+                        }}
+                      />
+                    </div>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      className="text-destructive focus:text-destructive cursor-pointer"
+                      onSelect={() => setConfirmDelete(true)}
+                    >
+                      <Trash2 className="h-4 w-4 mr-2" />
+                      Remove from Library
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
-              <Button 
-                variant="outline" 
-                size="sm" 
-                className="gap-2 text-destructive hover:text-destructive shrink-0"
-                onClick={() => setConfirmDelete(true)}
-              >
-                <Trash2 className="h-4 w-4" />
-                Remove from Library
-              </Button>
             </div>
-            <div className={`flex gap-4 items-center text-sm text-muted-foreground ${asset.curator_id ? "mb-2" : "mb-6"} flex-wrap`}>
-              <Badge variant="outline" className="text-emerald-700 border-emerald-600/40 dark:text-emerald-300" data-testid="badge-analysis-status">
-                Analysis {asset.status === "ready" ? "Ready" : asset.status}
-              </Badge>
+            <div className={`flex gap-2.5 items-center text-sm text-muted-foreground ${asset.curator_id ? "mb-2" : "mb-6"} flex-wrap`}>
+              <StatusPill
+                status={asset.status === "ready" ? "success" : asset.status}
+                label={`Analysis ${asset.status === "ready" ? "Ready" : asset.status}`}
+              />
               <SourceAvailabilityBadge info={sourceInfo} />
               <span>{asset.codec}</span>
               <span>{asset.width}x{asset.height}</span>
               <span>{asset.fps} fps</span>
-              {((asset.qc_flags as { flags?: string[] } | null)?.flags ?? []).map(flag => (
-                <Badge key={flag} variant="outline" className="gap-1 text-amber-500 border-amber-500/40" title={QC_FLAG_HINTS[flag] ?? flag}>
-                  <AlertTriangle className="h-3 w-3" />
-                  {QC_FLAG_LABELS[flag] ?? flag}
-                </Badge>
-              ))}
+              {((asset.qc_flags as { flags?: string[] } | null)?.flags ?? []).map(flag => {
+                const count = qcCounts[flag];
+                const isErr = flag === "typos" || (flag === "flash_frames" && ((asset.qc_flags as AssetQcData | null)?.flash_frames ?? []).some((f) => f.frames <= 2));
+                const isInfo = flag === "similar_shots";
+                const chipCls = isErr
+                  ? "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30 hover:bg-red-500/25"
+                  : isInfo
+                    ? "bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30 hover:bg-blue-500/25"
+                    : "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/25";
+                return (
+                  <button
+                    key={flag}
+                    type="button"
+                    onClick={() => openQcSection(flag)}
+                    title={`${QC_FLAG_HINTS[flag] ?? flag} — click to inspect in QC`}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${chipCls}`}
+                  >
+                    <AlertTriangle className="h-3 w-3" />
+                    {QC_FLAG_LABELS[flag] ?? flag}
+                    {count > 0 && <span className="font-mono">· {count}</span>}
+                  </button>
+                );
+              })}
             </div>
             {(asset.curator_id || asset.curator_asset_id) && (
               <div className="flex gap-x-4 gap-y-1 items-center text-sm mb-6 flex-wrap">
@@ -1254,13 +1453,16 @@ export default function AssetDetail() {
 
           </div>
               <TabsContent value="creative" className="flex-1 overflow-y-auto mt-0 p-4">
-                <CreativeSection
-                  creative={asset.creative as CreativeAnalysis | null | undefined}
+                <AssetCreativeTab
+                  mediaId={id!}
+                  creative={asset.creative as any}
+                  socialClips={socialClipsList}
                   busy={creativeBusy}
                   progress={creativeJob?.progress ?? null}
                   error={creativeMutation.isError}
                   onRun={startCreative}
-                  seekTo={setPopPreview}
+                  onSeek={setPopPreview}
+                  onRefreshAsset={() => queryClient.invalidateQueries({ queryKey: getGetMediaQueryKey(id!) })}
                 />
               </TabsContent>
               <TabsContent value="socials" className="flex-1 overflow-y-auto mt-0 p-4">
@@ -1269,27 +1471,19 @@ export default function AssetDetail() {
                   const savedClips = socialAnalysis?.clips ?? [];
                   const canCut = savedClips.length > 0;
                   return (
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between">
+                  <div className="space-y-5">
+                    {/* Social cuts moved to the TOP of Social Plan */}
+                    <AssetRendersSection mediaId={id!} socialOnly />
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm text-muted-foreground flex items-center gap-2">
                         <TrendingUp className="h-4 w-4" />
                         Predicted performance if posted (or clipped) per platform
                       </p>
-                      <div className="flex items-center gap-2">
-                        <Button
-                          size="sm"
-                          className="gap-2"
-                          onClick={() => openRenderDialog(null)}
-                          disabled={cutsMutation.isPending || !canCut}
-                        >
-                          <Scissors className="h-4 w-4" />
-                          Create all cuts
-                        </Button>
-                        <Button variant="outline" size="sm" className="gap-2" onClick={() => startSocial(true)}>
-                          <Share2 className="h-4 w-4" />
-                          Re-analyze
-                        </Button>
-                      </div>
+                      <Button variant="outline" size="sm" className="gap-2" onClick={() => setConfirmSocialReanalyze(true)}>
+                        <Share2 className="h-4 w-4" />
+                        Re-analyze
+                      </Button>
                     </div>
                     {socialFailureReason && (
                       <div className="border border-destructive/40 bg-destructive/10 rounded-md px-3 py-2 flex items-start gap-2">
@@ -1301,10 +1495,10 @@ export default function AssetDetail() {
                     )}
                     {!canCut && (
                       <div className="border border-amber-500/30 bg-amber-500/10 rounded-md px-3 py-2 flex items-center justify-between gap-3">
-                        <p className="text-xs text-amber-300">
-                          No saved Claude clips on this asset yet. Run Re-analyze to generate cuttable clips.
+                        <p className="text-xs text-amber-600 dark:text-amber-300">
+                          No saved clips on this asset yet. Run Re-analyze or send clips from Creative.
                         </p>
-                        <Button variant="outline" size="sm" className="h-7 text-xs shrink-0 gap-1.5" onClick={() => startSocial(true)}>
+                        <Button variant="outline" size="sm" className="h-7 text-xs shrink-0 gap-1.5" onClick={() => setConfirmSocialReanalyze(true)}>
                           <Share2 className="h-3.5 w-3.5" />
                           Re-analyze
                         </Button>
@@ -1314,9 +1508,9 @@ export default function AssetDetail() {
                       <p className="text-xs text-destructive">{cutsError}</p>
                     )}
                     {cutsCreated !== null && (
-                      <div className="border border-green-500/30 bg-green-500/10 rounded-md px-3 py-2">
-                        <p className="text-xs text-green-500">
-                          {cutsCreated} cut{cutsCreated === 1 ? "" : "s"} queued — rendering below, download when ready.
+                      <div className="border border-emerald-500/30 bg-emerald-500/10 rounded-md px-3 py-2">
+                        <p className="text-xs text-emerald-600 dark:text-emerald-400">
+                          {cutsCreated} cut{cutsCreated === 1 ? "" : "s"} queued — rendering in Social cuts above, download when ready.
                         </p>
                       </div>
                     )}
@@ -1324,82 +1518,31 @@ export default function AssetDetail() {
                       mediaId={id!}
                       analysis={socialAnalysis}
                       rendering={cutsMutation.isPending}
+                      selectedIds={selectedSocialClipIds}
+                      onSelectedIdsChange={setSelectedSocialClipIds}
                       onRenderSelected={(clipIds) => openRenderDialog(null, clipIds)}
                     />
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                       {(asset.social_scores as SocialScore[]).map((s) => {
                         const meta = PLATFORM_META[s.platform] ?? { label: s.platform, Icon: Share2, color: "text-foreground" };
-                        const score = Math.round(s.score);
-                        const hasPlatformClips = savedClips.length > 0 && savedClips.some((c) => c.platforms.includes(s.platform));
+                        const platformClipIds = savedClips
+                          .filter((c) => c.platforms.includes(s.platform))
+                          .map((c) => c.id);
                         return (
-                          <div key={s.platform} className="border border-border rounded-lg p-4 space-y-3">
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-2">
-                                <meta.Icon className={`h-5 w-5 ${meta.color}`} />
-                                <span className="font-medium">{meta.label}</span>
-                              </div>
-                              <span className={`text-2xl font-bold font-mono ${scoreColor(score)}`}>{score}</span>
-                            </div>
-                            <div className="h-1.5 bg-muted rounded-full overflow-hidden">
-                              <div className={`h-full ${scoreBarColor(score)}`} style={{ width: `${score}%` }} />
-                            </div>
-                            {s.verdict && (
-                              <p className="text-sm text-muted-foreground">{s.verdict}</p>
-                            )}
-                            {s.strengths && s.strengths.length > 0 && (
-                              <div className="space-y-1">
-                                {s.strengths.map((str, i) => (
-                                  <div key={i} className="flex gap-2 text-xs text-muted-foreground">
-                                    <ThumbsUp className="h-3.5 w-3.5 text-green-500 shrink-0 mt-0.5" />
-                                    <span>{str}</span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                            {s.weaknesses && s.weaknesses.length > 0 && (
-                              <div className="space-y-1">
-                                {s.weaknesses.map((str, i) => (
-                                  <div key={i} className="flex gap-2 text-xs text-muted-foreground">
-                                    <ThumbsDown className="h-3.5 w-3.5 text-red-500 shrink-0 mt-0.5" />
-                                    <span>{str}</span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                            {s.best_format && (
-                              <div className="flex gap-2 text-xs text-muted-foreground">
-                                <Clapperboard className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                                <span>{s.best_format}</span>
-                              </div>
-                            )}
-                            {s.suggested_caption && (
-                              <div className="bg-muted/50 rounded p-2 text-xs">
-                                {s.suggested_caption}
-                              </div>
-                            )}
-                            {s.hashtags && s.hashtags.length > 0 && (
-                              <div className="flex flex-wrap gap-1.5 items-center">
-                                <Hash className="h-3 w-3 text-muted-foreground" />
-                                {s.hashtags.map((h) => (
-                                  <Badge key={h} variant="secondary" className="text-[10px]">{h}</Badge>
-                                ))}
-                              </div>
-                            )}
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="w-full gap-2"
-                              onClick={() => openRenderDialog(s.platform as SocialCutsRequestPlatform)}
-                              disabled={cutsMutation.isPending || !hasPlatformClips}
-                            >
-                              <Scissors className="h-4 w-4" />
-                              {hasPlatformClips ? "Create cuts" : savedClips.length === 0 ? "Run Re-analyze first" : "No clips for this platform"}
-                            </Button>
-                          </div>
+                          <SocialPlatformCard
+                            key={s.platform}
+                            item={s}
+                            label={meta.label}
+                            Icon={meta.Icon}
+                            color={meta.color}
+                            platformClipCount={platformClipIds.length}
+                            onSelectForPlatform={() =>
+                              setSelectedSocialClipIds((prev) => Array.from(new Set([...prev, ...platformClipIds])))
+                            }
+                          />
                         );
                       })}
                     </div>
-                    <AssetRendersSection mediaId={id!} socialOnly />
                     <SocialRenderDialog
                       open={renderDialog !== null}
                       onOpenChange={(o) => { if (!o) setRenderDialog(null); }}
@@ -1411,64 +1554,78 @@ export default function AssetDetail() {
                       submitting={cutsMutation.isPending}
                       onConfirm={submitSocialCuts}
                     />
+                    <ConfirmActionDialog
+                      open={confirmSocialReanalyze}
+                      onOpenChange={setConfirmSocialReanalyze}
+                      title="Re-analyze Social Plan?"
+                      description="This will replace the current platform scores, captions, and suggested social clips."
+                      confirmLabel="Re-analyze"
+                      onConfirm={() => {
+                        setConfirmSocialReanalyze(false);
+                        startSocial(true);
+                      }}
+                    />
                   </div>
                   );
                 })() : (
-                  <div className="py-10 flex flex-col items-center text-center gap-3">
-                    <TrendingUp className="h-10 w-10 text-muted-foreground" />
-                    <Button className="gap-2" onClick={() => startSocial(false)} disabled={socialBusy}>
-                      {socialBusy ? (
-                        <>
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                          Analyzing{socialJob?.progress ? ` — ${Math.round(socialJob.progress)}%` : "..."}
-                        </>
-                      ) : (
-                        <>
-                          <Share2 className="h-4 w-4" />
-                          Analyze Social Potential
-                        </>
+                  <div className="space-y-5">
+                    <AssetRendersSection mediaId={id!} socialOnly />
+                    <div className="py-10 flex flex-col items-center text-center gap-3">
+                      <TrendingUp className="h-10 w-10 text-muted-foreground" />
+                      <Button className="gap-2" onClick={() => startSocial(false)} disabled={socialBusy}>
+                        {socialBusy ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            Analyzing{socialJob?.progress ? ` — ${Math.round(socialJob.progress)}%` : "..."}
+                          </>
+                        ) : (
+                          <>
+                            <Share2 className="h-4 w-4" />
+                            Analyze Social Potential
+                          </>
+                        )}
+                      </Button>
+                      <p className="text-xs text-muted-foreground max-w-sm">
+                        Scores how this content would perform on YouTube, Instagram, X, Facebook, and
+                        TikTok — with strengths, weaknesses, captions, and hashtags per platform.
+                      </p>
+                      {socialFailureReason && (
+                        <div className="border border-destructive/40 bg-destructive/10 rounded-md px-3 py-2 max-w-md flex items-start gap-2 text-left">
+                          <AlertTriangle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
+                          <p className="text-xs text-destructive">
+                            Social analysis failed: {socialFailureReason}
+                          </p>
+                        </div>
                       )}
-                    </Button>
-                    <p className="text-xs text-muted-foreground max-w-sm">
-                      Scores how this content would perform on YouTube, Instagram, X, Facebook, and
-                      TikTok — with strengths, weaknesses, captions, and hashtags per platform.
-                    </p>
-                    {socialFailureReason && (
-                      <div className="border border-destructive/40 bg-destructive/10 rounded-md px-3 py-2 max-w-md flex items-start gap-2 text-left">
-                        <AlertTriangle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-                        <p className="text-xs text-destructive">
-                          Social analysis failed: {socialFailureReason}
-                        </p>
-                      </div>
-                    )}
+                    </div>
                   </div>
                 )}
               </TabsContent>
               <TabsContent value="scenes" className="flex-1 overflow-y-auto mt-0 p-4">
-                <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
-                  {scenes?.map(scene => (
-                    <div 
-                      key={scene.id} 
-                      className="cursor-pointer group"
-                      onClick={() => seekTo(scene.start_time)}
-                    >
-                      <div className="aspect-video bg-muted rounded overflow-hidden mb-2 relative">
-                        {scene.thumbnail_url && (
-                          <img src={`/api/thumbnails/${scene.thumbnail_url}`} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
-                        )}
-                        <div className="absolute bottom-1 right-1 bg-black/80 px-1 py-0.5 rounded text-[10px] text-white">
-                          {formatTimecode(scene.start_time)}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <AssetScenesTab
+                  mediaId={id!}
+                  filename={asset.filename}
+                  duration={asset.duration_seconds ?? 0}
+                  scenes={scenes}
+                  transcript={transcript}
+                  qcFlags={asset.qc_flags as Record<string, any> | null}
+                  onSeek={setPopPreview}
+                  onCreateClip={({ start, end, label }) => {
+                    createMarkerMutation.mutate(
+                      { id: id!, data: { time: start, end_time: end, kind: "select", note: label } },
+                      { onSuccess: invalidateMarkers },
+                    );
+                    setPopPreview(start);
+                  }}
+                />
               </TabsContent>
               <TabsContent value="qc" className="flex-1 overflow-y-auto mt-0 p-4">
-                <AssetQC
-                  qc={asset.qc_flags as QcData | null}
+                <AssetQcTab
+                  mediaId={id!}
+                  duration={asset.duration_seconds ?? 0}
+                  qc={asset.qc_flags as AssetQcData | null}
                   scenes={scenes}
-                  onPreview={setPopPreview}
+                  focusSection={qcFocusSection}
                   onRun={() => {
                     runStageMutation.mutate({ id: id!, data: { job_type: "qc_editorial" as any } }, {
                       onSuccess: () => queryClient.invalidateQueries({ queryKey: getListJobsQueryKey({ media_id: id! }) }),
@@ -1476,99 +1633,28 @@ export default function AssetDetail() {
                   }}
                   running={runStageMutation.isPending || (jobs ?? []).some(j => j.job_type === "qc_editorial" && (j.status === "pending" || j.status === "running"))}
                   runError={runStageMutation.isError ? ((runStageMutation.error as any)?.data?.detail || "Failed to queue QC") : null}
+                  onRefreshAsset={() => queryClient.invalidateQueries({ queryKey: getGetMediaQueryKey(id!) })}
+                  onRefreshJobs={() => queryClient.invalidateQueries({ queryKey: getListJobsQueryKey({ media_id: id! }) })}
                 />
               </TabsContent>
               <TabsContent value="jobs" className="flex-1 overflow-y-auto mt-0 p-4">
-                <div className="flex items-center gap-2 mb-3">
-                  <Select value={runStageType} onValueChange={setRunStageType}>
-                    <SelectTrigger className="h-8 text-xs w-48">
-                      <SelectValue placeholder="Run a pipeline stage…" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {[
-                        ["proxy", "Create proxy"],
-                        ["audio_extract", "Extract audio"],
-                        ["transcribe", "Transcribe"],
-                        ["diarize", "Identify speakers"],
-                        ["scene_detect", "Detect scenes"],
-                        ["florence_caption", "Fast scene captions (Florence-2 Large)"],
-                        ["bagel_caption", "BAGEL scene captions"],
-                        ["qc", "Run QC"],
-                        ["qc_editorial", "Editorial QC"],
-                        ["visual_embed", "Visual embeddings"],
-                        ["face_detect", "Detect faces"],
-                        ["index", "Build search index"],
-                        ["analyze", "Analyze"],
-                        ["creative", "Creative analysis"],
-                        ["identify", "Identify people"],
-                      ].map(([value, label]) => (
-                        <SelectItem key={value} value={value}>{label}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!runStageType || runStageMutation.isPending}
-                    onClick={() => {
-                      runStageMutation.mutate({ id: id!, data: { job_type: runStageType as RunStageInputJobType } }, {
-                        onSuccess: () => queryClient.invalidateQueries({ queryKey: getListJobsQueryKey({ media_id: id! }) }),
-                      });
-                    }}
-                  >
-                    {runStageMutation.isPending
-                      ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      : <RefreshCw className="w-3.5 h-3.5" />}
-                    <span className="ml-1">Run stage</span>
-                  </Button>
-                  {runStageMutation.isError && (
-                    <span className="text-xs text-destructive">
-                      {(runStageMutation.error as any)?.data?.detail || "Failed to queue stage"}
-                    </span>
-                  )}
-                </div>
-                {(!jobs || jobs.length === 0) && (
-                  <p className="text-xs text-muted-foreground mb-2">
-                    No job history for this asset — pick a stage above to reprocess it.
-                  </p>
-                )}
-                <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-                  {jobs?.map(job => (
-                    <div key={job.id} className="p-3 border border-border rounded flex justify-between items-center gap-2">
-                      <div className="min-w-0">
-                        <div className="font-medium">{job.job_type}</div>
-                        <div className="text-xs text-muted-foreground">{new Date(job.created_at).toLocaleString()}</div>
-                        {(job.status === 'error' || job.status === 'needs_review') && job.error_message && (
-                          <div className="text-xs text-destructive truncate" title={job.error_message}>{job.error_message}</div>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <Badge variant={job.status === 'success' ? 'default' : job.status === 'error' ? 'destructive' : 'secondary'}>
-                          {job.status === 'needs_review' ? 'Needs passage review' : job.status}
-                        </Badge>
-                        {(job.status === 'success' || job.status === 'error' || job.status === 'cancelled') && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={retryJobMutation.isPending && retryingJobId === job.id}
-                            onClick={() => {
-                              setRetryingJobId(job.id);
-                              retryJobMutation.mutate({ id: job.id }, {
-                                onSuccess: () => queryClient.invalidateQueries({ queryKey: getListJobsQueryKey({ media_id: id! }) }),
-                                onSettled: () => setRetryingJobId(null),
-                              });
-                            }}
-                          >
-                            {retryJobMutation.isPending && retryingJobId === job.id
-                              ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              : <RefreshCw className="w-3.5 h-3.5" />}
-                            <span className="ml-1">Rerun</span>
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <AssetJobsTab
+                  jobs={jobs}
+                  busyStage={runStageMutation.isPending ? runStageType : retryingJobId ? "retry" : null}
+                  onRunStage={(stage) => {
+                    setRunStageType(stage);
+                    runStageMutation.mutate({ id: id!, data: { job_type: stage } }, {
+                      onSuccess: () => queryClient.invalidateQueries({ queryKey: getListJobsQueryKey({ media_id: id! }) }),
+                    });
+                  }}
+                  onRetryJob={(jobId) => {
+                    setRetryingJobId(jobId);
+                    retryJobMutation.mutate({ id: jobId }, {
+                      onSuccess: () => queryClient.invalidateQueries({ queryKey: getListJobsQueryKey({ media_id: id! }) }),
+                      onSettled: () => setRetryingJobId(null),
+                    });
+                  }}
+                />
               </TabsContent>
               <TabsContent value="ratings" className="flex-1 overflow-y-auto mt-0 p-4">
                 <div className="space-y-2">
@@ -1593,10 +1679,10 @@ export default function AssetDetail() {
                 </div>
               </TabsContent>
             <TabsContent value="search" className="flex-1 overflow-y-auto mt-0 p-4">
-                <AssetSearchTab mediaId={id!} seekTo={setPopPreview} />
+                <AssetSearchTabView mediaId={id!} topics={asset.topics} />
               </TabsContent>
           </div>
-        </Tabs>
+        </div>
 
       {/* Editorial Assistant — overlay drawer, always mounted so the cut/preview stays wired.
           Absolutely positioned inside the main row so it matches the transcript sidebar's height
@@ -1621,6 +1707,7 @@ export default function AssetDetail() {
         </div>
       </div>
       </div>
+      </Tabs>
 
       {/* ── Full-width NLE timeline band — Studio tab only ── */}
       <div data-testid="asset-timeline-panel" className={`text-foreground shrink-0 border-t border-border bg-card px-3 pt-1.5 pb-2 max-h-[44vh] overflow-y-auto ${(activeTab ?? "studio") === "studio" && (viewMode === "preview" || (asset.status === 'ready' && (asset.duration_seconds ?? 0) > 0)) ? "" : "hidden"}`}>
@@ -1802,6 +1889,106 @@ const QC_FLAG_LABELS: Record<string, string> = {
 /** Compact NLE-style people tracks rendered directly under the player timeline. */
 const TRACK_COLORS = ["bg-emerald-500", "bg-sky-500", "bg-amber-500", "bg-fuchsia-500", "bg-rose-500", "bg-violet-500"];
 
+function InlineNamePerson({
+  mediaId,
+  personId,
+  currentName,
+}: {
+  mediaId: string;
+  personId: string;
+  currentName: string;
+}) {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const { data: directory } = useListPeople(undefined, { query: { enabled: open } });
+  const updatePerson = useUpdatePerson();
+  const mergePerson = useMergePerson();
+
+  const suggestions = useMemo(() => {
+    const q = name.trim().toLowerCase();
+    return (directory?.items ?? [])
+      .filter((p) => p.id !== personId && p.display_name && !/^Person\s+\d+$/i.test(p.display_name))
+      .filter((p) => (!q ? true : p.display_name.toLowerCase().includes(q)))
+      .slice(0, 6);
+  }, [directory, name, personId]);
+
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: getGetAssetPeopleQueryKey(mediaId) });
+    queryClient.invalidateQueries({ queryKey: getGetMediaTranscriptQueryKey(mediaId) });
+    setOpen(false);
+    setName("");
+  };
+
+  const handleRename = () => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    updatePerson.mutate({ id: personId, data: { display_name: trimmed } }, { onSuccess: invalidate });
+  };
+
+  const handleMerge = (targetId: string) => {
+    mergePerson.mutate({ id: targetId, data: { source_person_id: personId } }, { onSuccess: invalidate });
+  };
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          onClick={(e) => e.stopPropagation()}
+          className="text-[10px] text-primary hover:underline shrink-0 inline-flex items-center gap-0.5"
+          title={`Name ${currentName}`}
+        >
+          <UserPlus className="h-3 w-3" />
+          Name
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-64 p-2.5 space-y-2">
+        <div className="text-xs font-medium">Name this person</div>
+        <div className="flex gap-1.5">
+          <Input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Type a name…"
+            className="h-7 text-xs"
+            onKeyDown={(e) => { if (e.key === "Enter") handleRename(); }}
+          />
+          <Button
+            size="sm"
+            className="h-7 px-2 text-xs"
+            disabled={!name.trim() || updatePerson.isPending}
+            onClick={handleRename}
+          >
+            Save
+          </Button>
+        </div>
+        {suggestions.length > 0 && (
+          <div className="space-y-1 pt-1 border-t border-border/60">
+            <div className="text-[10px] text-muted-foreground">People directory suggestions</div>
+            <div className="max-h-36 overflow-y-auto space-y-0.5">
+              {suggestions.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  disabled={mergePerson.isPending}
+                  onClick={() => handleMerge(s.id)}
+                  className="w-full flex items-center gap-2 rounded px-1.5 py-1 text-left text-xs hover:bg-muted transition-colors"
+                >
+                  {s.thumbnail_url && (
+                    <img src={`/api/thumbnails/${s.thumbnail_url}`} alt="" className="h-4 w-4 rounded-full object-cover shrink-0" />
+                  )}
+                  <span className="truncate flex-1">{s.display_name}</span>
+                  <span className="text-[10px] text-muted-foreground">Merge</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function PeopleTracks({
   mediaId,
   duration,
@@ -1819,24 +2006,31 @@ function PeopleTracks({
   return (
     // ~4 rows visible at a time (h-6 rows + gaps); scroll for the rest.
     <div className="mt-2 space-y-1 max-h-[124px] overflow-y-auto no-scrollbar" data-testid="people-tracks">
-      {people.map((p, i) => (
+      {people.map((p, i) => {
+        const isUnknown = /^Person\s+\d+$/i.test(p.display_name || "") || /^Speaker\s+\d+$/i.test(p.display_name || "");
+        return (
         <div key={p.person_id} className="flex items-center gap-2">
-          <Link
-            href={`/people/${p.person_id}`}
-            className="w-32 shrink-0 flex items-center justify-end gap-1.5 group"
-            title={p.display_name}
-          >
-            <span className="text-[10px] font-medium text-muted-foreground group-hover:text-foreground truncate transition-colors">
-              {p.display_name}
-            </span>
-            {p.thumbnail_url ? (
-              <img
-                src={`/api/thumbnails/${p.thumbnail_url}`}
-                alt=""
-                className="h-4 w-4 rounded-full object-cover shrink-0"
-              />
-            ) : null}
-          </Link>
+          <div className="w-40 shrink-0 flex items-center justify-end gap-1.5 min-w-0">
+            {isUnknown && (
+              <InlineNamePerson mediaId={mediaId} personId={p.person_id} currentName={p.display_name} />
+            )}
+            <Link
+              href={`/people/${p.person_id}`}
+              className="flex items-center justify-end gap-1.5 group min-w-0"
+              title={p.display_name}
+            >
+              <span className="text-[10px] font-medium text-muted-foreground group-hover:text-foreground truncate transition-colors">
+                {p.display_name}
+              </span>
+              {p.thumbnail_url ? (
+                <img
+                  src={`/api/thumbnails/${p.thumbnail_url}`}
+                  alt=""
+                  className="h-4 w-4 rounded-full object-cover shrink-0"
+                />
+              ) : null}
+            </Link>
+          </div>
           <div className="relative h-6 flex-1 rounded-sm bg-muted overflow-hidden">
             {(p.on_camera ?? []).map((r, j) => (
               <div
@@ -1858,7 +2052,8 @@ function PeopleTracks({
             ))}
           </div>
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -2329,50 +2524,98 @@ function MomentsTimeline({
     return { x, t: (x / rect.width) * duration };
   };
 
+  // Labeled time ruler ticks (6–8 evenly spaced ticks).
+  const rulerTicks = useMemo(() => {
+    if (duration <= 0) return [];
+    const count = 6;
+    return Array.from({ length: count + 1 }, (_, i) => (duration * i) / count);
+  }, [duration]);
+
+  // Lookup speaker/emotion or key moment at hovered timestamp.
+  const hoverMeta = useMemo(() => {
+    if (!hover) return null;
+    const seg = (segments ?? []).find((s) => hover.t >= s.start_time && hover.t <= s.end_time);
+    const moment = keyMoments.find((m) => Math.abs(m.time - hover.t) <= Math.max(3, duration * 0.01));
+    return {
+      speaker: seg?.speaker || null,
+      tag: (seg?.emotion && seg.emotion !== "neutral" ? seg.emotion : null) || moment?.title || null,
+    };
+  }, [hover, segments, keyMoments, duration]);
+
   return (
-    <div className="relative mt-2 select-none px-0" data-testid="moments-timeline">
-      {hover && spriteUrl && spriteMeta && barRef.current && (
+    <div
+      className="relative mt-1 select-none px-0"
+      data-testid="moments-timeline"
+      onMouseLeave={() => setHover(null)}
+    >
+      {/* Time ruler with labeled ticks */}
+      <div className="relative h-4 mb-0.5 border-b border-border/60">
+        {rulerTicks.map((tick, i) => (
+          <div
+            key={i}
+            style={{ left: pct(tick) }}
+            className={`absolute bottom-0 flex flex-col ${i === 0 ? "items-start" : i === rulerTicks.length - 1 ? "items-end -translate-x-full" : "items-center -translate-x-1/2"}`}
+          >
+            <span className="text-[9px] font-mono text-muted-foreground leading-none mb-0.5">
+              {formatTimecode(tick)}
+            </span>
+            <span className="w-px h-1.5 bg-border" />
+          </div>
+        ))}
+      </div>
+
+      {hover && barRef.current && (
         <div
-          className="fixed z-50 pointer-events-none rounded border border-border shadow-lg overflow-hidden bg-black"
+          className="fixed z-50 rounded border border-border shadow-lg overflow-hidden bg-popover text-popover-foreground"
           style={{
             left:
               barRef.current.getBoundingClientRect().left +
-              Math.min(Math.max(hover.x - PREVIEW_W / 2, 0), barRef.current.clientWidth - PREVIEW_W),
-            top: barRef.current.getBoundingClientRect().top - previewH - 20,
-            width: PREVIEW_W,
+              Math.min(Math.max(hover.x - PREVIEW_W / 2, 0), Math.max(0, barRef.current.clientWidth - PREVIEW_W)),
+            top: barRef.current.getBoundingClientRect().top - (spriteUrl && spriteMeta ? previewH + 56 : 58),
+            width: Math.max(PREVIEW_W, 184),
           }}
         >
-          <div
-            style={{
-              width: PREVIEW_W,
-              height: previewH,
-              backgroundImage: `url(/api/thumbnails/${spriteUrl})`,
-              backgroundPosition: `${bgX}px ${bgY}px`,
-              backgroundSize: `${spriteMeta.cols * spriteMeta.tile_width * scale}px ${spriteMeta.rows * spriteMeta.tile_height * scale}px`,
-            }}
-          />
-          <div className="text-center text-[10px] font-mono text-white bg-black/80 py-0.5">
-            {formatTimecode(hover.t)}
+          {spriteUrl && spriteMeta && (
+            <div
+              className="mx-auto bg-black"
+              style={{
+                width: PREVIEW_W,
+                height: previewH,
+                backgroundImage: `url(/api/thumbnails/${spriteUrl})`,
+                backgroundPosition: `${bgX}px ${bgY}px`,
+                backgroundSize: `${spriteMeta.cols * spriteMeta.tile_width * scale}px ${spriteMeta.rows * spriteMeta.tile_height * scale}px`,
+              }}
+            />
+          )}
+          <div className="px-2 py-1.5 space-y-1 bg-popover/95">
+            <div className="flex items-center justify-between gap-2 text-[10px]">
+              <span className="font-mono font-semibold text-foreground">{formatTimecode(hover.t)}</span>
+              {hoverMeta?.speaker && <span className="truncate text-primary font-medium">{hoverMeta.speaker}</span>}
+            </div>
+            {hoverMeta?.tag && (
+              <div className="text-[10px] text-muted-foreground truncate capitalize">{hoverMeta.tag}</div>
+            )}
+            {onFindSimilar && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onFindSimilar(hover.t);
+                }}
+                className="w-full mt-0.5 inline-flex items-center justify-center gap-1 rounded bg-primary/15 hover:bg-primary/25 text-primary px-1.5 py-0.5 text-[10px] font-medium transition-colors"
+              >
+                <Sparkles className="h-2.5 w-2.5" />
+                Find similar
+              </button>
+            )}
           </div>
-        </div>
-      )}
-      {hover && (!spriteUrl || !spriteMeta) && barRef.current && (
-        <div
-          className="fixed z-50 pointer-events-none rounded border border-border bg-popover px-1.5 py-0.5 text-[10px] font-mono text-popover-foreground shadow"
-          style={{
-            left: barRef.current.getBoundingClientRect().left + Math.max(0, hover.x - 24),
-            top: barRef.current.getBoundingClientRect().top - 22,
-          }}
-        >
-          {formatTimecode(hover.t)}
         </div>
       )}
       <div
         ref={barRef}
         className="relative h-10 rounded bg-muted overflow-hidden cursor-pointer"
-        title="Hover to preview · click to jump · right-click to find similar moments"
+        title="Hover to preview · click to jump"
         onMouseMove={(e) => setHover(timeFromEvent(e))}
-        onMouseLeave={() => setHover(null)}
         onClick={(e) => seekTo(timeFromEvent(e).t)}
         onContextMenu={(e) => {
           if (!onFindSimilar) return;
@@ -2429,13 +2672,12 @@ function MomentsTimeline({
           <div className="absolute top-0 bottom-0 w-[2px] -ml-[1px] bg-foreground ring-1 ring-background/80" style={{ left: pct(playhead) }} />
         </div>
       )}
-      <div className="flex gap-4 mt-1 text-[10px] text-muted-foreground">
+      <div className="flex flex-wrap gap-4 mt-1 text-[10px] text-muted-foreground">
         <span className="font-mono text-foreground">{formatTimecode(playhead)}</span>
         <span className="flex items-center gap-1"><span className="inline-block w-6 h-2 rounded-sm" style={{ background: "linear-gradient(to right, #60a5fa, #ef4444, #facc15, #4ade80)" }} /> emotions</span>
         <span className="flex items-center gap-1"><span className="inline-block w-6 h-2 rounded-sm" style={{ background: "linear-gradient(to right, hsl(225,55%,16%), hsl(125,75%,35%), hsl(25,95%,54%))" }} /> clip strength</span>
         <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 bg-green-500 rounded-sm" /> Select</span>
         <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 bg-red-500 rounded-sm" /> Reject</span>
-        <span className="ml-auto text-muted-foreground">right-click anywhere to find similar moments</span>
       </div>
     </div>
   );
@@ -2743,6 +2985,7 @@ function AssetRendersSection({ mediaId, socialOnly }: { mediaId: string; socialO
   const listParams = { media_id: mediaId };
   const deleteMutation = useDeleteRender();
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [confirmDeleteRender, setConfirmDeleteRender] = useState<RenderJob | null>(null);
   const { data: allRenders } = useListRenders(listParams, {
     query: {
       queryKey: getListRendersQueryKey(listParams),
@@ -2758,10 +3001,10 @@ function AssetRendersSection({ mediaId, socialOnly }: { mediaId: string; socialO
   if (!renders?.length) return null;
 
   return (
-    <div className="border-t border-border pt-5 space-y-3 max-w-5xl">
+    <div className={socialOnly ? "rounded-lg border border-border bg-card/40 p-4 space-y-3" : "border-t border-border pt-5 space-y-3 max-w-5xl"}>
       <div>
         <h3 className="text-sm font-semibold flex items-center gap-2">
-          <Clapperboard className="h-4 w-4" /> {socialOnly ? "Social cuts" : "Renders"}
+          <Clapperboard className="h-4 w-4" /> {socialOnly ? `Social cuts (${renders.length})` : "Renders"}
         </h3>
         <p className="text-xs text-muted-foreground mt-1">
           {socialOnly
@@ -2774,14 +3017,14 @@ function AssetRendersSection({ mediaId, socialOnly }: { mediaId: string; socialO
           <div key={r.id} className="bg-muted/50 p-2.5 rounded text-sm space-y-2">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
-              <div className="truncate">{r.label || r.filename || r.media_id}</div>
+              <div className="truncate font-medium">{r.label || r.filename || r.media_id}</div>
               <div className="text-xs text-muted-foreground">
                 {formatTimecode(r.start_time)}–{formatTimecode(r.end_time)} · {r.preset}
                 {r.status === "running" ? ` · ${Math.round(r.progress ?? 0)}%` : ""}
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <Badge variant="outline" className={reelStatusBadge(r.status)}>{r.status}</Badge>
+              <StatusPill status={r.status} />
               {r.status === "success" && (
                 <>
                   <Button
@@ -2801,14 +3044,10 @@ function AssetRendersSection({ mediaId, socialOnly }: { mediaId: string; socialO
               <Button
                 size="sm" variant="ghost"
                 className="text-muted-foreground hover:text-destructive"
+                aria-label={`Delete render ${r.label || r.filename || r.id}`}
                 title="Delete this render and its file"
                 disabled={deleteMutation.isPending}
-                onClick={() =>
-                  deleteMutation.mutate(
-                    { id: r.id },
-                    { onSuccess: () => queryClient.invalidateQueries({ queryKey: getListRendersQueryKey(listParams) }) },
-                  )
-                }
+                onClick={() => setConfirmDeleteRender(r)}
               >
                 <Trash2 className="h-4 w-4" />
               </Button>
@@ -2831,6 +3070,27 @@ function AssetRendersSection({ mediaId, socialOnly }: { mediaId: string; socialO
           </div>
         ))}
       </div>
+      <ConfirmActionDialog
+        open={confirmDeleteRender !== null}
+        onOpenChange={(o) => { if (!o) setConfirmDeleteRender(null); }}
+        title="Delete rendered cut?"
+        description={`This permanently deletes "${confirmDeleteRender?.label || confirmDeleteRender?.filename || "this render"}" and its rendered MP4 file.`}
+        confirmLabel="Delete"
+        destructive
+        pending={deleteMutation.isPending}
+        onConfirm={() => {
+          if (!confirmDeleteRender) return;
+          deleteMutation.mutate(
+            { id: confirmDeleteRender.id },
+            {
+              onSuccess: () => {
+                queryClient.invalidateQueries({ queryKey: getListRendersQueryKey(listParams) });
+                setConfirmDeleteRender(null);
+              },
+            },
+          );
+        }}
+      />
     </div>
   );
 }

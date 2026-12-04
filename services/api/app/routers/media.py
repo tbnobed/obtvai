@@ -2762,3 +2762,202 @@ async def stream_highlight(id: str, db: AsyncSession = Depends(get_db)):
         # reel would otherwise be masked by the browser's cached copy.
         headers={"Cache-Control": "no-store"},
     )
+
+
+# ── Asset UX persistence helpers (Creative notes, shared clips, QC state/dict) ─
+
+def _qc_show_key(filename: str | None) -> str:
+    """Derive a stable show key from an episode filename (e.g. HD-TFRVB0007B -> hd-tfrvb)."""
+    import re
+    base = (filename or "").rsplit(".", 1)[0].strip()
+    m = re.match(r"^([A-Za-z][A-Za-z0-9_-]{1,20}?)(?:[_-]?\d{2,}.*)?$", base)
+    key = (m.group(1) if m else base[:16]).lower().strip("-_ ")
+    return key or "global"
+
+
+@router.patch("/{id}/creative-notes")
+async def patch_creative_notes(
+    id: str,
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+):
+    """Persist per-note done/dismissed states inside asset.creative JSONB."""
+    asset = (await db.execute(select(MediaAsset).where(MediaAsset.id == id))).scalar_one_or_none()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Media not found")
+    creative = dict(asset.creative) if isinstance(asset.creative, dict) else {}
+    raw_states = body.get("note_states")
+    if not isinstance(raw_states, dict):
+        raise HTTPException(status_code=422, detail="note_states must be an object")
+    allowed = {"done", "dismissed", None, ""}
+    states = dict(creative.get("note_states") or {})
+    for k, v in raw_states.items():
+        if v not in allowed:
+            raise HTTPException(status_code=422, detail=f"Invalid note state: {v}")
+        if not v:
+            states.pop(str(k), None)
+        else:
+            states[str(k)] = v
+    creative["note_states"] = states
+    asset.creative = creative
+    db.add(asset)
+    await db.commit()
+    return {"note_states": states}
+
+
+@router.post("/{id}/social-clips")
+async def add_social_clip(
+    id: str,
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+):
+    """Add a clip (e.g. from Creative Suggested Clips) to asset.social_analysis.clips."""
+    asset = (await db.execute(select(MediaAsset).where(MediaAsset.id == id))).scalar_one_or_none()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Media not found")
+    try:
+        start_time = max(0.0, float(body["start_time"]))
+        end_time = float(body["end_time"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="start_time and end_time are required")
+    if end_time <= start_time:
+        raise HTTPException(status_code=422, detail="end_time must exceed start_time")
+    title = str(body.get("title") or "Clip").strip()[:120] or "Clip"
+    hook = str(body.get("hook") or "").strip()[:240]
+    raw_platforms = body.get("platforms")
+    valid_p = {"youtube", "instagram", "x", "facebook", "tiktok"}
+    platforms = [p for p in (raw_platforms if isinstance(raw_platforms, list) else []) if p in valid_p]
+    if not platforms:
+        platforms = ["youtube", "instagram"]
+
+    sa = dict(asset.social_analysis) if isinstance(asset.social_analysis, dict) else {}
+    clips = list(sa.get("clips") or [])
+    for c in clips:
+        if (
+            isinstance(c, dict)
+            and abs(float(c.get("start_time", -999)) - start_time) < 1.0
+            and abs(float(c.get("end_time", -999)) - end_time) < 1.0
+        ):
+            return {"clip": c, "already_present": True, "clips": clips}
+
+    clip = {
+        "id": f"creative_{uuid.uuid4().hex[:8]}",
+        "title": title,
+        "hook": hook,
+        "start_time": round(start_time, 2),
+        "end_time": round(end_time, 2),
+        "platforms": platforms,
+        "source": "creative",
+    }
+    clips.append(clip)
+    sa["clips"] = clips
+    asset.social_analysis = sa
+    db.add(asset)
+    await db.commit()
+    return {"clip": clip, "already_present": False, "clips": clips}
+
+
+@router.patch("/{id}/qc-state")
+async def patch_qc_state(
+    id: str,
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+):
+    """Persist per-issue QC review statuses inside asset.qc_flags JSONB."""
+    asset = (await db.execute(select(MediaAsset).where(MediaAsset.id == id))).scalar_one_or_none()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Media not found")
+    raw = body.get("issue_statuses")
+    if not isinstance(raw, dict):
+        raise HTTPException(status_code=422, detail="issue_statuses must be an object")
+    allowed = {"open", "fixed", "intentional", "false_positive"}
+    qc = dict(asset.qc_flags) if isinstance(asset.qc_flags, dict) else {}
+    statuses = dict(qc.get("issue_statuses") or {})
+    for k, v in raw.items():
+        if v not in allowed:
+            raise HTTPException(status_code=422, detail=f"Invalid QC status: {v}")
+        if v == "open":
+            statuses.pop(str(k), None)
+        else:
+            statuses[str(k)] = v
+    qc["issue_statuses"] = statuses
+    asset.qc_flags = qc
+    db.add(asset)
+    await db.commit()
+    return {"issue_statuses": statuses}
+
+
+@router.post("/{id}/qc-dictionary")
+async def add_qc_dictionary_word(
+    id: str,
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+):
+    """Add a word to the show-level QC typo dictionary (skipped in future QC runs)."""
+    from ..models import IdentitySetting
+    asset = (await db.execute(select(MediaAsset).where(MediaAsset.id == id))).scalar_one_or_none()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Media not found")
+    word = str(body.get("word") or "").strip()[:80]
+    if not word:
+        raise HTTPException(status_code=422, detail="word is required")
+    show_key = _qc_show_key(asset.filename)
+    setting_key = f"qc_dictionary:{show_key}"
+    row = (await db.execute(select(IdentitySetting).where(IdentitySetting.key == setting_key))).scalar_one_or_none()
+    words = list(row.value) if (row and isinstance(row.value, list)) else []
+    if word.lower() not in {str(w).lower() for w in words}:
+        words.append(word)
+    if row is None:
+        row = IdentitySetting(key=setting_key, value=words, updated_at=datetime.utcnow())
+        db.add(row)
+    else:
+        row.value = words
+        row.updated_at = datetime.utcnow()
+        db.add(row)
+
+    # Also mark matching typo(s) on this asset as false_positive immediately.
+    qc = dict(asset.qc_flags) if isinstance(asset.qc_flags, dict) else {}
+    statuses = dict(qc.get("issue_statuses") or {})
+    for t in (qc.get("typos") or []):
+        if isinstance(t, dict) and str(t.get("word") or "").lower() == word.lower():
+            tkey = f"typo:{round(float(t.get('time', 0)), 2)}:{str(t.get('word') or '').lower()}"
+            statuses[tkey] = "false_positive"
+    qc["issue_statuses"] = statuses
+    asset.qc_flags = qc
+    db.add(asset)
+    await db.commit()
+    return {"show_key": show_key, "words": words, "issue_statuses": statuses}
+
+
+@router.post("/{id}/qc-fix-embeddings", status_code=202)
+async def qc_fix_embeddings(
+    id: str,
+    db: AsyncSession = Depends(get_db),
+):
+    """Queue visual_embed and then qc_editorial to fix missing scene embeddings."""
+    asset = (await db.execute(select(MediaAsset).where(MediaAsset.id == id))).scalar_one_or_none()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Media not found")
+    from ..worker_client import enqueue_job
+    embed_job = ProcessingJob(
+        id=str(uuid.uuid4()),
+        media_id=id,
+        job_type="visual_embed",
+        status="pending",
+        progress=0.0,
+        logs=["Queued from QC Fix & re-run (visual_embed -> qc_editorial)"],
+    )
+    qc_job = ProcessingJob(
+        id=str(uuid.uuid4()),
+        media_id=id,
+        job_type="qc_editorial",
+        status="pending",
+        progress=0.0,
+        logs=["Queued after visual_embed from QC Fix & re-run"],
+    )
+    db.add(embed_job)
+    db.add(qc_job)
+    await db.commit()
+    await enqueue_job("visual_embed", id, embed_job.id, interactive=True)
+    await enqueue_job("qc_editorial", id, qc_job.id, interactive=True)
+    return {"embed_job_id": embed_job.id, "qc_job_id": qc_job.id}
