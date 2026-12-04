@@ -248,6 +248,7 @@ function ClipFramePreview({
 export function buildInitialEntries(
   clips: SocialClip[],
   platformFilter: "youtube" | "instagram" | "x" | "facebook" | "tiktok" | null,
+  respectClipPlatforms = false,
 ): RenderDialogEntry[] {
   const prefs = loadPrefs();
   const out: RenderDialogEntry[] = [];
@@ -291,7 +292,7 @@ export function buildInitialEntries(
       });
     }
   }
-  if (!platformFilter && Array.isArray(prefs.selectedPlatforms) && prefs.selectedPlatforms.length > 0) {
+  if (!respectClipPlatforms && !platformFilter && Array.isArray(prefs.selectedPlatforms) && prefs.selectedPlatforms.length > 0) {
     const savedSet = new Set(prefs.selectedPlatforms);
     const anyMatch = out.some((e) => e.platform && savedSet.has(e.platform));
     if (anyMatch) {
@@ -310,6 +311,7 @@ export function SocialRenderDialog({
   assetDuration,
   clips,
   platformFilter,
+  respectClipPlatforms = false,
   transcript,
   submitting,
   onConfirm,
@@ -320,6 +322,7 @@ export function SocialRenderDialog({
   assetDuration: number;
   clips: SocialClip[];
   platformFilter: "youtube" | "instagram" | "x" | "facebook" | "tiktok" | null;
+  respectClipPlatforms?: boolean;
   transcript?: TranscriptSegment[];
   submitting: boolean;
   onConfirm: (items: SocialCutItemInput[]) => void;
@@ -328,9 +331,9 @@ export function SocialRenderDialog({
 
   useEffect(() => {
     if (open) {
-      setEntries(buildInitialEntries(clips, platformFilter));
+      setEntries(buildInitialEntries(clips, platformFilter, respectClipPlatforms));
     }
-  }, [open, clips, platformFilter]);
+  }, [open, clips, platformFilter, respectClipPlatforms]);
 
   const updateEntry = (key: string, patch: Partial<RenderDialogEntry>) => {
     setEntries((prev) => prev.map((e) => (e.key === key ? { ...e, ...patch } : e)));

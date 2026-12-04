@@ -56,6 +56,34 @@
   --color-sidebar-accent-border: var(--sidebar-accent-border);
   --color-sidebar-ring: hsl(var(--sidebar-ring));
 
+  --color-beat-setup: hsl(var(--beat-setup));
+  --color-beat-setup-tint: hsl(var(--beat-setup-tint));
+  --color-beat-setup-fg: hsl(var(--beat-setup-fg));
+  --color-beat-development: hsl(var(--beat-development));
+  --color-beat-development-tint: hsl(var(--beat-development-tint));
+  --color-beat-development-fg: hsl(var(--beat-development-fg));
+  --color-beat-climax: hsl(var(--beat-climax));
+  --color-beat-climax-tint: hsl(var(--beat-climax-tint));
+  --color-beat-climax-fg: hsl(var(--beat-climax-fg));
+  --color-beat-resolution: hsl(var(--beat-resolution));
+  --color-beat-resolution-tint: hsl(var(--beat-resolution-tint));
+  --color-beat-resolution-fg: hsl(var(--beat-resolution-fg));
+
+  --color-score-high: hsl(var(--score-high));
+  --color-score-high-tint: hsl(var(--score-high-tint));
+  --color-score-high-fg: hsl(var(--score-high-fg));
+  --color-score-mid: hsl(var(--score-mid));
+  --color-score-mid-tint: hsl(var(--score-mid-tint));
+  --color-score-mid-fg: hsl(var(--score-mid-fg));
+
+  --color-selected-border: hsl(var(--selected-border));
+  --color-note-dot: hsl(var(--note-dot));
+  --color-source-creative-tint: hsl(var(--source-creative-tint));
+  --color-source-creative-fg: hsl(var(--source-creative-fg));
+  --color-platform-youtube: hsl(var(--platform-youtube));
+  --color-platform-instagram: hsl(var(--platform-instagram));
+  --color-platform-facebook: hsl(var(--platform-facebook));
+
   --font-sans: var(--app-font-sans);
   --font-mono: var(--app-font-mono);
 
@@ -125,6 +153,36 @@
   --ambient-d: 320 80% 55% / 0.03;
   --ambient-grid: 220 40% 40% / 0.05;
 
+  /* Creative & Social Plan semantic tokens (light) */
+  --beat-setup: 221 83% 48%;
+  --beat-setup-tint: 221 90% 93%;
+  --beat-setup-fg: 221 76% 32%;
+  --beat-development: 215 16% 44%;
+  --beat-development-tint: 215 22% 90%;
+  --beat-development-fg: 215 25% 27%;
+  --beat-climax: 21 90% 44%;
+  --beat-climax-tint: 24 95% 92%;
+  --beat-climax-fg: 17 82% 31%;
+  --beat-resolution: 142 72% 32%;
+  --beat-resolution-tint: 142 65% 91%;
+  --beat-resolution-fg: 144 74% 22%;
+
+  --score-high: 142 72% 32%;
+  --score-high-tint: 142 65% 91%;
+  --score-high-fg: 144 74% 22%;
+  --score-mid: 32 92% 38%;
+  --score-mid-tint: 38 92% 91%;
+  --score-mid-fg: 26 88% 26%;
+
+  --selected-border: 212 100% 41%;
+  --note-dot: 38 92% 45%;
+  --source-creative-tint: 265 75% 93%;
+  --source-creative-fg: 265 65% 34%;
+
+  --platform-youtube: 0 78% 45%;
+  --platform-instagram: 332 76% 45%;
+  --platform-facebook: 217 85% 46%;
+
   --app-font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
   --app-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
@@ -183,6 +241,36 @@
   --ambient-c: 285 90% 55% / 0.09;
   --ambient-d: 320 90% 55% / 0.05;
   --ambient-grid: 220 60% 60% / 0.035;
+
+  /* Creative & Social Plan semantic tokens (dark) */
+  --beat-setup: 217 91% 60%;
+  --beat-setup-tint: 221 55% 20%;
+  --beat-setup-fg: 213 94% 76%;
+  --beat-development: 215 20% 58%;
+  --beat-development-tint: 215 22% 20%;
+  --beat-development-fg: 215 25% 78%;
+  --beat-climax: 25 95% 56%;
+  --beat-climax-tint: 20 55% 20%;
+  --beat-climax-fg: 27 96% 74%;
+  --beat-resolution: 142 70% 48%;
+  --beat-resolution-tint: 145 50% 17%;
+  --beat-resolution-fg: 142 76% 72%;
+
+  --score-high: 142 70% 48%;
+  --score-high-tint: 145 50% 17%;
+  --score-high-fg: 142 76% 72%;
+  --score-mid: 38 92% 54%;
+  --score-mid-tint: 34 55% 18%;
+  --score-mid-fg: 43 96% 72%;
+
+  --selected-border: 210 100% 54%;
+  --note-dot: 45 93% 56%;
+  --source-creative-tint: 265 45% 22%;
+  --source-creative-fg: 268 85% 78%;
+
+  --platform-youtube: 0 84% 62%;
+  --platform-instagram: 332 82% 65%;
+  --platform-facebook: 217 91% 64%;
 }
 
 @layer base {

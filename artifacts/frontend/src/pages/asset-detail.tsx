@@ -3,8 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveVideo } from "@/components/archive-video";
 import { SourceLanguageControl, languageDisplayName } from "@/components/source-language-control";
 import { DubPassageReview } from "@/components/dub-passage-review";
-import { SocialClipsSection, type SocialAnalysisMeta, type SocialClip } from "@/components/media/social-clips-section";
-import { SocialPlatformCard } from "@/components/media/social-platform-card";
+import type { SocialAnalysisMeta, SocialClip } from "@/components/media/social-clips-section";
+import { AssetSocialPlanTab } from "@/components/media/asset-social-plan-tab";
 import { SocialRenderDialog } from "@/components/media/social-render-dialog";
 import { AssetSearchTab as AssetSearchTabView } from "@/components/media/asset-search-tab";
 import { AssetCreativeTab } from "@/components/media/asset-creative-tab";
@@ -266,12 +266,8 @@ export default function AssetDetail() {
   const [emotionFilter, setEmotionFilter] = useState<string>("all");
   const [synopsisExpanded, setSynopsisExpanded] = useState(false);
   const [qcFocusSection, setQcFocusSection] = useState<string | null>(null);
-  const [selectedSocialClipIds, setSelectedSocialClipIds] = useState<string[]>([]);
-  const [confirmSocialReanalyze, setConfirmSocialReanalyze] = useState(false);
   const socialClipsList = ((asset as { social_analysis?: SocialAnalysisMeta | null } | undefined)?.social_analysis?.clips ?? []);
-  useEffect(() => {
-    setSelectedSocialClipIds(socialClipsList.map((c) => c.id));
-  }, [asset?.id, (asset as { social_analysis?: SocialAnalysisMeta | null } | undefined)?.social_analysis?.analyzed_at, socialClipsList.length]);
+  const socialQueuedCount = socialClipsList.length;
 
   const { data: assetRenders } = useListRenders(
     { media_id: id! },
@@ -728,7 +724,10 @@ export default function AssetDetail() {
               { value: "creative", label: "Creative", icon: <Wand2 className="h-3.5 w-3.5" /> },
               {
                 value: "socials",
-                label: socialReadyCount > 0 ? `Social Plan · ${socialReadyCount} ready` : "Social Plan",
+                label:
+                  socialQueuedCount > 0 || socialReadyCount > 0
+                    ? `Social Plan · ${socialQueuedCount} queued · ${socialReadyCount} ready`
+                    : "Social Plan",
                 icon: <Share2 className="h-3.5 w-3.5" />,
               },
               { value: "scenes", label: "Scenes", icon: null },
@@ -1455,6 +1454,8 @@ export default function AssetDetail() {
               <TabsContent value="creative" className="flex-1 overflow-y-auto mt-0 p-4">
                 <AssetCreativeTab
                   mediaId={id!}
+                  duration={asset.duration_seconds ?? 0}
+                  posterThumbUrl={posterThumbUrl ? `/api/thumbnails/${posterThumbUrl}` : null}
                   creative={asset.creative as any}
                   socialClips={socialClipsList}
                   busy={creativeBusy}
@@ -1466,140 +1467,37 @@ export default function AssetDetail() {
                 />
               </TabsContent>
               <TabsContent value="socials" className="flex-1 overflow-y-auto mt-0 p-4">
-                {(asset.social_scores && asset.social_scores.length > 0 && !socialBusy) ? (() => {
-                  const socialAnalysis = (asset as { social_analysis?: SocialAnalysisMeta | null }).social_analysis ?? null;
-                  const savedClips = socialAnalysis?.clips ?? [];
-                  const canCut = savedClips.length > 0;
-                  return (
-                  <div className="space-y-5">
-                    {/* Social cuts moved to the TOP of Social Plan */}
-                    <AssetRendersSection mediaId={id!} socialOnly />
-
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-sm text-muted-foreground flex items-center gap-2">
-                        <TrendingUp className="h-4 w-4" />
-                        Predicted performance if posted (or clipped) per platform
-                      </p>
-                      <Button variant="outline" size="sm" className="gap-2" onClick={() => setConfirmSocialReanalyze(true)}>
-                        <Share2 className="h-4 w-4" />
-                        Re-analyze
-                      </Button>
-                    </div>
-                    {socialFailureReason && (
-                      <div className="border border-destructive/40 bg-destructive/10 rounded-md px-3 py-2 flex items-start gap-2">
-                        <AlertTriangle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-                        <p className="text-xs text-destructive">
-                          Last analysis failed: {socialFailureReason}
-                        </p>
-                      </div>
-                    )}
-                    {!canCut && (
-                      <div className="border border-amber-500/30 bg-amber-500/10 rounded-md px-3 py-2 flex items-center justify-between gap-3">
-                        <p className="text-xs text-amber-600 dark:text-amber-300">
-                          No saved clips on this asset yet. Run Re-analyze or send clips from Creative.
-                        </p>
-                        <Button variant="outline" size="sm" className="h-7 text-xs shrink-0 gap-1.5" onClick={() => setConfirmSocialReanalyze(true)}>
-                          <Share2 className="h-3.5 w-3.5" />
-                          Re-analyze
-                        </Button>
-                      </div>
-                    )}
-                    {cutsError && (
-                      <p className="text-xs text-destructive">{cutsError}</p>
-                    )}
-                    {cutsCreated !== null && (
-                      <div className="border border-emerald-500/30 bg-emerald-500/10 rounded-md px-3 py-2">
-                        <p className="text-xs text-emerald-600 dark:text-emerald-400">
-                          {cutsCreated} cut{cutsCreated === 1 ? "" : "s"} queued — rendering in Social cuts above, download when ready.
-                        </p>
-                      </div>
-                    )}
-                    <SocialClipsSection
-                      mediaId={id!}
-                      analysis={socialAnalysis}
-                      rendering={cutsMutation.isPending}
-                      selectedIds={selectedSocialClipIds}
-                      onSelectedIdsChange={setSelectedSocialClipIds}
-                      onRenderSelected={(clipIds) => openRenderDialog(null, clipIds)}
-                    />
-                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                      {(asset.social_scores as SocialScore[]).map((s) => {
-                        const meta = PLATFORM_META[s.platform] ?? { label: s.platform, Icon: Share2, color: "text-foreground" };
-                        const platformClipIds = savedClips
-                          .filter((c) => c.platforms.includes(s.platform))
-                          .map((c) => c.id);
-                        return (
-                          <SocialPlatformCard
-                            key={s.platform}
-                            item={s}
-                            label={meta.label}
-                            Icon={meta.Icon}
-                            color={meta.color}
-                            platformClipCount={platformClipIds.length}
-                            onSelectForPlatform={() =>
-                              setSelectedSocialClipIds((prev) => Array.from(new Set([...prev, ...platformClipIds])))
-                            }
-                          />
-                        );
-                      })}
-                    </div>
-                    <SocialRenderDialog
-                      open={renderDialog !== null}
-                      onOpenChange={(o) => { if (!o) setRenderDialog(null); }}
-                      mediaId={id!}
-                      assetDuration={asset.duration_seconds ?? 0}
-                      clips={renderDialog?.clips ?? []}
-                      platformFilter={renderDialog?.platformFilter ?? null}
-                      transcript={transcript}
-                      submitting={cutsMutation.isPending}
-                      onConfirm={submitSocialCuts}
-                    />
-                    <ConfirmActionDialog
-                      open={confirmSocialReanalyze}
-                      onOpenChange={setConfirmSocialReanalyze}
-                      title="Re-analyze Social Plan?"
-                      description="This will replace the current platform scores, captions, and suggested social clips."
-                      confirmLabel="Re-analyze"
-                      onConfirm={() => {
-                        setConfirmSocialReanalyze(false);
-                        startSocial(true);
-                      }}
-                    />
-                  </div>
-                  );
-                })() : (
-                  <div className="space-y-5">
-                    <AssetRendersSection mediaId={id!} socialOnly />
-                    <div className="py-10 flex flex-col items-center text-center gap-3">
-                      <TrendingUp className="h-10 w-10 text-muted-foreground" />
-                      <Button className="gap-2" onClick={() => startSocial(false)} disabled={socialBusy}>
-                        {socialBusy ? (
-                          <>
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                            Analyzing{socialJob?.progress ? ` — ${Math.round(socialJob.progress)}%` : "..."}
-                          </>
-                        ) : (
-                          <>
-                            <Share2 className="h-4 w-4" />
-                            Analyze Social Potential
-                          </>
-                        )}
-                      </Button>
-                      <p className="text-xs text-muted-foreground max-w-sm">
-                        Scores how this content would perform on YouTube, Instagram, X, Facebook, and
-                        TikTok — with strengths, weaknesses, captions, and hashtags per platform.
-                      </p>
-                      {socialFailureReason && (
-                        <div className="border border-destructive/40 bg-destructive/10 rounded-md px-3 py-2 max-w-md flex items-start gap-2 text-left">
-                          <AlertTriangle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-                          <p className="text-xs text-destructive">
-                            Social analysis failed: {socialFailureReason}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
+                <AssetSocialPlanTab
+                  mediaId={id!}
+                  duration={asset.duration_seconds ?? 0}
+                  creative={asset.creative ?? null}
+                  socialScores={(asset.social_scores as SocialScore[] | null) ?? null}
+                  socialAnalysis={(asset as { social_analysis?: SocialAnalysisMeta | null }).social_analysis ?? null}
+                  socialBusy={socialBusy}
+                  socialProgress={socialJob?.progress ?? null}
+                  socialFailureReason={socialFailureReason}
+                  cutsPending={cutsMutation.isPending}
+                  cutsError={cutsError}
+                  cutsCreated={cutsCreated}
+                  onAnalyze={startSocial}
+                  onOpenRenderWithClips={(clipsWithPlatforms) => {
+                    setCutsError(null);
+                    setRenderDialog({ clips: clipsWithPlatforms, platformFilter: null });
+                  }}
+                  onSeek={setPopPreview}
+                />
+                <SocialRenderDialog
+                  open={renderDialog !== null}
+                  onOpenChange={(o) => { if (!o) setRenderDialog(null); }}
+                  mediaId={id!}
+                  assetDuration={asset.duration_seconds ?? 0}
+                  clips={renderDialog?.clips ?? []}
+                  platformFilter={renderDialog?.platformFilter ?? null}
+                  respectClipPlatforms
+                  transcript={transcript}
+                  submitting={cutsMutation.isPending}
+                  onConfirm={submitSocialCuts}
+                />
               </TabsContent>
               <TabsContent value="scenes" className="flex-1 overflow-y-auto mt-0 p-4">
                 <AssetScenesTab
