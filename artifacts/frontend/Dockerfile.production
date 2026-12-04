@@ -18,10 +18,6 @@ COPY artifacts/frontend/ ./artifacts/frontend/
 # Links from the already-fetched store; no network unless something is missing.
 RUN pnpm install --frozen-lockfile --prefer-offline
 
-# Only needed by the vite build (@assets alias) — kept after install so new
-# chat screenshots don't invalidate the install layer.
-COPY attached_assets/ ./attached_assets/
-
 RUN pnpm --filter @workspace/api-spec run codegen
 RUN BASE_PATH=/ PORT=3000 pnpm --filter @workspace/frontend run build
 

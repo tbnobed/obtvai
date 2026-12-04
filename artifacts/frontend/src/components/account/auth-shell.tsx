@@ -1,6 +1,6 @@
 import { Link } from "wouter";
 import { ThemeToggle } from "@/components/theme-toggle";
-import logoUrl from "@assets/obtv.ai_1783921425806.png";
+import logoUrl from "@/assets/obtv-logo.png";
 
 export function AuthShell({ title, subtitle, children, footer }: {
   title: string;

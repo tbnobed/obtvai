@@ -28,7 +28,7 @@ import {
   Settings,
 } from "lucide-react";
 import { useChangePassword } from "@workspace/api-client-react";
-import logoUrl from "@assets/obtv.ai_1783921425806.png";
+import logoUrl from "@/assets/obtv-logo.png";
 import { useAuth, useIsAdmin, useLogoutAndReset } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
