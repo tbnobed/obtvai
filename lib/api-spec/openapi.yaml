@@ -8692,6 +8692,8 @@ components:
         post_id: { type: string }
         permalink: { type: ["string", "null"] }
         caption: { type: ["string", "null"] }
+        transcript: { type: ["string", "null"] }
+        transcript_status: { type: ["string", "null"] }
         media_product_type: { type: ["string", "null"] }
         thumbnail_url: { type: ["string", "null"] }
         posted_at: { type: ["string", "null"], format: date-time }
@@ -8747,6 +8749,8 @@ components:
         snapshot_count: { type: integer }
         permalink: { type: ["string", "null"] }
         caption: { type: ["string", "null"] }
+        transcript: { type: ["string", "null"] }
+        transcript_status: { type: ["string", "null"] }
         media_product_type: { type: ["string", "null"] }
         thumbnail_url: { type: ["string", "null"] }
         posted_at: { type: ["string", "null"], format: date-time }

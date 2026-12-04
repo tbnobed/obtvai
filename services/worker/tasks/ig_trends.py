@@ -25,7 +25,10 @@ the network. Library media, transcripts and embeddings never do.
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
+import tempfile
 import uuid
 from datetime import datetime, timedelta
 
@@ -57,6 +60,14 @@ MATCHES_PER_RUN = 150
 MATCH_REFRESH_HOURS = 24
 # Only viral videos are scored, matched and shown (user rule, 2026-11-24).
 VIRAL_MIN_VIEWS = 250_000
+# Local Whisper transcription applies only to the most viral videos (user rule, 2026-12-04).
+TRANSCRIBE_MIN_VIEWS = 500_000
+TRANSCRIBES_PER_RUN = 20
+IG_WHISPER_MODEL = os.getenv("IG_WHISPER_MODEL", "small")
+IG_TRANSCRIBE_MAX_SECONDS = 180
+IG_DOWNLOAD_TIMEOUT = 30.0
+IG_DOWNLOAD_MAX_BYTES = 100 * 1024 * 1024
+IG_TRANSCRIPT_MAX_CHARS = 6000
 MATCH_MIN_SCORE = 0.5
 MATCH_EPISODES = 3
 QDRANT_CANDIDATES = 300
@@ -249,27 +260,32 @@ def _store_posts(db, account_id: str, bd: dict, now: datetime) -> list[dict]:
         posted = _parse_ts(m.get("timestamp"))
         likes, comments = m.get("like_count"), m.get("comments_count")
         views = m.get("view_count")
+        media_url = m.get("media_url") if m.get("media_type") == "VIDEO" else None
         db.execute(text("""
             INSERT INTO ig_trend_posts
                 (id, account_id, permalink, caption, media_type, media_product_type,
-                 thumbnail_url, posted_at, likes, comments, views, first_seen_at, last_fetched_at)
-            VALUES (:id, :aid, :link, :cap, :mt, :mpt, :thumb, :posted, :likes,
+                 media_url, thumbnail_url, posted_at, likes, comments, views, first_seen_at, last_fetched_at)
+            VALUES (:id, :aid, :link, :cap, :mt, :mpt, :murl, :thumb, :posted, :likes,
                     :comments, :views, :now, :now)
             ON CONFLICT (id) DO UPDATE SET
                 permalink = EXCLUDED.permalink,
                 caption = EXCLUDED.caption,
                 media_type = EXCLUDED.media_type,
                 media_product_type = EXCLUDED.media_product_type,
+                media_url = COALESCE(EXCLUDED.media_url, ig_trend_posts.media_url),
                 thumbnail_url = EXCLUDED.thumbnail_url,
                 likes = EXCLUDED.likes,
                 comments = EXCLUDED.comments,
                 views = EXCLUDED.views,
                 last_fetched_at = EXCLUDED.last_fetched_at,
+                transcript_status = CASE
+                    WHEN ig_trend_posts.transcript_status = 'unavailable' AND EXCLUDED.media_url IS NOT NULL
+                    THEN NULL ELSE ig_trend_posts.transcript_status END,
                 scored_at = CASE WHEN ig_trend_posts.caption IS DISTINCT FROM EXCLUDED.caption
                                  THEN NULL ELSE ig_trend_posts.scored_at END
         """), {"id": str(m["id"]), "aid": account_id, "link": m.get("permalink"),
                "cap": m.get("caption"), "mt": m.get("media_type"),
-               "mpt": m.get("media_product_type"),
+               "mpt": m.get("media_product_type"), "murl": media_url,
                "thumb": m.get("thumbnail_url") or m.get("media_url"),
                "posted": posted, "likes": likes, "comments": comments,
                "views": views, "now": now})
@@ -332,22 +348,27 @@ def _score_account(username: str, bd: dict) -> tuple[float, str]:
 
 
 def _score_posts(batch: list[dict]) -> dict[str, dict]:
+    payload = []
+    for p in batch:
+        entry = {"id": p["id"], "account": p["username"], "caption": (p["caption"] or "")[:900]}
+        if p.get("transcript"):
+            entry["transcript"] = p["transcript"][:1200]
+        payload.append(entry)
     data = _llm_json(
         "You review Instagram posts for a Christian TV network that wants to make "
-        f"timely clips from its own finished episodes. Niche: {NICHE}. For each "
-        'post return {"id", "relevance": 0-100, "vulgar": true|false, '
+        f"timely clips from its own finished episodes. Niche: {NICHE}. Posts may "
+        "include both a caption and a spoken video transcript; evaluate BOTH when "
+        'present. For each post return {"id", "relevance": 0-100, "vulgar": true|false, '
         '"reason": one sentence, "theme": '
         "a 5-15 word plain-language description of the subject that could be used "
         "to search spoken TV transcripts (no hashtags, no @handles)}. Score 70+ "
         "only when the post's subject fits the niche and could inspire a response "
-        "or related clip. vulgar is true ONLY when the caption itself contains "
+        "or related clip. vulgar is true ONLY when the caption or transcript itself contains "
         "profanity (including censored words like f***), sexual content or innuendo, "
         "or crude bathroom/drug/drinking humor; topic, tone, off-niche subjects, "
         "advertising, family news and serious subjects are not vulgar. "
         'Reply as JSON {"posts": [...]} with every id.',
-        json.dumps([{"id": p["id"], "account": p["username"],
-                     "caption": (p["caption"] or "")[:900]} for p in batch],
-                   ensure_ascii=False),
+        json.dumps(payload, ensure_ascii=False),
         max_tokens=200 + 160 * len(batch),
     )
     out = {}
@@ -457,19 +478,122 @@ def _poll_tracked(db, client, job_id, now) -> dict:
     return stats
 
 
+_whisper = None
+
+
+def _get_whisper():
+    global _whisper
+    if _whisper is None:
+        from faster_whisper import WhisperModel
+        _whisper = WhisperModel(IG_WHISPER_MODEL, device="cpu", compute_type="int8")
+    return _whisper
+
+
+def _release_whisper():
+    global _whisper
+    _whisper = None
+    import gc
+    gc.collect()
+
+
+def _download_and_transcribe(client: httpx.Client, media_url: str) -> str:
+    """Download a viral Reel transiently, extract 16 kHz mono WAV, transcribe locally."""
+    with tempfile.TemporaryDirectory(prefix="ig_whisper_") as tmp:
+        video_path = os.path.join(tmp, "video.mp4")
+        wav_path = os.path.join(tmp, "audio.wav")
+        total = 0
+        with client.stream("GET", media_url, follow_redirects=True, timeout=IG_DOWNLOAD_TIMEOUT) as r:
+            r.raise_for_status()
+            with open(video_path, "wb") as f:
+                for chunk in r.iter_bytes(65536):
+                    total += len(chunk)
+                    if total > IG_DOWNLOAD_MAX_BYTES:
+                        raise RuntimeError("video exceeds download size cap")
+                    f.write(chunk)
+        proc = subprocess.run(
+            ["ffmpeg", "-y", "-i", video_path, "-t", str(IG_TRANSCRIBE_MAX_SECONDS),
+             "-vn", "-ac", "1", "-ar", "16000", "-f", "wav", wav_path],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=45, check=False,
+        )
+        if proc.returncode != 0 or not os.path.exists(wav_path) or os.path.getsize(wav_path) == 0:
+            raise RuntimeError("ffmpeg audio extraction failed (video may have no audio track)")
+        model = _get_whisper()
+        segments, _ = model.transcribe(
+            wav_path,
+            vad_filter=True,
+            condition_on_previous_text=False,
+        )
+        parts = [s.text.strip() for s in segments if s.text and s.text.strip()]
+        return re.sub(r"\s+", " ", " ".join(parts)).strip()[:IG_TRANSCRIPT_MAX_CHARS]
+
+
+def _transcribe_viral_posts(db, client: httpx.Client, job_id, now) -> dict:
+    """Transcribe the most viral tracked videos (500k+ views, top 20/run) locally."""
+    rows = db.execute(text("""
+        SELECT p.id, p.media_url, p.views
+        FROM ig_trend_posts p JOIN ig_trend_accounts a ON a.id = p.account_id
+        WHERE a.status = 'tracked'
+          AND p.media_type = 'VIDEO'
+          AND p.views >= :min_views
+          AND p.transcript_status IS NULL
+        ORDER BY p.views DESC NULLS LAST, p.posted_at DESC NULLS LAST
+        LIMIT :lim
+    """), {"min_views": TRANSCRIBE_MIN_VIEWS, "lim": TRANSCRIBES_PER_RUN}).fetchall()
+    stats = {"ready": 0, "empty": 0, "unavailable": 0, "failed": 0}
+    for post_id, media_url, _views in rows:
+        if not media_url:
+            db.execute(text("""
+                UPDATE ig_trend_posts
+                SET transcript_status = 'unavailable', transcribed_at = :now
+                WHERE id = :id
+            """), {"id": post_id, "now": now})
+            db.commit()
+            stats["unavailable"] += 1
+            continue
+        try:
+            transcript = _download_and_transcribe(client, media_url)
+            if transcript:
+                db.execute(text("""
+                    UPDATE ig_trend_posts
+                    SET transcript = :tx, transcript_status = 'ready',
+                        transcribed_at = :now, scored_at = NULL
+                    WHERE id = :id
+                """), {"tx": transcript, "now": now, "id": post_id})
+                stats["ready"] += 1
+            else:
+                db.execute(text("""
+                    UPDATE ig_trend_posts
+                    SET transcript = NULL, transcript_status = 'empty', transcribed_at = :now
+                    WHERE id = :id
+                """), {"now": now, "id": post_id})
+                stats["empty"] += 1
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            db.execute(text("""
+                UPDATE ig_trend_posts
+                SET transcript_status = 'failed', transcribed_at = :now
+                WHERE id = :id
+            """), {"now": now, "id": post_id})
+            db.commit()
+            stats["failed"] += 1
+            _log(db, job_id, f"Whisper skipped post {post_id}: {_safe(exc)}")
+    return stats
+
+
 def _score_recent_posts(db, job_id, now) -> int:
     # Every stored post of a tracked account is scored (older ones still
     # surface evergreen episode matches); newest first so trends stay fresh.
     rows = db.execute(text("""
-        SELECT p.id, p.caption, a.username
+        SELECT p.id, p.caption, p.transcript, a.username
         FROM ig_trend_posts p JOIN ig_trend_accounts a ON a.id = p.account_id
         WHERE a.status = 'tracked' AND p.scored_at IS NULL
-          AND COALESCE(btrim(p.caption), '') <> ''
+          AND (COALESCE(btrim(p.caption), '') <> '' OR COALESCE(btrim(p.transcript), '') <> '')
           AND p.media_type = 'VIDEO' AND p.views >= :min_views
         ORDER BY p.posted_at DESC NULLS LAST
         LIMIT :lim
     """), {"lim": POSTS_SCORED_PER_RUN, "min_views": VIRAL_MIN_VIEWS}).fetchall()
-    posts = [{"id": r[0], "caption": r[1], "username": r[2]} for r in rows]
+    posts = [{"id": r[0], "caption": r[1], "transcript": r[2], "username": r[3]} for r in rows]
     scored = 0
     for i in range(0, len(posts), POST_SCORE_BATCH):
         batch = posts[i:i + POST_SCORE_BATCH]
@@ -572,11 +696,12 @@ def _release_embedder():
 
 def _match_opportunities(db, job_id, now) -> int:
     rows = db.execute(text("""
-        SELECT o.id, p.theme, p.caption
+        SELECT o.id, p.theme, p.caption, p.transcript
         FROM trend_opportunities o JOIN ig_trend_posts p ON p.id = o.post_id
         WHERE o.status IN ('new', 'saved') AND p.theme IS NOT NULL
           AND (o.status = 'saved' OR (p.media_type = 'VIDEO' AND p.views >= :min_views))
           AND (o.matched_at IS NULL OR o.matched_theme IS DISTINCT FROM p.theme
+               OR (p.transcribed_at IS NOT NULL AND p.transcribed_at > o.matched_at)
                OR o.matched_at < :stale)
         ORDER BY o.matched_at NULLS FIRST
         LIMIT :lim
@@ -587,10 +712,10 @@ def _match_opportunities(db, job_id, now) -> int:
     from tasks.qdrant_util import get_qdrant, qdrant_retry
     model = _get_embedder()
     qdrant = get_qdrant()
-    queries = [f"{theme}. {logic.clean_caption(caption, 400)}".strip() for _, theme, caption in rows]
+    queries = [logic.build_match_query(theme, caption, transcript) for _, theme, caption, transcript in rows]
     vectors = model.encode(queries, normalize_embeddings=True, show_progress_bar=False)
     matched = 0
-    for (opp_id, theme, _), vector in zip(rows, vectors):
+    for (opp_id, theme, _, _), vector in zip(rows, vectors):
         found = qdrant_retry(qdrant.search, collection_name="transcripts",
                              query_vector=vector.tolist(), limit=QDRANT_CANDIDATES,
                              with_payload=True)
@@ -725,6 +850,21 @@ def monitor_instagram_trends(self, job_id: str | None = None, media_id: str | No
                     db.rollback()
                     problems.append(f"instagram: {_safe(exc)}")
                     _log(db, job_id, f"Instagram stage failed: {_safe(exc)}")
+        update_job(db, job_id, progress=55)
+
+        try:
+            with httpx.Client(timeout=IG_DOWNLOAD_TIMEOUT) as dl_client:
+                tx = _transcribe_viral_posts(db, dl_client, job_id, now)
+            if any(tx.values()):
+                _log(db, job_id,
+                     f"Whisper transcribed {tx['ready']} viral videos "
+                     f"({tx['empty']} no speech, {tx['unavailable']} no video URL, {tx['failed']} failed)")
+        except Exception as exc:
+            db.rollback()
+            problems.append(f"whisper: {_safe(exc)}")
+            _log(db, job_id, f"Viral video transcription failed: {_safe(exc)}")
+        finally:
+            _release_whisper()
         update_job(db, job_id, progress=65)
 
         try:

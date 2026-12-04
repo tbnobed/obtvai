@@ -14,7 +14,7 @@ import {
 } from "@workspace/api-client-react";
 import {
   Instagram, RefreshCw, TrendingUp, TrendingDown, Minus, Hourglass, Send, Bookmark,
-  X, Undo2, ExternalLink, History, AlertTriangle, Film, Users,
+  X, Undo2, ExternalLink, History, AlertTriangle, Film, Users, FileText,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -227,6 +227,12 @@ function OpportunityDetail({ opp, canEdit }: { opp: IgTrendOpportunity; canEdit:
                 Fit {Math.round(opp.relevance)}/100
               </Badge>
             )}
+            {opp.transcript && (
+              <Badge variant="outline" className="gap-1 text-sky-600 dark:text-sky-400 border-sky-500/30 bg-sky-500/10"
+                     title="Matched using local Whisper spoken audio transcript + caption">
+                <FileText className="h-3 w-3" /> Transcribed
+              </Badge>
+            )}
             <span className="text-xs text-muted-foreground">
               {compact(opp.views)} views · {compact(opp.likes)} likes · {compact(opp.comments)} comments
             </span>
@@ -238,6 +244,16 @@ function OpportunityDetail({ opp, canEdit }: { opp: IgTrendOpportunity; canEdit:
           </div>
           {opp.theme && <p className="text-xs"><span className="font-semibold">Theme:</span> {opp.theme}</p>}
           {opp.relevance_reason && <p className="text-xs text-muted-foreground"><span className="font-semibold">Why it fits:</span> {opp.relevance_reason}</p>}
+          {opp.transcript && (
+            <details className="rounded-md border border-border bg-muted/40 p-2.5 text-xs">
+              <summary className="cursor-pointer font-semibold text-foreground select-none">
+                Spoken transcript (Whisper)
+              </summary>
+              <p className="mt-2 leading-relaxed text-muted-foreground whitespace-pre-line max-h-48 overflow-y-auto">
+                {opp.transcript}
+              </p>
+            </details>
+          )}
         </div>
 
         {/* Library side */}

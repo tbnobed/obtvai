@@ -156,9 +156,13 @@ _COLUMN_MIGRATIONS = [
     ("curator_asset_records", "requested_by", "VARCHAR"),
     # BAGEL-generated natural-language description of representative keyframe.
     ("scenes", "description", "TEXT"),
-    # Instagram view counts (viral filter).
+    # Instagram view counts (viral filter) and local Whisper transcripts.
     ("ig_trend_posts", "views", "BIGINT"),
     ("ig_trend_post_snapshots", "views", "BIGINT"),
+    ("ig_trend_posts", "media_url", "TEXT"),
+    ("ig_trend_posts", "transcript", "TEXT"),
+    ("ig_trend_posts", "transcript_status", "VARCHAR"),
+    ("ig_trend_posts", "transcribed_at", "TIMESTAMP"),
     # Acting user on Studio assistant chat turns (Claude provider).
     ("project_chat_messages", "user_id", "VARCHAR"),
 ]

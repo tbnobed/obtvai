@@ -1295,6 +1295,8 @@ class IgTrendOpportunityOut(BaseModel):
     post_id: str
     permalink: Optional[str] = None
     caption: Optional[str] = None
+    transcript: Optional[str] = None
+    transcript_status: Optional[str] = None
     media_product_type: Optional[str] = None
     thumbnail_url: Optional[str] = None
     posted_at: Optional[datetime] = None
@@ -1321,6 +1323,8 @@ class IgTrendPostOut(BaseModel):
     snapshot_count: int = 0
     permalink: Optional[str] = None
     caption: Optional[str] = None
+    transcript: Optional[str] = None
+    transcript_status: Optional[str] = None
     media_product_type: Optional[str] = None
     thumbnail_url: Optional[str] = None
     posted_at: Optional[datetime] = None

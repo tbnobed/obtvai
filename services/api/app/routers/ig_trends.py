@@ -98,6 +98,7 @@ async def _serialize(db: AsyncSession, rows, aired_only: bool) -> list[IgTrendOp
             baseline_per_hour=opp.baseline_per_hour, accelerating=opp.accelerating,
             snapshot_count=int(snap_counts.get(post.id, 0)),
             post_id=post.id, permalink=post.permalink, caption=post.caption,
+            transcript=post.transcript, transcript_status=post.transcript_status,
             media_product_type=post.media_product_type, thumbnail_url=post.thumbnail_url,
             posted_at=post.posted_at, likes=post.likes, comments=post.comments, views=post.views,
             relevance=post.relevance, relevance_reason=post.relevance_reason, theme=post.theme,
@@ -128,7 +129,7 @@ async def _other_posts(db: AsyncSession) -> list[IgTrendPostOut]:
     """), {"ids": [p.id for p, _ in rows]})).all())
     out = []
     for post, account in rows:
-        if not (post.caption or "").strip():
+        if not (post.caption or "").strip() and not (post.transcript or "").strip():
             reason = "no_caption"
         elif post.relevance is None:
             reason = "pending"
@@ -138,6 +139,7 @@ async def _other_posts(db: AsyncSession) -> list[IgTrendPostOut]:
             post_id=post.id, unmatched_reason=reason,
             snapshot_count=int(snap_counts.get(post.id, 0)),
             permalink=post.permalink, caption=post.caption,
+            transcript=post.transcript, transcript_status=post.transcript_status,
             media_product_type=post.media_product_type, thumbnail_url=post.thumbnail_url,
             posted_at=post.posted_at, likes=post.likes, comments=post.comments, views=post.views,
             relevance=post.relevance, relevance_reason=post.relevance_reason, theme=post.theme,

@@ -96,6 +96,27 @@ def clean_caption(caption: str | None, limit: int = 600) -> str:
     return text[:limit]
 
 
+def build_match_query(
+    theme: str | None,
+    caption: str | None,
+    transcript: str | None = None,
+) -> str:
+    """Build semantic search query for episode transcript matching.
+
+    Prioritizes the extracted theme and spoken video transcript (when available)
+    alongside cleaned caption text so Reels with sparse captions still match.
+    """
+    parts: list[str] = []
+    if theme and theme.strip():
+        parts.append(theme.strip())
+    if transcript and transcript.strip():
+        parts.append(re.sub(r"\s+", " ", transcript).strip()[:600])
+    cap = clean_caption(caption, 300 if (transcript and transcript.strip()) else 400)
+    if cap:
+        parts.append(cap)
+    return ". ".join(parts).strip()
+
+
 def engagement(likes, comments) -> int | None:
     if likes is None and comments is None:
         return None

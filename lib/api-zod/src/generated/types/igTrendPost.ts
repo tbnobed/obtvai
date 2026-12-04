@@ -16,6 +16,10 @@ export interface IgTrendPost {
   /** @nullable */
   caption?: string | null;
   /** @nullable */
+  transcript?: string | null;
+  /** @nullable */
+  transcript_status?: string | null;
+  /** @nullable */
   media_product_type?: string | null;
   /** @nullable */
   thumbnail_url?: string | null;
